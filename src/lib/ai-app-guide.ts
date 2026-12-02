@@ -59,6 +59,7 @@ FIXES FOR COMMON PROBLEMS
 - Can't see admin pages after security-fixes.sql: add your account: insert into lecturers (user_id) select id from auth.users where email = 'YOUR EMAIL'.
 - "Payment system not configured": on Vercel set SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL and SQUAD_SECRET_KEY (never with a VITE_ prefix), then redeploy. "API key is empty or invalid": use the Squad SECRET key (sandbox_sk_ or sk_), not the public key. OPay bank code is 100004.
 - Paid upload fails: run payments-secure.sql (creates the private materials-paid storage).
+- Developer login (developer-access.sql): the lecturer switches on Developer access in the setup wizard and enters the developer's email; the developer then creates their own separate login on the admin sign-in page ("Create your developer login"). Switching it off locks the developer out. Only a lecturer can change this.
 - Check-in selfies: stored on Cloudinary when CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET are set on Vercel (redeploy after adding); otherwise Supabase Storage (photo-storage.sql), otherwise inside the record.
 - Notifications not arriving: run push-notifications.sql, make sure SUPABASE_SERVICE_ROLE_KEY is set on Vercel, and students must tap Turn on notifications on the Get the app page (iPhone: add to home screen first, iOS 16.4 or newer).
 - Ask AI says not set up: set the "openrouterai" key on Vercel and redeploy; OpenRouter needs credit.

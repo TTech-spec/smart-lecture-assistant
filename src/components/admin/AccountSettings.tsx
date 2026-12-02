@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { KeyRound, LogOut, Mail, X } from "lucide-react";
 import { toast } from "sonner";
 import { PasswordInput, PasswordStrength, authButton, authInput } from "@/components/auth/AuthUI";
-import { changeLecturerEmail, changeLecturerPassword, currentLecturerEmail } from "@/lib/lecturer-auth";
+import { changeLecturerEmail, changeLecturerPassword, currentLecturerEmail, currentAdminRole, type AdminRole } from "@/lib/lecturer-auth";
 import { friendlyError } from "@/lib/friendly-error";
 
 /** Lecturer account: change the sign-in email (where reset codes go) and the password. */
@@ -16,7 +16,8 @@ export function AccountSettings({ onClose, onSignOut }: { onClose: () => void; o
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState<"email" | "pass" | null>(null);
 
-  useEffect(() => { currentLecturerEmail().then(setEmail); }, []);
+  const [role, setRole] = useState<AdminRole | null>(null);
+  useEffect(() => { currentLecturerEmail().then(setEmail); currentAdminRole().then(setRole); }, []);
 
   async function saveEmail(e: React.FormEvent) {
     e.preventDefault();
@@ -67,7 +68,9 @@ export function AccountSettings({ onClose, onSignOut }: { onClose: () => void; o
         <div className="flex items-center gap-3 border-b pb-4">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 font-semibold text-primary">{initials}</span>
           <div className="min-w-0 flex-1">
-            <h2 id="acct-title" className="font-semibold">Your account</h2>
+            <h2 id="acct-title" className="flex items-center gap-2 font-semibold">Your account
+              {role && <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${role === "developer" ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-primary/10 text-primary"}`}>{role === "developer" ? "Developer" : "Lecturer"}</span>}
+            </h2>
             <p className="truncate text-sm text-muted-foreground">{email ?? "…"}</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded-full p-2 text-muted-foreground hover:bg-secondary hover:text-foreground"><X className="h-4 w-4" /></button>

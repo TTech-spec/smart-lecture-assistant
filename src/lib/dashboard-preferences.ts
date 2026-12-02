@@ -305,33 +305,38 @@ export function loadDeveloperAccessEmail(): string | null {
   return cached.dev_access_email;
 }
 
-export async function saveDeveloperAccess(enabled: boolean): Promise<void> {
-  cached = { ...cached, dev_access_enabled: enabled };
-  window.dispatchEvent(new Event("att:devaccess"));
-  if (!supabase) return;
-  try {
-    await supabase.from("dashboard_preferences").upsert({ id: "default", dev_access_enabled: enabled });
-  } catch {
-    // best-effort
-  }
+export type DeveloperAccessResult = { ok: true; email: string | null; accountExists: boolean } | { ok: false; message: string };
+
+/** Switch developer access on/off. Only a lecturer may do this (developer-access.sql). */
+export async function saveDeveloperAccess(enabled: boolean): Promise<DeveloperAccessResult> {
+  return setDeveloperAccess(enabled, null);
 }
 
-/** Lecturer submits the developer's email address to grant them access. Persists straight to Supabase. */
-export async function submitDeveloperAccessEmail(email: string): Promise<boolean> {
-  if (!supabase) return false;
-  try {
-    const { error } = await supabase.from("dashboard_preferences").upsert({
-      id: "default",
-      dev_access_enabled: true,
-      dev_access_email: email,
-    });
-    if (error) return false;
-    cached = { ...cached, dev_access_enabled: true, dev_access_email: email };
+/** Lecturer enters the developer's email: that email (and only that email) can create a developer login and open the dashboard. */
+export async function submitDeveloperAccessEmail(email: string): Promise<DeveloperAccessResult> {
+  return setDeveloperAccess(true, email.trim());
+}
+
+async function setDeveloperAccess(enabled: boolean, email: string | null): Promise<DeveloperAccessResult> {
+  if (!supabase) {
+    cached = { ...cached, dev_access_enabled: enabled, dev_access_email: email ?? cached.dev_access_email };
     window.dispatchEvent(new Event("att:devaccess"));
-    return true;
-  } catch {
-    return false;
+    return { ok: true, email: cached.dev_access_email, accountExists: false };
   }
+  const { data, error } = await supabase.rpc("set_developer_access", { p_enabled: enabled, p_email: email });
+  if (error) {
+    if (/does not exist|schema cache|Could not find/i.test(error.message)) {
+      return { ok: false, message: "Run developer-access.sql in Supabase → SQL Editor first, then try again." };
+    }
+    if (/not_lecturer/.test(error.message)) return { ok: false, message: "Only the lecturer can change developer access." };
+    if (/is_lecturer_email/.test(error.message)) return { ok: false, message: "That email is already a lecturer account. Use a different email for the developer." };
+    if (/bad_email/.test(error.message)) return { ok: false, message: "Enter a valid email address." };
+    return { ok: false, message: error.message };
+  }
+  const r = (data ?? {}) as { enabled?: boolean; email?: string | null; accountExists?: boolean };
+  cached = { ...cached, dev_access_enabled: Boolean(r.enabled), dev_access_email: r.email ?? null };
+  window.dispatchEvent(new Event("att:devaccess"));
+  return { ok: true, email: r.email ?? null, accountExists: Boolean(r.accountExists) };
 }
 
 // ── Onboarding wizard completion ────────────────────────────────────────────

@@ -52,7 +52,7 @@ export async function signInLecturer(email: string, password: string): Promise<v
     }
     if (!(await accountIsLecturer())) {
       await supabase.auth.signOut();
-      throw new Error("This account isn't a lecturer account. Ask your administrator to add you.");
+      throw new Error("This account isn't allowed into the dashboard. Lecturers: ask your administrator to add you. Developers: ask the lecturer to switch on Developer access for your email.");
     }
     return;
   }
@@ -60,6 +60,48 @@ export async function signInLecturer(email: string, password: string): Promise<v
   const stored = localStorage.getItem(LOCAL_PASS_KEY) || LOCAL_DEFAULT_PASS;
   if (password !== stored) throw new Error("Wrong password.");
   sessionStorage.setItem(LOCAL_AUTH_KEY, "1");
+}
+
+export type AdminRole = "lecturer" | "developer";
+
+/**
+ * Lecturer (the admin, owns the dashboard) or developer (separate login the
+ * lecturer can switch on and off). Databases without developer-access.sql:
+ * every allowed account is a lecturer.
+ */
+export async function currentAdminRole(): Promise<AdminRole> {
+  if (!supabase) return "lecturer";
+  const { data, error } = await supabase.rpc("my_admin_role");
+  if (error || data !== "developer") return "lecturer";
+  return "developer";
+}
+
+/**
+ * A developer creates their own separate login. Allowed only for the email
+ * the lecturer entered under "Developer access", and only once.
+ */
+export async function createDeveloperLogin(email: string, password: string): Promise<{ needsConfirm: boolean }> {
+  if (!supabase) throw new Error("Creating a developer login needs the online database.");
+  const clean = email.trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clean)) throw new Error("Enter a valid email address.");
+  if (password.length < 8) throw new Error("Use at least 8 characters.");
+  const { data: allowed, error: checkErr } = await supabase.rpc("developer_signup_allowed", { p_email: clean });
+  if (checkErr) {
+    throw new Error(/does not exist|schema cache|Could not find/i.test(checkErr.message)
+      ? "Developer logins aren't set up yet. The lecturer needs to run developer-access.sql in Supabase."
+      : checkErr.message);
+  }
+  if (allowed !== true) {
+    throw new Error("This email hasn't been given developer access, or already has a login. Ask the lecturer to enter your email under Settings → Developer access.");
+  }
+  const { data, error } = await supabase.auth.signUp({ email: clean, password, options: { emailRedirectTo: `${window.location.origin}/admin` } });
+  if (error) {
+    throw new Error(/already|registered|exists/i.test(error.message) ? "A login with this email already exists. Sign in instead."
+      : /signups? not allowed|disabled/i.test(error.message) ? "Sign-ups are switched off in Supabase → Authentication → Providers → Email. Turn on \"Allow new users to sign up\", or create the developer in Authentication → Users."
+      : `${explainEmailError(error.message, (error as { status?: number }).status)}`);
+  }
+  // With "Confirm email" on, Supabase returns a user but no session until the link is opened
+  return { needsConfirm: !data.session };
 }
 
 export async function signOutLecturer(): Promise<void> {

@@ -29,12 +29,15 @@ interface OnboardingWizardProps {
   initialTheme: ThemeId;
   initialDevAccess: boolean;
   initialDevAccessEmail: string | null;
+  /** Developers see the access step read-only: only the lecturer can change who gets in. */
+  role?: "lecturer" | "developer";
   onClose: () => void;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function OnboardingWizard({ initialTheme, initialDevAccess, initialDevAccessEmail, onClose }: OnboardingWizardProps) {
+export function OnboardingWizard({ initialTheme, initialDevAccess, initialDevAccessEmail, role = "lecturer", onClose }: OnboardingWizardProps) {
+  const isDeveloper = role === "developer";
   const navigate = useNavigate();
   const [step, setStep] = useState(0);
   const [selectedTheme, setSelectedTheme] = useState<ThemeId>(initialTheme);
@@ -60,11 +63,16 @@ export function OnboardingWizard({ initialTheme, initialDevAccess, initialDevAcc
     saveDashboardTheme(id);
   }
 
-  function toggleDevAccess() {
+  async function toggleDevAccess() {
     const next = !devAccess;
     setDevAccess(next);
-    saveDeveloperAccess(next);
-    toast.success(next ? "Developer access enabled." : "Developer access disabled.");
+    const r = await saveDeveloperAccess(next);
+    if (!r.ok) {
+      setDevAccess(!next);
+      toast.error(r.message);
+      return;
+    }
+    toast.success(next ? "Developer access enabled." : "Developer access disabled. The developer can no longer sign in.");
   }
 
   async function submitDevEmail() {
@@ -74,14 +82,16 @@ export function OnboardingWizard({ initialTheme, initialDevAccess, initialDevAcc
       return;
     }
     setSubmittingDevEmail(true);
-    const ok = await submitDeveloperAccessEmail(email);
+    const r = await submitDeveloperAccessEmail(email);
     setSubmittingDevEmail(false);
-    if (ok) {
-      setDevAccessEmail(email);
+    if (r.ok) {
+      setDevAccessEmail(r.email);
       setDevAccess(true);
-      toast.success(`Developer access granted to ${email}.`);
+      toast.success(r.accountExists
+        ? `Developer access granted to ${email}. They can sign in now.`
+        : `Developer access granted to ${email}. Tell them to open the admin sign-in page and tap "Create your developer login".`, { duration: 9000 });
     } else {
-      toast.error("Couldn't save — check your connection and try again.");
+      toast.error(r.message);
     }
   }
 
@@ -216,14 +226,17 @@ export function OnboardingWizard({ initialTheme, initialDevAccess, initialDevAcc
 
             {step === 1 && (
               <motion.div key="access" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.2 }}>
-                <h2 className="text-lg font-semibold">Grant developer access?</h2>
+                <h2 className="text-lg font-semibold">{isDeveloper ? "Developer access" : "Grant developer access?"}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  If you'd like a developer to be able to log in and make edits to your dashboard when you need changes, turn this on.
+                  {isDeveloper
+                    ? "You are signed in with the developer login. Only the lecturer can switch developer access on or off or change the developer email."
+                    : "Your developer gets their own separate login (their email and password, not yours). Turn this on and enter their email; switch it off any time to lock them out."}
                 </p>
 
                 <button
                   onClick={toggleDevAccess}
-                  className={`mt-5 flex w-full items-center justify-between rounded-xl border-2 p-4 text-left transition-colors ${
+                  disabled={isDeveloper}
+                  className={`mt-5 flex w-full items-center justify-between rounded-xl border-2 p-4 text-left transition-colors disabled:opacity-60 ${
                     devAccess ? "border-primary bg-primary/5" : "border-border hover:bg-secondary"
                   }`}
                 >
@@ -246,7 +259,7 @@ export function OnboardingWizard({ initialTheme, initialDevAccess, initialDevAcc
                 </button>
 
                 <AnimatePresence>
-                  {devAccess && (
+                  {devAccess && !isDeveloper && (
                     <motion.div
                       initial={{ opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: "auto" }}
@@ -262,7 +275,7 @@ export function OnboardingWizard({ initialTheme, initialDevAccess, initialDevAcc
                           <div className="min-w-0">
                             <p className="text-sm font-medium">Developer's email address</p>
                             <p className="text-xs text-muted-foreground">
-                              Ask your developer for the email address they'd like access with, then enter it below.
+                              Enter the email your developer will sign in with. They then create their own password on the admin sign-in page ("Create your developer login").
                             </p>
                           </div>
                         </div>

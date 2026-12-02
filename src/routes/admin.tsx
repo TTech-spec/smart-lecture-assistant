@@ -20,7 +20,7 @@ import { useInstallPrompt } from "@/hooks/use-install-prompt";
 import { IOSInstallHelp } from "@/components/IOSInstallHelp";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { useStore } from "@/hooks/use-store";
-import { isLecturerSignedIn, onLecturerAuthChange, signInLecturer, signOutLecturer, usesSupabaseAuth, sendLecturerPasswordReset, verifyPasswordResetCode, currentLecturerEmail } from "@/lib/lecturer-auth";
+import { isLecturerSignedIn, onLecturerAuthChange, signInLecturer, signOutLecturer, usesSupabaseAuth, sendLecturerPasswordReset, verifyPasswordResetCode, currentLecturerEmail, createDeveloperLogin, currentAdminRole, type AdminRole } from "@/lib/lecturer-auth";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -58,7 +58,8 @@ function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState<"signin" | "forgot" | "code">("signin");
+  const [mode, setMode] = useState<"signin" | "forgot" | "code" | "developer">("signin");
+  const [devDone, setDevDone] = useState<"confirm" | null>(null);
   const [code, setCode] = useState("");
   const [resendIn, setResendIn] = useState(0);
   const navigate = useNavigate();
@@ -79,6 +80,24 @@ function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
       onSuccess();
     } catch (err) {
       toast.error(friendlyError(err, "Could not sign in."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createDevLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const { needsConfirm } = await createDeveloperLogin(email, pass);
+      if (needsConfirm) {
+        setDevDone("confirm");
+      } else {
+        toast.success("Developer login created.");
+        onSuccess();
+      }
+    } catch (err) {
+      toast.error(friendlyError(err, "Couldn't create the login."), { duration: 10000 });
     } finally {
       setBusy(false);
     }
@@ -117,6 +136,35 @@ function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
       <ArrowLeft className="h-4 w-4" /> Sign in
     </button>
   );
+
+  if (mode === "developer") {
+    if (devDone === "confirm") {
+      return (
+        <AuthShell back={backToSignIn}>
+          <AuthTitle title="Check your email" sub={`We sent a confirmation link to ${email.trim().toLowerCase()}. Open it, then sign in here with your new password.`} />
+          <button type="button" onClick={() => { setDevDone(null); setMode("signin"); }} className={authButton}>Back to sign in</button>
+        </AuthShell>
+      );
+    }
+    return (
+      <AuthShell step="Developer login" back={backToSignIn}>
+        <AuthTitle title="Create your developer login" sub="Separate from the lecturer's account. Works only for the email the lecturer entered under Developer access." />
+        <form onSubmit={createDevLogin} className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="dev-email" className="text-sm font-medium">Your email</label>
+            <input id="dev-email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)}
+              placeholder="developer@example.com" className={authInput} autoFocus />
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="dev-pass" className="text-sm font-medium">Choose a password</label>
+            <PasswordInput id="dev-pass" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="At least 8 characters" />
+          </div>
+          <button type="submit" className={authButton} disabled={busy || !email.trim() || pass.length < 8}>{busy ? "Creating…" : "Create login"}</button>
+        </form>
+        <p className="mt-5 text-center text-xs text-muted-foreground">Already have one? <button type="button" onClick={() => setMode("signin")} className="font-medium text-foreground underline-offset-4 hover:underline">Sign in</button></p>
+      </AuthShell>
+    );
+  }
 
   if (mode === "forgot") {
     return (
@@ -185,6 +233,11 @@ function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
         <button type="submit" className={authButton} disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
       <p className="mt-8 text-center text-xs text-muted-foreground">Students don't need an account.</p>
+      {usesSupabaseAuth && (
+        <p className="mt-2 text-center text-xs text-muted-foreground">
+          Developer? <button type="button" onClick={() => { setPass(""); setMode("developer"); }} className="font-medium text-foreground underline-offset-4 hover:underline">Create your developer login</button>
+        </p>
+      )}
     </AuthShell>
   );
 }
@@ -193,7 +246,8 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [myEmail, setMyEmail] = useState<string | null>(null);
-  useEffect(() => { currentLecturerEmail().then(setMyEmail); }, [accountOpen]);
+  const [myRole, setMyRole] = useState<AdminRole>("lecturer");
+  useEffect(() => { currentLecturerEmail().then(setMyEmail); currentAdminRole().then(setMyRole); }, [accountOpen]);
   const [themeId, setThemeId] = useState<ThemeId>(() => loadDashboardTheme());
   const [wizardOpen, setWizardOpen] = useState(false);
   const { canPromptInstall, isIOS, installed, promptInstall } = useInstallPrompt();
@@ -300,6 +354,7 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
           initialTheme={themeId}
           initialDevAccess={loadDeveloperAccess()}
           initialDevAccessEmail={loadDeveloperAccessEmail()}
+          role={myRole}
           onClose={() => setWizardOpen(false)}
         />
       )}
