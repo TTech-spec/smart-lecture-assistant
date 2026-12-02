@@ -1,7 +1,7 @@
 import { TourPlayer } from "@/components/TourPlayer";
 import { AccountSettings } from "@/components/admin/AccountSettings";
 import { AuthShell, AuthMark, AuthTitle, CodeBoxes, PasswordInput, authInput, authButton } from "@/components/auth/AuthUI";
-import { createFileRoute, Link, Outlet, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { friendlyError } from "@/lib/friendly-error";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ShieldCheck, LogOut, ClipboardList, LayoutDashboard, MapPin, BookOpen, Menu, X, Link2, Settings2, Download, Users, Mail } from "lucide-react";
@@ -58,6 +58,8 @@ function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
+  // /admin/developer opens the developer's own sign-in page
+  const isDeveloperLink = /\/admin\/developer\/?$/.test(useLocation().pathname);
   const [mode, setMode] = useState<"signin" | "forgot" | "code" | "developer">("signin");
   const [devDone, setDevDone] = useState<"confirm" | null>(null);
   const [code, setCode] = useState("");
@@ -211,13 +213,16 @@ function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
   return (
     <AuthShell>
       <AuthMark />
-      <AuthTitle title="Welcome back" sub={usesSupabaseAuth ? "Sign in to your lecturer dashboard." : "Enter the admin password to open the dashboard."} />
+      {isDeveloperLink && <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-amber-600 dark:text-amber-400">Developer login</p>}
+      <AuthTitle title={isDeveloperLink ? "Developer sign in" : "Welcome back"}
+        sub={isDeveloperLink ? "Sign in with the developer email and password. The lecturer can switch this access off at any time."
+          : usesSupabaseAuth ? "Sign in to your lecturer dashboard." : "Enter the admin password to open the dashboard."} />
       <form onSubmit={submit} className="space-y-4">
         {usesSupabaseAuth && (
           <div className="space-y-1.5">
             <label htmlFor="email" className="text-sm font-medium">Email</label>
             <input id="email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@eksu.edu.ng" className={authInput} autoFocus />
+              placeholder={isDeveloperLink ? "developer@example.com" : "you@eksu.edu.ng"} className={authInput} autoFocus />
           </div>
         )}
         <div className="space-y-1.5">
@@ -233,9 +238,9 @@ function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
         <button type="submit" className={authButton} disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
       <p className="mt-8 text-center text-xs text-muted-foreground">Students don't need an account.</p>
-      {usesSupabaseAuth && (
+      {usesSupabaseAuth && isDeveloperLink && (
         <p className="mt-2 text-center text-xs text-muted-foreground">
-          Developer? <button type="button" onClick={() => { setPass(""); setMode("developer"); }} className="font-medium text-foreground underline-offset-4 hover:underline">Create your developer login</button>
+          First time here? <button type="button" onClick={() => { setPass(""); setMode("developer"); }} className="font-medium text-foreground underline-offset-4 hover:underline">Create your developer login</button>
         </p>
       )}
     </AuthShell>

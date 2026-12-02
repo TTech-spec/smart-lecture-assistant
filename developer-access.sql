@@ -43,7 +43,12 @@ returns boolean language sql stable security definer set search_path = public as
        and lower(p.dev_access_email) = lower(coalesce(auth.jwt() ->> 'email', ''))
     from dashboard_preferences p where p.id = 'default'
   ), false)
-  or exists (select 1 from lecturers where user_id = auth.uid() and role = 'developer');
+  or (
+    -- developer created directly in Supabase (developer-account.sql); still
+    -- switched off by the lecturer's Developer access toggle
+    exists (select 1 from lecturers where user_id = auth.uid() and role = 'developer')
+    and coalesce((select p.dev_access_enabled from dashboard_preferences p where p.id = 'default'), false)
+  );
 $$;
 revoke all on function is_developer() from public;
 grant execute on function is_developer() to anon, authenticated;

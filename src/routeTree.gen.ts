@@ -20,6 +20,7 @@ import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as TestRouteImport } from './routes/test'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
+import { Route as AdminDeveloperRouteImport } from './routes/admin/developer'
 import { Route as AdminLinksRouteImport } from './routes/admin/links'
 import { Route as AdminLiveRouteImport } from './routes/admin/live'
 import { Route as AdminManageRouteImport } from './routes/admin/manage'
@@ -86,6 +87,11 @@ const AdminIndexRoute = AdminIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminDeveloperRoute = AdminDeveloperRouteImport.update({
+  id: '/developer',
+  path: '/developer',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminLinksRoute = AdminLinksRouteImport.update({
   id: '/links',
   path: '/links',
@@ -148,6 +154,7 @@ export interface FileRoutesByFullPath {
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/test': typeof TestRoute
+  '/admin/developer': typeof AdminDeveloperRoute
   '/admin/links': typeof AdminLinksRoute
   '/admin/live': typeof AdminLiveRoute
   '/admin/manage': typeof AdminManageRoute
@@ -170,6 +177,7 @@ export interface FileRoutesByTo {
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/test': typeof TestRoute
+  '/admin/developer': typeof AdminDeveloperRoute
   '/admin/links': typeof AdminLinksRoute
   '/admin/live': typeof AdminLiveRoute
   '/admin/manage': typeof AdminManageRoute
@@ -194,6 +202,7 @@ export interface FileRoutesById {
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/test': typeof TestRoute
+  '/admin/developer': typeof AdminDeveloperRoute
   '/admin/links': typeof AdminLinksRoute
   '/admin/live': typeof AdminLiveRoute
   '/admin/manage': typeof AdminManageRoute
@@ -219,6 +228,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/reset-password'
     | '/test'
+    | '/admin/developer'
     | '/admin/links'
     | '/admin/live'
     | '/admin/manage'
@@ -241,6 +251,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/reset-password'
     | '/test'
+    | '/admin/developer'
     | '/admin/links'
     | '/admin/live'
     | '/admin/manage'
@@ -264,6 +275,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/reset-password'
     | '/test'
+    | '/admin/developer'
     | '/admin/links'
     | '/admin/live'
     | '/admin/manage'
@@ -371,6 +383,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminIndexRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/developer': {
+      id: '/admin/developer'
+      path: '/developer'
+      fullPath: '/admin/developer'
+      preLoaderRoute: typeof AdminDeveloperRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/links': {
       id: '/admin/links'
       path: '/links'
@@ -445,6 +464,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AdminRouteChildren {
+  AdminDeveloperRoute: typeof AdminDeveloperRoute
   AdminLinksRoute: typeof AdminLinksRoute
   AdminLiveRoute: typeof AdminLiveRoute
   AdminManageRoute: typeof AdminManageRoute
@@ -457,6 +477,7 @@ interface AdminRouteChildren {
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
+  AdminDeveloperRoute: AdminDeveloperRoute,
   AdminLinksRoute: AdminLinksRoute,
   AdminLiveRoute: AdminLiveRoute,
   AdminManageRoute: AdminManageRoute,
