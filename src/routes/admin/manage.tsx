@@ -89,10 +89,10 @@ function AdminDashboard() {
 
       {/* Phones and tablets: one section at a time */}
       <div className="sticky top-0 z-20 -mx-4 mt-6 bg-[#f6f8f8]/95 px-4 py-2 backdrop-blur lg:hidden dark:bg-background/95">
-        <div className="flex gap-1.5 overflow-x-auto rounded-full bg-secondary/70 p-1 [scrollbar-width:none]">
-          {([["settings", "Class settings"], ["tests", "Tests"], ["stats", "Stats & earnings"], ["history", "History"]] as const).map(([k, l]) => (
+        <div className="grid grid-cols-4 gap-1 rounded-full bg-secondary/70 p-1">
+          {([["settings", "Settings"], ["tests", "Tests"], ["stats", "Earnings"], ["history", "History"]] as const).map(([k, l]) => (
             <button key={k} type="button" onClick={() => { setTab(k); window.scrollTo({ top: 0, behavior: "smooth" }); }} aria-pressed={tab === k}
-              className={`h-9 shrink-0 rounded-full px-4 text-sm font-medium transition-colors ${tab === k ? "bg-card text-foreground shadow-soft" : "text-muted-foreground"}`}>
+              className={`h-9 min-w-0 truncate rounded-full px-2 text-[13px] font-medium transition-colors sm:px-4 sm:text-sm ${tab === k ? "bg-card text-foreground shadow-soft" : "text-muted-foreground"}`}>
               {l}
             </button>
           ))}

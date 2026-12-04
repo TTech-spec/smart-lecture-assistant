@@ -75,7 +75,7 @@ function LivePage() {
           <Button data-tour="end-checkin" variant="outline" className="h-10 rounded-xl text-red-700 hover:text-red-700" onClick={() => { askConfirm("End check-in now?", { okText: "End check-in" }).then((ok) => { if (ok) { disableLink(live.id); toast.success("Check-in ended."); } }); }}>End check-in</Button>
           <NotifyStudents defaultTitle={`${live.courseCode} check-in is open`} defaultBody="Open Attendly and sign attendance now." />
           <Button data-tour="scan-student" variant="outline" className="h-10 rounded-xl" onClick={() => setScanOpen(true)}><ScanLine className="mr-1.5 h-4 w-4" /> Scan student</Button>
-          <Button data-tour="open-projector" asChild className="h-10 rounded-xl"><Link to="/admin/projector" search={{ link: live.id }}>Open projector</Link></Button>
+          <Button data-tour="open-projector" asChild className="col-span-2 h-10 rounded-xl sm:col-span-1"><Link to="/admin/projector" search={{ link: live.id }}>Open projector</Link></Button>
         </>}
       />
 

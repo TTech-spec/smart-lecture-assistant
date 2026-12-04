@@ -772,7 +772,7 @@ function LinkRow({
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+        <div className="grid grid-cols-3 gap-1.5 sm:flex sm:shrink-0 sm:flex-wrap sm:items-center">
           <Button size="sm" variant="outline" onClick={copyUrl} className="gap-1.5 text-xs">
             <Copy className="h-3.5 w-3.5" /> Copy
           </Button>
@@ -804,10 +804,10 @@ function LinkRow({
           </Button>
           <button
             onClick={() => setExpanded((e) => !e)}
-            className="rounded-lg p-1.5 text-muted-foreground hover:bg-secondary transition-colors"
+            className="col-span-3 flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs text-muted-foreground transition-colors hover:bg-secondary sm:col-span-1 sm:h-auto sm:p-1.5"
             title={expanded ? "Collapse" : "Show students"}
           >
-            {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}<span className="sm:hidden">{expanded ? "Hide students" : "Show students"}</span>
           </button>
         </div>
       </div>

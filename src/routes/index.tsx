@@ -355,7 +355,7 @@ function Landing() {
             <motion.p custom={0.2} variants={hero} initial="hidden" animate="show" className="mt-5 max-w-sm text-sm leading-relaxed text-muted-foreground lg:[@media(max-height:600px)]:mt-3 lg:[@media(max-height:600px)]:text-xs">
               Students sign in only when they are really in the lecture hall: live location, a face match and a class code that keeps changing. No more signing from the hostel.
             </motion.p>
-            <motion.div custom={0.3} variants={hero} initial="hidden" animate="show" className="mt-6 flex flex-wrap gap-2.5">
+            <motion.div custom={0.3} variants={hero} initial="hidden" animate="show" className="mt-6 grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-2 sm:flex sm:flex-wrap">
               <Button asChild size="lg" className="rounded-full bg-foreground text-background hover:bg-foreground/85">
                 <Link to="/attendance">Sign my attendance <ArrowRight className="ml-1 h-4 w-4" /></Link>
               </Button>
@@ -369,7 +369,7 @@ function Landing() {
                 <Button asChild size="lg" variant="outline" className="rounded-full border-primary text-primary"><Link to="/test"><FileQuestion className="mr-1 h-4 w-4" /> Take test</Link></Button>
               )}
             </motion.div>
-            {activeTest && (
+            {activeTest && (activeTest.courseCode || activeTest.title) && (
               <p className="mt-3 text-sm text-muted-foreground"><span className="font-medium text-primary">{activeTest.courseCode}</span> — {activeTest.title} is now open</p>
             )}
 
@@ -381,7 +381,7 @@ function Landing() {
                 </button>
               ))}
             </motion.div>
-            <div className="mt-3 h-5 overflow-hidden lg:[@media(max-height:700px)]:hidden">
+            <div className="mt-3 min-h-5 overflow-hidden lg:[@media(max-height:700px)]:hidden">
               <AnimatePresence mode="wait">
                 <motion.p key={activeFeature} initial={{ y: 12, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -12, opacity: 0 }} transition={{ duration: 0.25 }}
                   className="flex items-center gap-1.5 text-xs text-muted-foreground"><Check className="h-3.5 w-3.5 text-primary" /> {featureText[activeFeature]}</motion.p>

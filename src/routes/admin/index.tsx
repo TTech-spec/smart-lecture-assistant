@@ -207,7 +207,7 @@ function OverviewPage() {
                 const last = i === history.length - 1;
                 return (
                   <div key={l.id} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5" title={`${l.title}: ${n}`}>
-                    {last && <span className="text-[11px] font-semibold text-[#0f8a66]">{n}</span>}
+                    <span className={`text-[11px] font-semibold ${last ? "text-[#0f8a66]" : "text-muted-foreground"}`}>{n}</span>
                     <div className={`w-full rounded-t-md rounded-b-sm ${last ? "bg-[#12b886]" : "bg-[#cdeee1] dark:bg-emerald-900/40"}`} style={{ height: `${Math.max(4, (n / maxN) * 85)}%` }} />
                     <span className={`max-w-full truncate text-[11px] ${last ? "font-semibold" : "text-muted-foreground"}`}>
                       {new Date(l.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
@@ -227,13 +227,13 @@ function OverviewPage() {
             <p className="py-10 text-center text-sm text-muted-foreground">No check-ins yet.</p>
           ) : (
             <div className="-mx-1 mt-2 overflow-x-auto">
-              <table className="w-full min-w-[520px] text-[13px]">
+              <table className="w-full text-[13px]">
                 <thead>
                   <tr className="text-left text-xs text-muted-foreground">
                     <th className="px-1 py-2 font-medium">Student</th>
-                    <th className="py-2 font-medium">Matric</th>
+                    <th className="hidden py-2 font-medium sm:table-cell">Matric</th>
                     <th className="py-2 font-medium">Check</th>
-                    <th className="py-2 font-medium">Distance</th>
+                    <th className="hidden py-2 font-medium md:table-cell">Distance</th>
                     <th className="px-1 py-2 text-right font-medium">Time</th>
                   </tr>
                 </thead>
@@ -242,11 +242,11 @@ function OverviewPage() {
                     const st = checkStatus(r.customFields);
                     return (
                       <tr key={r.id} className="border-t border-[rgba(27,36,57,0.06)]">
-                        <td className="px-1 py-2.5"><span className="flex items-center gap-2.5"><Avatar src={r.customFields?.photoThumb || r.customFields?.photo} name={r.fullName} size={28} /><span className="font-medium">{r.fullName}</span></span></td>
-                        <td className="font-mono text-xs text-muted-foreground">{r.matricNumber}</td>
+                        <td className="px-1 py-2.5"><span className="flex items-center gap-2.5"><Avatar src={r.customFields?.photoThumb || r.customFields?.photo} name={r.fullName} size={28} /><span className="min-w-0"><span className="block truncate font-medium">{r.fullName}</span><span className="block font-mono text-[11px] text-muted-foreground sm:hidden">{r.matricNumber}</span></span></span></td>
+                        <td className="hidden font-mono text-xs text-muted-foreground sm:table-cell">{r.matricNumber}</td>
                         <td><StatusPill tone={st.tone}>{st.label}</StatusPill></td>
-                        <td className="text-muted-foreground">{r.distanceMeters ? `${r.distanceMeters} m` : "—"}</td>
-                        <td className="px-1 text-right text-muted-foreground">{new Date(r.submittedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</td>
+                        <td className="hidden text-muted-foreground md:table-cell">{r.distanceMeters ? `${r.distanceMeters} m` : "—"}</td>
+                        <td className="whitespace-nowrap px-1 text-right text-muted-foreground">{new Date(r.submittedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</td>
                       </tr>
                     );
                   })}

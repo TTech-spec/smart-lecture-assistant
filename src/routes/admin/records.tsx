@@ -727,7 +727,7 @@ function RecordsPage() {
           <h1 className="mt-1.5 font-display text-[28px] font-bold leading-tight tracking-tight sm:text-[32px]">Records</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="ghost" onClick={() => setShowAi(true)} className="h-10 rounded-full px-3 sm:px-4"><Sparkles className="mr-1.5 h-4 w-4" /> Ask AI</Button>
+          <Button variant="ghost" onClick={() => setShowAi(true)} className="hidden h-10 rounded-full px-3 sm:inline-flex sm:px-4"><Sparkles className="mr-1.5 h-4 w-4" /> Ask AI</Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button data-tour="export" variant="outline" disabled={shown.length === 0} className="h-10 rounded-full px-3 sm:px-4"><Download className="mr-1.5 h-4 w-4" /> Export</Button>

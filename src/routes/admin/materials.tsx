@@ -708,7 +708,7 @@ function MaterialsAdmin() {
                     {/* Top strip */}
                     <div className={`h-0.5 w-full ${isPaid ? "bg-gradient-to-r from-amber-400 to-orange-500" : "bg-gradient-to-r from-primary to-primary/50"}`} />
 
-                    <div className="flex items-start gap-3 px-4 py-3 sm:py-4">
+                    <div className="flex flex-wrap items-start gap-3 px-4 py-3 sm:flex-nowrap sm:py-4">
                       {/* File type icon */}
                       <div className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${ft.bg}`}>
                         <Icon className={`h-4 w-4 ${ft.color}`} />
@@ -717,7 +717,7 @@ function MaterialsAdmin() {
                       {/* Content */}
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium text-sm leading-snug truncate">{mat.title}</span>
+                          <span className="min-w-0 break-words text-sm font-medium leading-snug">{mat.title}</span>
                           {isPaid ? (
                             <span className="shrink-0 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
                               <Lock className="h-2.5 w-2.5" /> {mat.currency} {mat.price.toLocaleString()}
@@ -744,7 +744,7 @@ function MaterialsAdmin() {
                       </div>
 
                       {/* Actions */}
-                      <div className="ml-auto flex shrink-0 items-center gap-1">
+                      <div className="ml-auto flex w-full shrink-0 items-center justify-end gap-1 border-t pt-2 sm:w-auto sm:border-0 sm:pt-0">
                         <a href={mat.url} target="_blank" rel="noopener noreferrer">
                           <Button size="icon" variant="ghost" className="h-8 w-8" title="Open link">
                             <ExternalLink className="h-3.5 w-3.5" />
