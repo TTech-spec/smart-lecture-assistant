@@ -1,4 +1,4 @@
-import { isChunkLoadError, reloadForNewVersion } from "@/lib/chunk-reload";
+import { freshReload, isChunkLoadError, reloadForNewVersion } from "@/lib/chunk-reload";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   Outlet,
@@ -43,17 +43,6 @@ function NotFoundComponent() {
       </div>
     </div>
   );
-}
-
-/** Remove old service workers and cached files, then load the newest version */
-async function freshReload() {
-  try {
-    const regs = await navigator.serviceWorker?.getRegistrations?.();
-    await Promise.all((regs ?? []).map((r) => r.unregister()));
-    const keys = await caches?.keys?.();
-    await Promise.all((keys ?? []).map((k) => caches.delete(k)));
-  } catch { /* still reload */ }
-  window.location.reload();
 }
 
 function ErrorComponent({ error: rawError, reset }: { error: unknown; reset: () => void }) {
