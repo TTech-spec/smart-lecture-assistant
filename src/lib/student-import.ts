@@ -6,17 +6,28 @@
  */
 import { analyseFace, cropFacePhoto, loadFaceApi } from "./face";
 
+/** The separator a spreadsheet export used: comma, semicolon (Excel in some regions) or tab. */
+function detectDelimiter(text: string): string {
+  const firstLines = text.split(/\r?\n/).slice(0, 5).join("\n");
+  const count = (d: string) => firstLines.split(d).length - 1;
+  const c = count(","), s = count(";"), tab = count("\t");
+  if (tab > c && tab >= s) return "\t";
+  if (s > c) return ";";
+  return ",";
+}
+
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [], cell = "", q = false;
-  const t = text.replace(/^﻿/, "");
+  const t = text.replace(/^\uFEFF/, "");
+  const d = detectDelimiter(t);
   for (let i = 0; i < t.length; i++) {
     const c = t[i];
     if (q) {
       if (c === '"') { if (t[i + 1] === '"') { cell += '"'; i++; } else q = false; }
       else cell += c;
     } else if (c === '"') q = true;
-    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === d) { row.push(cell); cell = ""; }
     else if (c === "\n" || c === "\r") {
       if (c === "\r" && t[i + 1] === "\n") i++;
       row.push(cell); cell = "";
@@ -59,8 +70,8 @@ export function guessColumns(headers: string[]): Record<FieldKey, number> {
   // Order matters: the next-of-kin number before next of kin, etc.
   const nokPhone = find((s) => has(s, /kin|\bnok\b/) && has(s, /phone|number|no\b|tel|contact|mobile/));
   const nok = find((s) => has(s, /kin|\bnok\b/));
-  const utme = find((s) => has(s, /utme|jamb|reg(istration)?\.?\s*(no|num)/));
-  const matric = find((s) => has(s, /matric/));
+  const utme = find((s) => has(s, /utme|jamb|reg(istration)?[\s._/-]*(no|num|#)|^reg\.?$|application\s*(no|num)|candidate\s*(no|num)/));
+  const matric = find((s) => has(s, /matric|^mat[\s._/-]*(no|num)|student[\s._-]*(id|no|num)|^id\s*(no|num)?$/));
   const photo = find((s) => has(s, /passport|photo|picture|image|upload/));
   const whatsapp = find((s) => has(s, /whats\s*app|phone|mobile|tel/));
   const hostel = find((s) => has(s, /hostel|address|residen|lodge/));
@@ -127,3 +138,59 @@ export const PHOTO_PROBLEM: Record<string, string> = {
   not_signed_in: "Sign in again",
   error: "Couldn't download the photo",
 };
+
+// ── Finding the columns when the headings don't say ──────────────────────────
+/** UTME / JAMB registration numbers: 10+ digits, usually ending in two letters (202412345678AB). */
+export const looksLikeUtme = (v: string) => /^\d{8,14}[A-Z]{0,3}$/.test(cleanId(v));
+/** Matric numbers: letters and digits split by slashes or dashes (CSC/2024/031, EKSU/21/0042, 21-0042). */
+export const looksLikeMatric = (v: string) => {
+  const s = cleanId(v);
+  // A date or a time (1/1/2025, 2025-01-31, 10:42) is not a matric number
+  if (/^\d{1,4}[/\-.]\d{1,2}[/\-.]\d{1,4}/.test(s) || /\d:\d\d/.test(s)) return false;
+  return s.length >= 5 && s.length <= 30 && /\d/.test(s) && /[A-Z]/.test(s) && /[/\-]/.test(s) && !looksLikeUtme(s);
+};
+
+/** The column whose cells mostly look like `test` (−1 if none reaches half the rows). */
+export function columnByContent(rows: string[][], test: (v: string) => boolean, skip: number[] = []): number {
+  const sample = rows.slice(0, 50);
+  if (!sample.length) return -1;
+  const width = Math.max(...sample.map((r) => r.length));
+  let best = -1, bestHits = 0;
+  for (let c = 0; c < width; c++) {
+    if (skip.includes(c)) continue;
+    const hits = sample.filter((r) => r[c] && test(r[c].trim())).length;
+    if (hits > bestHits) { best = c; bestHits = hits; }
+  }
+  return bestHits >= Math.max(1, Math.ceil(sample.length / 2)) ? best : -1;
+}
+
+/**
+ * Spreadsheets from a department often start with a title or a blank line
+ * before the headings. Returns the row that holds the headings: the first of
+ * the top ten rows where `need` columns are recognised, else the first row.
+ */
+export function findHeaderRow(rows: string[][], need: FieldKey[]): number {
+  for (let i = 0; i < Math.min(10, rows.length); i++) {
+    const g = guessColumns(rows[i]);
+    if (need.every((k) => g[k] >= 0)) return i;
+  }
+  // Otherwise: the row just above the first row of real data (−1 = the file has no headings)
+  for (let i = 0; i < Math.min(10, rows.length); i++) {
+    if (rows[i].some((v) => looksLikeUtme(v) || looksLikeMatric(v))) return i - 1;
+  }
+  return 0;
+}
+
+/** Headings + data rows, with each field's column guessed from headings, then from the numbers themselves. */
+export function readTable(rows: string[][], need: FieldKey[]): { headerIndex: number; headers: string[]; body: string[][]; cols: Record<FieldKey, number> } {
+  const headerIndex = findHeaderRow(rows, need);
+  const width = Math.max(0, ...rows.slice(0, 20).map((r) => r.length));
+  const headers = headerIndex >= 0 ? rows[headerIndex] : Array.from({ length: width }, (_, i) => `Column ${i + 1}`);
+  const body = rows.slice(headerIndex + 1).filter((r) => r.some((v) => v.trim()));
+  const cols = guessColumns(headers);
+  // Only fill in by content the columns this upload needs: a wrong guess on an
+  // optional column would quietly save the wrong data
+  if (cols.utme < 0 && need.includes("utme")) cols.utme = columnByContent(body, looksLikeUtme, [cols.matric]);
+  if (cols.matric < 0 && need.includes("matric")) cols.matric = columnByContent(body, looksLikeMatric, [cols.utme]);
+  return { headerIndex, headers, body, cols };
+}

@@ -35,6 +35,8 @@ const LOOKS_TECHNICAL = /violates|constraint|syntax error|PGRST|SQLSTATE|ERROR:|
 export function friendlyError(err: unknown, fallback = "Something went wrong. Please try again."): string {
   const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
   if (!raw.trim()) return fallback;
+  // Our own set-up instructions ("…run student-import.sql…") are already written for people
+  if (/\brun [\w-]+\.sql\b/i.test(raw)) return raw;
   for (const r of RULES) if (r.test.test(raw)) return r.message;
   if (LOOKS_TECHNICAL.test(raw) || raw.length > 220) return fallback;
   return raw;

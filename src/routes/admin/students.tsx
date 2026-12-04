@@ -12,7 +12,7 @@ import {
   type ImportStudent, type MatricProblem, type StudentProfile,
 } from "@/lib/attendance-store";
 import {
-  FIELDS, PHOTO_PROBLEM, cleanId, driveFileId, guessColumns, parseCsv, photoToFace, type FieldKey,
+  FIELDS, PHOTO_PROBLEM, cleanId, driveFileId, parseCsv, photoToFace, readTable, type FieldKey,
 } from "@/lib/student-import";
 import { fetchDrivePhoto } from "@/lib/drive-server";
 import { supabase } from "@/lib/supabase";
@@ -242,7 +242,8 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
 }
 
 async function readCsvFile(f: File): Promise<string[][]> {
-  if (!/\.csv$/i.test(f.name) && !/csv|text/i.test(f.type)) throw new Error("Choose a .csv file. In Google Sheets: File → Download → Comma-separated values (.csv).");
+  if (/\.(xlsx?|ods|numbers)$/i.test(f.name)) throw new Error("That's a spreadsheet file, not a CSV. In Excel: File → Save As → CSV (Comma delimited). In Google Sheets: File → Download → Comma-separated values (.csv). Then choose the .csv file.");
+  if (!/\.(csv|txt)$/i.test(f.name) && !/csv|text/i.test(f.type)) throw new Error("Choose a .csv file. In Google Sheets: File → Download → Comma-separated values (.csv). In Excel: File → Save As → CSV.");
   const rows = parseCsv(await f.text());
   if (rows.length < 2) throw new Error("That file has no rows under the headings.");
   return rows;
@@ -264,7 +265,8 @@ function ImportPanel({ onClose, onDone }: { onClose: () => void; onDone: () => v
     if (!f) return;
     try {
       const r = await readCsvFile(f);
-      setRows(r); setCols(guessColumns(r[0])); setPhase("map");
+      const table = readTable(r, ["fullName", "utme"]);
+      setRows([table.headers, ...table.body]); setCols(table.cols); setPhase("map");
     } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't read that file."); }
   }
 
@@ -411,7 +413,9 @@ function ImportPanel({ onClose, onDone }: { onClose: () => void; onDone: () => v
 
 function MatricPanel({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const [pairs, setPairs] = useState<{ utme: string; matric: string }[] | null>(null);
+  const [table, setTable] = useState<{ headers: string[]; body: string[][] } | null>(null);
+  const [utmeCol, setUtmeCol] = useState(-1);
+  const [matricCol, setMatricCol] = useState(-1);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ updated: number; problems: MatricProblem[] } | null>(null);
 
@@ -419,13 +423,20 @@ function MatricPanel({ onClose, onDone }: { onClose: () => void; onDone: () => v
     if (!f) return;
     try {
       const rows = await readCsvFile(f);
-      const g = guessColumns(rows[0]);
-      if (g.utme < 0 || g.matric < 0) throw new Error("The file needs a UTME reg number column and a matric number column.");
-      setPairs(rows.slice(1).map((r) => ({ utme: cleanId(r[g.utme] ?? ""), matric: (r[g.matric] ?? "").trim() })).filter((p) => p.utme && p.matric));
+      const t = readTable(rows, ["utme", "matric"]);
+      setTable({ headers: t.headers, body: t.body });
+      setUtmeCol(t.cols.utme); setMatricCol(t.cols.matric);
     } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't read that file."); }
+    finally { if (fileRef.current) fileRef.current.value = ""; }
   }
+
+  const pairs = useMemo(() => {
+    if (!table || utmeCol < 0 || matricCol < 0 || utmeCol === matricCol) return [];
+    return table.body.map((r) => ({ utme: cleanId(r[utmeCol] ?? ""), matric: (r[matricCol] ?? "").trim() })).filter((p) => p.utme && p.matric);
+  }, [table, utmeCol, matricCol]);
+
   async function save() {
-    if (!pairs) return;
+    if (!pairs.length) return;
     setBusy(true);
     try {
       let updated = 0; const problems: MatricProblem[] = [];
@@ -438,21 +449,45 @@ function MatricPanel({ onClose, onDone }: { onClose: () => void; onDone: () => v
     finally { setBusy(false); }
   }
 
+  const colSelect = (label: string, value: number, set: (n: number) => void) => (
+    <label className="block">
+      <span className="text-xs font-medium">{label} *</span>
+      <select value={value} onChange={(e) => set(Number(e.target.value))} className="mt-1 h-10 w-full rounded-lg border bg-background px-2 text-sm">
+        <option value={-1}>— Choose the column —</option>
+        {table?.headers.map((h, i) => <option key={i} value={i}>{h.trim() || `Column ${i + 1}`}{table.body[0]?.[i] ? ` (e.g. ${table.body[0][i].trim().slice(0, 20)})` : ""}</option>)}
+      </select>
+    </label>
+  );
+
   return (
     <Sheet title="Upload matric numbers" onClose={onClose}>
-      {!pairs && (
+      {!table && (
         <div className="space-y-4 text-sm">
-          <p>Got the matric list from the department? Upload a CSV with a <strong>UTME reg number</strong> column and a <strong>Matric number</strong> column. Each student gets their matric number at once; their past attendance moves with them.</p>
-          <pre className="rounded-lg bg-secondary p-3 text-xs">UTME reg number,Matric number{"\n"}202412345678AB,CSC/2024/031</pre>
-          <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+          <p>Got the matric list from the department? Upload it as a CSV with each student's <strong>UTME (JAMB) reg number</strong> and <strong>matric number</strong>. Any headings work: you pick the columns next. Each student gets their matric number at once; their past attendance moves with them.</p>
+          <pre className="overflow-x-auto rounded-lg bg-secondary p-3 text-xs">UTME reg number,Matric number{"\n"}202412345678AB,CSC/2024/031</pre>
+          <input ref={fileRef} type="file" accept=".csv,text/csv,.txt" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
           <Button className="h-12 w-full" onClick={() => fileRef.current?.click()}><Upload className="mr-2 h-4 w-4" /> Choose CSV file</Button>
+          <p className="text-xs text-muted-foreground">Have an Excel file? In Excel: File → Save As → CSV. In Google Sheets: File → Download → Comma-separated values.</p>
         </div>
       )}
-      {pairs && !result && (
+      {table && !result && (
         <div className="space-y-4 text-sm">
-          <p>{pairs.length} matric numbers found. First: <span className="font-mono">{pairs[0]?.utme} → {pairs[0]?.matric}</span></p>
+          <p className="text-muted-foreground">{table.body.length} rows found. Check each box points at the right column.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {colSelect("UTME / JAMB reg number", utmeCol, setUtmeCol)}
+            {colSelect("Matric number", matricCol, setMatricCol)}
+          </div>
+          {utmeCol >= 0 && matricCol >= 0 && utmeCol === matricCol && <p className="text-amber-700 dark:text-amber-300">Pick two different columns.</p>}
+          {pairs[0] ? (
+            <div className="rounded-lg bg-secondary/60 p-3 text-xs">
+              <p className="font-semibold">First student</p>
+              <p className="mt-1 break-all font-mono">{pairs[0].utme} → {pairs[0].matric}</p>
+            </div>
+          ) : (utmeCol >= 0 && matricCol >= 0 && utmeCol !== matricCol) && (
+            <p className="text-amber-700 dark:text-amber-300">No rows have both numbers in these columns. Check the columns you picked.</p>
+          )}
           <div className="flex gap-2">
-            <Button variant="ghost" className="h-11" onClick={() => setPairs(null)}>Back</Button>
+            <Button variant="ghost" className="h-11" onClick={() => setTable(null)}>Back</Button>
             <Button className="h-11 flex-1" onClick={save} disabled={busy || pairs.length === 0}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : `Save ${pairs.length} matric numbers`}</Button>
           </div>
         </div>

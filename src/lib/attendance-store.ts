@@ -1690,13 +1690,16 @@ export type ImportStudent = {
 };
 
 /** Lecturer only: add or update students from the uploaded list (matched by UTME number). */
+const NEEDS_IMPORT_SQL = /utme_reg_no|whatsapp|hostel|next_of_kin|face_source|matric_source|"source"|set_matric_numbers|does not exist|schema cache|could not find the/i;
+const IMPORT_SQL_MSG = "Student upload isn't set up in your database yet. In Supabase, open SQL Editor and run student-import.sql (or RUN-THESE-NOW.sql), then try again.";
+
 export async function importStudents(rows: ImportStudent[]): Promise<{ added: number; updated: number }> {
   if (!supabase) throw new Error("Database not configured.");
   const utmes = rows.map((r) => r.utme);
   const existing = new Map<string, { matric_number: string; descriptor: number[] | null; photo: string | null }>();
   for (let i = 0; i < utmes.length; i += 200) {
     const { data, error } = await supabase.from("students").select("matric_number, utme_reg_no, descriptor, photo").in("utme_reg_no", utmes.slice(i, i + 200));
-    if (error) throw new Error(/utme_reg_no|does not exist|schema cache/i.test(error.message) ? "Run student-import.sql in Supabase first." : error.message);
+    if (error) throw new Error(NEEDS_IMPORT_SQL.test(error.message) ? IMPORT_SQL_MSG : error.message);
     for (const d of data || []) existing.set(d.utme_reg_no as string, d as never);
   }
   let added = 0, updated = 0;
@@ -1714,7 +1717,7 @@ export async function importStudents(rows: ImportStudent[]): Promise<{ added: nu
       // Keep a face already on file unless this upload brought a new one
       const face = r.descriptor.length === 128 ? { descriptor: r.descriptor, photo: r.photo, face_source: "import" } : {};
       const { error } = await supabase.from("students").update({ ...details, ...face }).eq("matric_number", old.matric_number);
-      if (error) throw new Error(error.message);
+      if (error) throw new Error(NEEDS_IMPORT_SQL.test(error.message) ? IMPORT_SQL_MSG : error.message);
       updated++;
     } else {
       fresh.push({ ...details, matric_number: r.utme, utme_reg_no: r.utme, source: "imported", device_id: "", descriptor: r.descriptor, photo: r.photo, face_source: r.descriptor.length === 128 ? "import" : null });
@@ -1722,7 +1725,7 @@ export async function importStudents(rows: ImportStudent[]): Promise<{ added: nu
   }
   for (let i = 0; i < fresh.length; i += 100) {
     const { error } = await supabase.from("students").insert(fresh.slice(i, i + 100));
-    if (error) throw new Error(/duplicate key/i.test(error.message) ? "Some UTME numbers in the file are already used by another student." : error.message);
+    if (error) throw new Error(/duplicate key/i.test(error.message) ? "Some UTME numbers in the file are already used by another student." : NEEDS_IMPORT_SQL.test(error.message) ? IMPORT_SQL_MSG : error.message);
     added += Math.min(100, fresh.length - i);
   }
   return { added, updated };
@@ -1734,7 +1737,7 @@ export type MatricProblem = { utme: string; matric: string; error: string };
 export async function setMatricNumbers(rows: { utme: string; matric: string }[], source: "csv" | "lecturer" = "csv"): Promise<{ updated: number; problems: MatricProblem[] }> {
   if (!supabase) throw new Error("Database not configured.");
   const { data, error } = await supabase.rpc("set_matric_numbers", { p_rows: rows, p_source: source });
-  if (error) throw new Error(/does not exist|schema cache/i.test(error.message) ? "Run student-import.sql in Supabase first." : error.message);
+  if (error) throw new Error(NEEDS_IMPORT_SQL.test(error.message) ? IMPORT_SQL_MSG : error.message);
   const d = data as { updated: number; problems: MatricProblem[] };
   return { updated: d.updated ?? 0, problems: d.problems ?? [] };
 }
