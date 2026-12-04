@@ -118,9 +118,9 @@ function OverviewPage() {
 
       {live && <PinBanners records={records.filter((r) => r.linkId === live.id)} attempts={liveAttempts} />}
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 xl:grid-cols-3">
         {live ? (
-          <section className="flex flex-col gap-6 rounded-[18px] bg-[#121a2b] p-6 text-[#f1f5f4] sm:flex-row sm:items-center lg:col-span-2">
+          <section className="flex flex-col gap-6 rounded-[18px] bg-[#121a2b] p-6 text-[#f1f5f4] sm:flex-row sm:items-center xl:col-span-2">
             <div className="flex min-w-0 flex-grow flex-col gap-3">
               <p className="flex items-center gap-2 text-[13px] text-[#9aa6b8]">
                 <span className="h-2 w-2 rounded-full bg-[#4fd8a8]" /> Live now · {live.courseCode} · {live.title}
@@ -157,7 +157,7 @@ function OverviewPage() {
             </div>
           </section>
         ) : (
-          <section className="flex flex-col items-start justify-center gap-3 rounded-[18px] border border-dashed border-[rgba(27,36,57,0.18)] bg-[#f6f9f8] p-6 lg:col-span-2">
+          <section className="flex flex-col items-start justify-center gap-3 rounded-[18px] border border-dashed border-[rgba(27,36,57,0.18)] bg-[#f6f9f8] p-6 xl:col-span-2">
             <p className="font-display text-xl font-semibold">No check-in running</p>
             <p className="text-sm text-muted-foreground">Start one from the lecture hall: verify your location, then put the class code on the projector.</p>
             <Button asChild className="mt-1 rounded-xl"><Link to="/admin/links">Start check-in</Link></Button>
@@ -196,17 +196,17 @@ function OverviewPage() {
         <Stat label="All check-ins" value={records.length} hint="This semester" />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-5">
-        <Panel className="flex min-h-[300px] flex-col lg:col-span-2">
+      <div className="grid gap-4 xl:grid-cols-5">
+        <Panel className="flex min-h-[300px] flex-col xl:col-span-2">
           <PanelTitle>Check-ins, last {history.length || 8} sessions</PanelTitle>
           {history.length === 0 ? (
             <p className="m-auto text-sm text-muted-foreground">No sessions yet.</p>
           ) : (
-            <div className="flex flex-grow items-end gap-2.5 pt-5" role="img" aria-label="Bar chart of check-ins per session">
+            <div className="flex flex-grow items-end justify-around gap-2.5 pt-5" role="img" aria-label="Bar chart of check-ins per session">
               {history.map(({ l, n }, i) => {
                 const last = i === history.length - 1;
                 return (
-                  <div key={l.id} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5" title={`${l.title}: ${n}`}>
+                  <div key={l.id} className="flex h-full max-w-20 flex-1 flex-col items-center justify-end gap-1.5" title={`${l.title}: ${n}`}>
                     <span className={`text-[11px] font-semibold ${last ? "text-[#0f8a66]" : "text-muted-foreground"}`}>{n}</span>
                     <div className={`w-full rounded-t-md rounded-b-sm ${last ? "bg-[#12b886]" : "bg-[#cdeee1] dark:bg-emerald-900/40"}`} style={{ height: `${Math.max(4, (n / maxN) * 85)}%` }} />
                     <span className={`max-w-full truncate text-[11px] ${last ? "font-semibold" : "text-muted-foreground"}`}>
@@ -219,7 +219,7 @@ function OverviewPage() {
           )}
         </Panel>
 
-        <Panel className="overflow-hidden lg:col-span-3">
+        <Panel className="overflow-hidden xl:col-span-3">
           <PanelTitle action={<Link to="/admin/records" className="text-[13px] font-medium text-[#0f8a66] hover:underline">All records</Link>}>
             Latest check-ins
           </PanelTitle>

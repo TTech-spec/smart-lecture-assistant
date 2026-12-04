@@ -88,7 +88,7 @@ function AdminDashboard() {
       </motion.div>
 
       {/* Phones and tablets: one section at a time */}
-      <div className="sticky top-0 z-20 -mx-4 mt-6 bg-[#f6f8f8]/95 px-4 py-2 backdrop-blur lg:hidden dark:bg-background/95">
+      <div className="sticky top-0 z-20 -mx-4 mt-6 bg-[#f6f8f8]/95 px-4 py-2 backdrop-blur xl:hidden dark:bg-background/95">
         <div className="grid grid-cols-4 gap-1 rounded-full bg-secondary/70 p-1">
           {([["settings", "Settings"], ["tests", "Tests"], ["stats", "Earnings"], ["history", "History"]] as const).map(([k, l]) => (
             <button key={k} type="button" onClick={() => { setTab(k); window.scrollTo({ top: 0, behavior: "smooth" }); }} aria-pressed={tab === k}
@@ -99,20 +99,20 @@ function AdminDashboard() {
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-6 lg:mt-8 lg:grid-cols-3">
-        <div className={tab === "settings" ? "" : "hidden lg:block"}>
+      <div className="mt-4 grid grid-cols-1 items-start gap-6 lg:mt-8 xl:grid-cols-[minmax(340px,2fr)_3fr] 2xl:grid-cols-3">
+        <div className={tab === "settings" ? "" : "hidden xl:block"}>
           <SettingsCard />
         </div>
 
-        <div className="grid min-w-0 gap-6 lg:col-span-2">
-          <div className={`grid gap-6 ${tab === "stats" ? "" : "hidden lg:grid"}`}>
+        <div className="grid min-w-0 content-start gap-6">
+          <div className={`grid content-start gap-6 ${tab === "stats" ? "" : "hidden xl:grid"}`}>
             <StatsRow records={todays} allRecords={records} settings={settings} />
             <EarningsDisplay />
           </div>
-          <div className={tab === "tests" ? "" : "hidden lg:block"}>
+          <div className={tab === "tests" ? "" : "hidden xl:block"}>
             <TestManager tests={tests} />
           </div>
-          <div className={tab === "history" ? "" : "hidden lg:block"}>
+          <div className={tab === "history" ? "" : "hidden xl:block"}>
             <SessionsPanel sessions={sessions} records={records} settings={settings} />
           </div>
         </div>
@@ -642,7 +642,7 @@ function StatsRow({ records, allRecords, settings }: { records: AttendanceRecord
   ];
 
   return (
-    <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
+    <div className="grid grid-cols-2 items-start gap-3 md:grid-cols-4">
       {cards.map((c, i) => (
         <motion.div key={c.label} custom={i} variants={cardVariants} initial="hidden" animate="visible"
           className="rounded-2xl border bg-card p-3 sm:p-5 shadow-soft hover:shadow-md transition-shadow duration-200">

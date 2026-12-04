@@ -92,14 +92,14 @@ function LivePage() {
         <Stat label="Blocked attempts" value={attempts.length} hint={Object.entries(blockedByReason).map(([k, v]) => `${v} ${(ATTEMPT_LABEL[k] ?? k).toLowerCase()}`).join(" · ") || "None"} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-5 [&>*]:min-w-0">
-        <Panel className="flex min-h-[420px] flex-col lg:col-span-3">
+      <div className="grid gap-4 xl:grid-cols-5 [&>*]:min-w-0">
+        <Panel className="flex min-h-[420px] flex-col xl:col-span-3">
           <PanelTitle action={live.anchorRadius ? <span className="text-xs text-muted-foreground">Allowed: within {live.anchorRadius} m of you</span> : null}>
             Where students checked in from
           </PanelTitle>
           <CheckInMap link={live} records={mine} attempts={attempts} />
         </Panel>
-        <Panel className="flex flex-col lg:col-span-2">
+        <Panel className="flex flex-col xl:col-span-2">
           <PanelTitle action={<span className="flex items-center gap-1.5 text-xs text-muted-foreground"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#12b886]" />Updating</span>}>
             Live feed
           </PanelTitle>
