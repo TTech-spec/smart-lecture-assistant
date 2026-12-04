@@ -4,6 +4,7 @@
  */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Db, MaterialRow, PaymentRow, PlatformAccount, Squad } from "./payments-core";
+import { flutterwaveClient, usingFlutterwave } from "./flutterwave-server";
 import { platformAccount, runPayoutToLecturer, squadFetch, squadVerify } from "./squad-server";
 
 export function adminClient(): SupabaseClient {
@@ -119,6 +120,11 @@ export const squadClient: Squad = {
     return { ok: Boolean(r.success), message: String(r.message ?? "") };
   },
 };
+
+/** Flutterwave when FLUTTERWAVE_SECRET_KEY is set on Vercel, otherwise Squad. */
+export function gateway(): Squad {
+  return usingFlutterwave() ? flutterwaveClient : squadClient;
+}
 
 export function platform(): PlatformAccount {
   const p = platformAccount();

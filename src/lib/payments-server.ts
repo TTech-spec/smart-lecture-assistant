@@ -5,7 +5,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { finalizePayment, payOutstanding, PaymentError, startPayment } from "./payments-core";
-import { adminClient, platform, requireLecturer, squadClient, supabaseDb } from "./payments-adapters.server";
+import { adminClient, gateway, platform, requireLecturer, supabaseDb } from "./payments-adapters.server";
+import { flutterwaveResolveAccount, usingFlutterwave } from "./flutterwave-server";
 import { squadFetch } from "./squad-server";
 
 const PAID_PREFIX = "storage:materials-paid/";
@@ -23,7 +24,7 @@ export const startMaterialPayment = createServerFn({ method: "POST" })
     try {
       const db = supabaseDb(adminClient());
       const callbackUrl = `${new URL(data.origin).origin}/materials`;
-      const r = await startPayment(db, squadClient, { materialId: data.materialId, matric: data.matric, name: data.name, phone: data.phone, callbackUrl });
+      const r = await startPayment(db, gateway(), { materialId: data.materialId, matric: data.matric, name: data.name, phone: data.phone, callbackUrl });
       return { ok: true as const, ...r };
     } catch (e) {
       return { ok: false as const, code: e instanceof PaymentError ? e.code : "error", message: e instanceof Error ? e.message : "Could not start payment." };
@@ -35,7 +36,7 @@ export const confirmMaterialPayment = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ transactionRef: z.string().min(5).max(80) }).parse(d))
   .handler(async ({ data }) => {
     const db = supabaseDb(adminClient());
-    return finalizePayment(db, squadClient, data.transactionRef, platform());
+    return finalizePayment(db, gateway(), data.transactionRef, platform());
   });
 
 /** Student: a short-lived link to a paid file, for a valid purchase token. */
@@ -79,7 +80,7 @@ export const lecturerPayOutstanding = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const sb = adminClient();
     try { await requireLecturer(sb, data.accessToken); } catch (e) { return { ok: false as const, message: e instanceof Error ? e.message : "not_lecturer" }; }
-    const r = await payOutstanding(supabaseDb(sb), squadClient);
+    const r = await payOutstanding(supabaseDb(sb), gateway());
     return { ok: true as const, ...r };
   });
 
@@ -95,6 +96,13 @@ export const lookupBankAccount = createServerFn({ method: "POST" })
       await requireLecturer(adminClient(), data.accessToken);
     } catch (e) {
       return { ok: false as const, message: e instanceof Error && /SERVICE_ROLE/.test(e.message) ? e.message : "Sign in as a lecturer to check accounts." };
+    }
+    if (usingFlutterwave()) {
+      const r = await flutterwaveResolveAccount(data.accountNumber, data.bankCode);
+      if (r.ok && r.accountName) return { ok: true as const, accountName: r.accountName };
+      const msg = r.message || "";
+      const notFound = /not found|invalid|does not exist|could not|unable/i.test(msg);
+      return { ok: false as const, message: notFound ? "No account found for that number at this bank. Check both and try again." : `Account check isn't set up right now: ${msg.slice(0, 100)}. Type the name exactly as on the account.` };
     }
     try {
       const json = await squadFetch("/payout/account/lookup", { bank_code: data.bankCode, account_number: data.accountNumber }) as { data?: { account_name?: string } };

@@ -3,6 +3,7 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { handleSquadWebhook } from "./lib/squad-webhook.server";
+import { handleFlutterwaveWebhook } from "./lib/flutterwave-webhook.server";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -44,6 +45,9 @@ export default {
       const url = new URL(request.url);
       if (request.method === "POST" && url.pathname === "/api/squad/webhook") {
         return await handleSquadWebhook(request);
+      }
+      if (request.method === "POST" && url.pathname === "/api/flutterwave/webhook") {
+        return await handleFlutterwaveWebhook(request);
       }
 
       const handler = await getServerEntry();
