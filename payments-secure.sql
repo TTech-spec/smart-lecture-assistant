@@ -9,7 +9,7 @@
 --    payment records and purchases. Students list materials through
 --    list_materials(), which never returns the link to a paid file.
 --  * Payment records and purchases are written only by the server (service
---    role key), after Squad confirms the payment and the amount.
+--    role key), after Flutterwave confirms the payment and the amount.
 --  * A purchase gets a random access token; the server hands out a
 --    short-lived link to the paid file only for a valid token.
 --  * Paid files go in a private storage bucket, "materials-paid".

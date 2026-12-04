@@ -1,10 +1,10 @@
 /**
- * Payment rules, independent of Supabase and Squad so they can be tested
+ * Payment rules, independent of Supabase and Flutterwave so they can be tested
  * with stand-ins. Everything that decides money — price, fees, whether a
  * payment really happened, and where payouts go — is decided here, on the
  * server, from data only lecturers can change.
  */
-import { calcFees } from "./squad-fees";
+import { calcFees } from "./payment-fees";
 
 export type MaterialRow = {
   id: string;
@@ -32,7 +32,7 @@ export type PaymentRow = {
 
 export type Db = {
   getMaterial(id: string): Promise<MaterialRow | null>;
-  insertPending(row: PaymentRow & { transferFee: number; squadFee: number; phone: string }): Promise<void>;
+  insertPending(row: PaymentRow & { transferFee: number; gatewayFee: number; phone: string }): Promise<void>;
   getPayment(ref: string): Promise<PaymentRow | null>;
   /** pending → successful; returns the row only if this call made the change */
   markSuccessful(ref: string): Promise<PaymentRow | null>;
@@ -47,7 +47,7 @@ export type Db = {
   findPurchase(materialId: string, token: string): Promise<boolean>;
 };
 
-export type Squad = {
+export type Gateway = {
   initiate(p: { ref: string; amountNGN: number; email: string; name: string; title: string; callbackUrl: string }): Promise<string>;
   verify(ref: string): Promise<{ status: string; amountKobo: number }>;
   transfer(p: { transferRef: string; amountNGN: number; account: string; bank: string; accountName: string; remark: string }): Promise<{ ok: boolean; message: string }>;
@@ -72,7 +72,7 @@ export function newTransactionRef(): string {
 
 /** Start a payment: price and fees come from the database, not the browser. */
 export async function startPayment(
-  db: Db, squad: Squad,
+  db: Db, gateway: Gateway,
   input: { materialId: string; matric: string; name: string; phone: string; callbackUrl: string },
 ): Promise<{ transactionRef: string; checkoutUrl: string; totalCharge: number }> {
   const m = await db.getMaterial(input.materialId);
@@ -86,14 +86,14 @@ export async function startPayment(
   await db.insertPending({
     transactionRef: ref, materialId: m.id, materialTitle: m.title,
     chargedAmount: fees.totalCharge, lecturerAmount: fees.lecturerPrice, platformFee: fees.platformFee,
-    transferFee: fees.transferFee, squadFee: fees.squadFee,
+    transferFee: fees.transferFee, gatewayFee: fees.gatewayFee,
     status: "pending", customerName: input.name.trim().slice(0, 120), matric, phone: input.phone.trim().slice(0, 30),
     lecturerPaid: false,
   });
   const email = `${matric.toLowerCase().replace(/[^a-z0-9]/g, "")}@student.attendly.app`;
-  // Squad sends the student back here after paying; the reference lets the page confirm and unlock
+  // Flutterwave sends the student back here after paying; the reference lets the page confirm and unlock
   const callbackUrl = `${input.callbackUrl}${input.callbackUrl.includes("?") ? "&" : "?"}paid=${encodeURIComponent(ref)}`;
-  const checkoutUrl = await squad.initiate({ ref, amountNGN: fees.totalCharge, email, name: input.name.trim(), title: m.title, callbackUrl });
+  const checkoutUrl = await gateway.initiate({ ref, amountNGN: fees.totalCharge, email, name: input.name.trim(), title: m.title, callbackUrl });
   return { transactionRef: ref, checkoutUrl, totalCharge: fees.totalCharge };
 }
 
@@ -102,11 +102,11 @@ export type FinalizeResult =
   | { state: "pending" | "failed" | "not_found" | "amount_mismatch" };
 
 /**
- * Confirm a payment with Squad and finish it exactly once: record the
+ * Confirm a payment with Flutterwave and finish it exactly once: record the
  * purchase, pay the lecturer (account from the material, lecturer-only) and
  * the platform. Safe to call repeatedly and concurrently (poll + webhook).
  */
-export async function finalizePayment(db: Db, squad: Squad, ref: string, platform: PlatformAccount): Promise<FinalizeResult> {
+export async function finalizePayment(db: Db, gateway: Gateway, ref: string, platform: PlatformAccount): Promise<FinalizeResult> {
   const rec = await db.getPayment(ref);
   if (!rec) return { state: "not_found" };
 
@@ -116,7 +116,7 @@ export async function finalizePayment(db: Db, squad: Squad, ref: string, platfor
   }
   if (rec.status !== "pending") return { state: "failed" };
 
-  const v = await squad.verify(ref);
+  const v = await gateway.verify(ref);
   const status = v.status.toLowerCase();
   if (status === "failed" || status === "cancelled" || status === "abandoned") {
     await db.markFailed(ref);
@@ -135,11 +135,11 @@ export async function finalizePayment(db: Db, squad: Squad, ref: string, platfor
   const token = randomHex(24);
   await db.insertPurchase({ materialId: won.materialId, name: won.customerName, matric: won.matric, amount: won.lecturerAmount, token, ref });
 
-  await payLecturer(db, squad, won, "sale");
+  await payLecturer(db, gateway, won, "sale");
 
   if (platform && won.platformFee > 0) {
     const transferRef = `PAY-PLAT-${ref}`;
-    const r = await squad.transfer({ transferRef, amountNGN: won.platformFee, account: platform.account, bank: platform.bank, accountName: "Attendly Platform", remark: `Platform fee: ${won.materialTitle}` })
+    const r = await gateway.transfer({ transferRef, amountNGN: won.platformFee, account: platform.account, bank: platform.bank, accountName: "Attendly Platform", remark: `Platform fee: ${won.materialTitle}` })
       .catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : "transfer failed" }));
     await db.logPayout({ kind: "platform", ref, transferRef, amount: won.platformFee, account: platform.account, bank: platform.bank, ok: r.ok, message: r.message });
   }
@@ -148,13 +148,13 @@ export async function finalizePayment(db: Db, squad: Squad, ref: string, platfor
 }
 
 /** Pay the lecturer for one sale, once, to the account saved on the material. */
-async function payLecturer(db: Db, squad: Squad, sale: PaymentRow, kind: "sale" | "retry"): Promise<{ paid: boolean; amount: number }> {
+async function payLecturer(db: Db, gateway: Gateway, sale: PaymentRow, kind: "sale" | "retry"): Promise<{ paid: boolean; amount: number }> {
   const m = await db.getMaterial(sale.materialId);
   if (!m?.accountNumber || !m.bankCode) return { paid: false, amount: 0 };
   if (!(await db.claimLecturerPayout(sale.transactionRef))) return { paid: false, amount: 0 };
 
   const transferRef = kind === "sale" ? `PAY-LEC-${sale.transactionRef}` : `PAY-LEC-${sale.transactionRef}-R${Date.now()}`;
-  const r = await squad.transfer({
+  const r = await gateway.transfer({
     transferRef, amountNGN: sale.lecturerAmount, account: m.accountNumber, bank: m.bankCode,
     accountName: m.accountName || "Lecturer", remark: `Payout for: ${sale.materialTitle}`,
   }).catch((e: unknown) => ({ ok: false, message: e instanceof Error ? e.message : "transfer failed" }));
@@ -167,11 +167,11 @@ async function payLecturer(db: Db, squad: Squad, sale: PaymentRow, kind: "sale" 
 }
 
 /** Lecturer-only: pay out every successful sale whose payout hasn't gone through. */
-export async function payOutstanding(db: Db, squad: Squad): Promise<{ paidCount: number; paidAmount: number; failedCount: number }> {
+export async function payOutstanding(db: Db, gateway: Gateway): Promise<{ paidCount: number; paidAmount: number; failedCount: number }> {
   const sales = await db.listUnpaidSales();
   let paidCount = 0, paidAmount = 0, failedCount = 0;
   for (const s of sales) {
-    const r = await payLecturer(db, squad, s, "retry");
+    const r = await payLecturer(db, gateway, s, "retry");
     if (r.paid) { paidCount++; paidAmount += r.amount; } else failedCount++;
   }
   return { paidCount, paidAmount, failedCount };

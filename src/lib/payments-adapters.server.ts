@@ -1,11 +1,11 @@
 /**
  * Server-only: connects the payment rules (payments-core.ts) to Supabase
- * (with the service role key — never sent to the browser) and to Squad.
+ * (with the service role key — never sent to the browser) and to Flutterwave.
+ * The squad_* table and column names are historical; the data is gateway-neutral.
  */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { Db, MaterialRow, PaymentRow, PlatformAccount, Squad } from "./payments-core";
-import { flutterwaveClient, usingFlutterwave } from "./flutterwave-server";
-import { platformAccount, runPayoutToLecturer, squadFetch, squadVerify } from "./squad-server";
+import type { Db, Gateway, MaterialRow, PaymentRow, PlatformAccount } from "./payments-core";
+import { flutterwaveClient, platformAccount } from "./flutterwave-server";
 
 export function adminClient(): SupabaseClient {
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "";
@@ -44,7 +44,7 @@ export function supabaseDb(sb: SupabaseClient): Db {
       must(await sb.from("squad_payment_records").insert({
         id: crypto.randomUUID(), transaction_ref: p.transactionRef, material_id: p.materialId, material_title: p.materialTitle,
         charged_amount: p.chargedAmount, lecturer_amount: p.lecturerAmount, platform_fee: p.platformFee,
-        transfer_fee: p.transferFee, squad_fee: p.squadFee, currency: "NGN", status: "pending",
+        transfer_fee: p.transferFee, squad_fee: p.gatewayFee, currency: "NGN", status: "pending",
         customer_email: p.matric, customer_name: p.customerName, customer_phone: p.phone,
         lecturer_paid: false, created_at: now, updated_at: now,
       }));
@@ -99,36 +99,13 @@ export function supabaseDb(sb: SupabaseClient): Db {
   };
 }
 
-export const squadClient: Squad = {
-  async initiate(p) {
-    const json = await squadFetch("/transaction/initiate", {
-      email: p.email, amount: Math.round(p.amountNGN * 100), currency: "NGN", initiate_type: "inline",
-      transaction_ref: p.ref, callback_url: p.callbackUrl, pass_charge: true, customer_name: p.name,
-      payment_channels: ["card", "bank", "ussd", "bank_transfer"],
-      metadata: { meta: [{ display_name: "Material", variable_name: "material", value: p.title }] },
-    }) as { data?: { checkout_url?: string } };
-    const url = json.data?.checkout_url;
-    if (!url) throw new Error("Squad did not return a checkout link.");
-    return url;
-  },
-  verify: squadVerify,
-  async transfer(p) {
-    const r = await runPayoutToLecturer({
-      transferRef: p.transferRef, amountNGN: p.amountNGN, lecturerAccountNumber: p.account,
-      lecturerBankCode: p.bank, lecturerAccountName: p.accountName, narration: p.remark,
-    });
-    return { ok: Boolean(r.success), message: String(r.message ?? "") };
-  },
-};
-
-/** Flutterwave when FLUTTERWAVE_SECRET_KEY is set on Vercel, otherwise Squad. */
-export function gateway(): Squad {
-  return usingFlutterwave() ? flutterwaveClient : squadClient;
+/** The payment gateway every server function talks to. */
+export function gateway(): Gateway {
+  return flutterwaveClient;
 }
 
 export function platform(): PlatformAccount {
-  const p = platformAccount();
-  return p.accountNumber ? { account: p.accountNumber, bank: p.bankCode } : null;
+  return platformAccount();
 }
 
 /** The signed-in lecturer for a Supabase access token, or an error. */

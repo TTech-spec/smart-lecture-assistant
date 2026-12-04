@@ -8,7 +8,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { calcFees, hasUserPaidForMaterial, savePurchaseToken } from "@/lib/squad";
+import { calcFees, hasUserPaidForMaterial, savePurchaseToken } from "@/lib/payments-client";
 import { confirmMaterialPayment, startMaterialPayment } from "@/lib/payments-server";
 
 interface PaymentModalProps {
@@ -151,7 +151,7 @@ export function PaymentModal({
       const url = res.checkoutUrl;
       setCheckoutUrl(url);
       // Remember the payment, then go to the payment page in this same tab. When the
-      // student finishes, Squad brings them back to Materials, which confirms and unlocks.
+      // student finishes, Flutterwave brings them back to Materials, which confirms and unlocks.
       try { localStorage.setItem("att.pay.pending", JSON.stringify({ ref: res.transactionRef, materialId, at: Date.now() })); } catch { /* private mode */ }
       window.location.href = url;
       setStep("processing");
@@ -233,7 +233,7 @@ export function PaymentModal({
             <Loader2 className="h-12 w-12 animate-spin text-primary" />
             <h3 className="text-lg font-semibold">Waiting for payment…</h3>
             <p className="text-sm text-muted-foreground max-w-xs">
-              A Squad checkout window should have opened in a new tab. Don't see it, or accidentally closed it? Click the button below to reopen it and continue your payment.
+              A Flutterwave checkout window should have opened in a new tab. Don't see it, or accidentally closed it? Click the button below to reopen it and continue your payment.
             </p>
             {checkoutUrl && (
               <Button size="sm" onClick={() => window.open(checkoutUrl, "_blank", "noopener,noreferrer")}>

@@ -683,7 +683,7 @@ function EarningsDisplay() {
       const r = await lecturerPayOutstanding({ data: { accessToken: t } });
       if (!r.ok) toast.error(r.message);
       else if (r.paidCount > 0) toast.success(`Sent ₦${r.paidAmount.toLocaleString()} for ${r.paidCount} sale(s) to the bank account saved on each material.`);
-      else if (r.failedCount > 0) toast.error("The transfer didn't go through. Check the bank details on your paid materials and your Squad balance.");
+      else if (r.failedCount > 0) toast.error("The transfer didn't go through. Check the bank details on your paid materials and your Flutterwave balance.");
       else toast.info("Nothing is owed right now.");
       await load();
     } catch {
@@ -742,7 +742,7 @@ function EarningsDisplay() {
                   <div key={i} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-3 py-2 text-sm">
                     <span className="text-muted-foreground">{new Date(p.created_at as string).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · {p.kind === "platform" ? "Platform fee" : "To lecturer"} {p.account_number ?? ""}</span>
                     <span className={p.status === "sent" ? "font-medium" : "font-medium text-red-600"}>₦{Number(p.amount).toLocaleString()} {p.status === "sent" ? "" : "· failed"}</span>
-                    {p.status !== "sent" && p.message ? <span className="w-full text-xs text-red-600">Reason from Squad: {String(p.message).slice(0, 160)}</span> : null}
+                    {p.status !== "sent" && p.message ? <span className="w-full text-xs text-red-600">Reason from Flutterwave: {String(p.message).slice(0, 160)}</span> : null}
                   </div>
                 ))}
               </div>

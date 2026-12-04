@@ -6,8 +6,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { finalizePayment, payOutstanding, PaymentError, startPayment } from "./payments-core";
 import { adminClient, gateway, platform, requireLecturer, supabaseDb } from "./payments-adapters.server";
-import { flutterwaveResolveAccount, usingFlutterwave } from "./flutterwave-server";
-import { squadFetch } from "./squad-server";
+import { flutterwaveBanks, flutterwaveIsTestKey, flutterwaveResolveAccount, flutterwaveSecretKey, flutterwaveWebhookHash, usingFlutterwave } from "./flutterwave-server";
 
 const PAID_PREFIX = "storage:materials-paid/";
 
@@ -84,7 +83,7 @@ export const lecturerPayOutstanding = createServerFn({ method: "POST" })
     return { ok: true as const, ...r };
   });
 
-/** Lecturer: the real account name for a bank code + account number (Squad account lookup). */
+/** Lecturer: the real account name for a bank code + account number (Flutterwave account lookup). */
 export const lookupBankAccount = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({
     accessToken: z.string().min(10),
@@ -97,36 +96,34 @@ export const lookupBankAccount = createServerFn({ method: "POST" })
     } catch (e) {
       return { ok: false as const, message: e instanceof Error && /SERVICE_ROLE/.test(e.message) ? e.message : "Sign in as a lecturer to check accounts." };
     }
-    if (usingFlutterwave()) {
-      const r = await flutterwaveResolveAccount(data.accountNumber, data.bankCode);
-      if (r.ok && r.accountName) return { ok: true as const, accountName: r.accountName };
-      const msg = r.message || "";
-      const notFound = /not found|invalid|does not exist|could not|unable/i.test(msg);
-      return { ok: false as const, message: notFound ? "No account found for that number at this bank. Check both and try again." : `Account check isn't set up right now: ${msg.slice(0, 100)}. Type the name exactly as on the account.` };
+    if (!usingFlutterwave()) return { ok: false as const, message: "Account check isn't set up: FLUTTERWAVE_SECRET_KEY is missing on the server." };
+    const r = await flutterwaveResolveAccount(data.accountNumber, data.bankCode);
+    if (r.ok && r.accountName) return { ok: true as const, accountName: r.accountName };
+    const msg = r.message || "";
+    console.warn("Flutterwave account lookup failed:", msg);
+    if (/not found|invalid|does not exist|could not|unable|no account/i.test(msg)) {
+      return { ok: false as const, message: "No account found for that number at this bank. Check both and try again." };
     }
+    return { ok: false as const, message: `Account check isn't set up right now${flutterwaveIsTestKey() ? " (Flutterwave test key)" : ""}: ${msg.slice(0, 100)}. Type the name exactly as on the account.` };
+  });
+
+/** Lecturer: banks and the codes Flutterwave pays out to. */
+export const listPayoutBanks = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({ accessToken: z.string().min(10) }).parse(d))
+  .handler(async ({ data }) => {
+    try { await requireLecturer(adminClient(), data.accessToken); } catch { return { ok: false as const, banks: [] as { code: string; name: string }[] }; }
+    if (!usingFlutterwave()) return { ok: false as const, banks: [] as { code: string; name: string }[] };
     try {
-      const json = await squadFetch("/payout/account/lookup", { bank_code: data.bankCode, account_number: data.accountNumber }) as { data?: { account_name?: string } };
-      const name = json.data?.account_name?.trim();
-      if (!name) return { ok: false as const, message: "No account found for that number at this bank." };
-      return { ok: true as const, accountName: name };
+      return { ok: true as const, banks: await flutterwaveBanks() };
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "";
-      console.warn("Squad account lookup failed:", msg);
-      if (/secret key not configured/i.test(msg)) return { ok: false as const, message: "Account check isn't set up: SQUAD_SECRET_KEY is missing on the server." };
-      // Only say "no account" when the bank really said so; anything else is a problem on our side
-      const notFound = /account.*(not found|invalid|does not exist|not exist)|invalid account|could not (resolve|verify)|unable to (resolve|verify|validate)|no record/i.test(msg);
-      if (notFound) return { ok: false as const, message: "No account found for that number at this bank. Check both and try again." };
-      const test = /^sandbox_/i.test((process.env.SQUAD_SECRET_KEY || "").trim());
-      if (/key|unauthori[sz]ed|forbidden|merchant|permission|not (enabled|allowed|activated)|kyc/i.test(msg)) {
-        return { ok: false as const, message: `Account check isn't set up: Squad refused the request (${msg.slice(0, 80)}).${test ? " The Squad key on the server is a test (sandbox) key." : ""}` };
-      }
-      return { ok: false as const, message: `Account check isn't set up right now${test ? " (Squad test key)" : ""}: ${msg.slice(0, 80) || "the bank service didn't answer"}. Type the name exactly as on the account.` };
+      console.warn("Flutterwave bank list failed:", e instanceof Error ? e.message : e);
+      return { ok: false as const, banks: [] as { code: string; name: string }[] };
     }
   });
 
 /**
  * Lecturer: a plain-language check of the payment setup, plus the exact answer
- * Squad gives for one account lookup. Shows no secrets, only how the key starts.
+ * Flutterwave gives for one account lookup. Shows no secrets, only how the key starts.
  */
 export const paymentSetupCheck = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({
@@ -136,28 +133,27 @@ export const paymentSetupCheck = createServerFn({ method: "POST" })
   }).parse(d))
   .handler(async ({ data }) => {
     try { await requireLecturer(adminClient(), data.accessToken); } catch { return { ok: false as const, message: "Sign in as a lecturer." }; }
-    const raw = (process.env.SQUAD_SECRET_KEY || "").trim().replace(/^["']|["']$/g, "").replace(/^Bearer\s+/i, "").trim();
-    const keyKind = !raw ? "missing" : /^sandbox_/i.test(raw) ? "test (sandbox)" : /^sk_/i.test(raw) ? "live" : /^pk_/i.test(raw) ? "PUBLIC key (wrong one: use the secret key)" : "unknown format";
-    const host = /^sandbox_/i.test(raw) ? "sandbox-api-d.squadco.com" : /^sk_/i.test(raw) ? "api-d.squadco.com" : ((process.env.SQUAD_ENV || "sandbox").toLowerCase() === "production" ? "api-d.squadco.com" : "sandbox-api-d.squadco.com");
+    const key = flutterwaveSecretKey();
+    const keyKind = !key ? "missing" : /^FLWSECK_TEST/i.test(key) ? "test" : /^FLWSECK-/i.test(key) ? "live" : /^FLWPUBK/i.test(key) ? "PUBLIC key (wrong one: use the secret key)" : "unknown format";
     const plat = platform();
     const lines: string[] = [
-      `Squad key: ${keyKind}${raw ? ` (starts with ${raw.slice(0, 4)}…, ${raw.length} characters)` : ""}`,
-      `Squad server used: ${host}`,
-      `Merchant ID for transfers: ${(process.env.SQUAD_MERCHANT_ID || "").trim() ? "set" : "not set"}`,
-      `Platform payout account: ${plat ? `••••${plat.account.slice(-4)} at bank ${plat.bank}` : "not set"}`,
+      `Flutterwave key: ${keyKind}${key ? ` (starts with ${key.slice(0, 12)}…, ${key.length} characters)` : ""}`,
+      `Webhook secret hash: ${flutterwaveWebhookHash() ? "set" : "not set (add FLUTTERWAVE_WEBHOOK_HASH)"}`,
+      `Platform payout account: ${plat ? `••••${plat.account.slice(-4)} at bank ${plat.bank}` : "not set (fee stays in the Flutterwave balance)"}`,
+      `Supabase service key: ${process.env.SUPABASE_SERVICE_ROLE_KEY ? "set" : "missing"}`,
     ];
     let lookup: string | null = null;
-    if (data.bankCode && data.accountNumber && raw) {
+    if (key) {
       try {
-        const res = await fetch(`https://${host}/payout/account/lookup`, {
-          method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${raw}` },
-          body: JSON.stringify({ bank_code: data.bankCode, account_number: data.accountNumber }),
-        });
-        const text = await res.text();
-        lookup = `Squad answered HTTP ${res.status}: ${text.slice(0, 300)}`;
+        const banks = await flutterwaveBanks();
+        lines.push(`Flutterwave answered: ${banks.length} banks listed (key accepted)`);
       } catch (e) {
-        lookup = `Couldn't reach Squad: ${e instanceof Error ? e.message : "network error"}`;
+        lines.push(`Flutterwave refused the key: ${e instanceof Error ? e.message.slice(0, 160) : "error"}`);
       }
+    }
+    if (data.bankCode && data.accountNumber && key) {
+      const r = await flutterwaveResolveAccount(data.accountNumber, data.bankCode);
+      lookup = r.ok ? `Account lookup: ${r.accountName}` : `Account lookup failed: ${(r.message || "").slice(0, 300)}`;
     }
     return { ok: true as const, lines, lookup };
   });

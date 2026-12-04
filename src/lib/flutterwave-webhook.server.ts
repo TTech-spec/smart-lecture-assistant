@@ -3,7 +3,7 @@ import { adminClient, gateway, platform, supabaseDb } from "./payments-adapters.
 import { flutterwaveVerify, flutterwaveWebhookHash, usingFlutterwave } from "./flutterwave-server";
 
 /**
- * POST /api/flutterwave/webhook — wired in src/server.ts next to the Squad one.
+ * POST /api/flutterwave/webhook — wired in src/server.ts ahead of the app.
  *
  * Flutterwave sends the "Secret hash" from Settings → Webhooks in the
  * `verif-hash` header. We check it, then ask Flutterwave's API for the real

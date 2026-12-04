@@ -1,13 +1,14 @@
-import type { Squad } from "./payments-core";
+import type { Gateway } from "./payments-core";
 
 /**
- * Flutterwave payment gateway (v3 API). Used instead of Squad whenever
- * FLUTTERWAVE_SECRET_KEY is set on Vercel. Secrets are server-only: never
- * put them in a VITE_* variable.
+ * Flutterwave payment gateway (v3 API): the only gateway Attendly uses.
+ * Secrets are server-only: never put them in a VITE_* variable.
  *
  *   FLUTTERWAVE_SECRET_KEY   Settings → API Keys → Secret key (FLWSECK_TEST-… or FLWSECK-…)
  *   FLUTTERWAVE_WEBHOOK_HASH Settings → Webhooks → Secret hash (any string you choose;
  *                            the same value goes in both places)
+ *   PLATFORM_ACCOUNT_NUMBER  Bank account that receives Attendly's ₦50 fee (optional)
+ *   PLATFORM_BANK_CODE       Its 3-digit Flutterwave bank code, e.g. 058 for GTBank
  */
 const API = "https://api.flutterwave.com/v3";
 
@@ -28,11 +29,21 @@ export function usingFlutterwave(): boolean {
   return Boolean(flutterwaveSecretKey());
 }
 
+/** Where Attendly's own fee is paid out to; null = keep it in the Flutterwave balance. */
+export function platformAccount(): { account: string; bank: string } | null {
+  const account = clean(process.env.PLATFORM_ACCOUNT_NUMBER);
+  const bank = clean(process.env.PLATFORM_BANK_CODE) || "058";
+  return /^\d{10}$/.test(account) ? { account, bank } : null;
+}
+
 export function flutterwaveIsTestKey(): boolean {
   return /^FLWSECK_TEST/i.test(flutterwaveSecretKey());
 }
 
-async function fw(path: string, init: { method?: string; body?: Record<string, unknown> } = {}): Promise<Record<string, any>> {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Json = Record<string, any>;
+
+async function fw(path: string, init: { method?: string; body?: Record<string, unknown> } = {}): Promise<Json> {
   const key = flutterwaveSecretKey();
   if (!key) throw new Error("Flutterwave is not configured. Add FLUTTERWAVE_SECRET_KEY on Vercel and redeploy.");
   const res = await fetch(API + path, {
@@ -41,7 +52,7 @@ async function fw(path: string, init: { method?: string; body?: Record<string, u
     body: init.body ? JSON.stringify(init.body) : undefined,
   });
   const text = await res.text();
-  let json: Record<string, any> = {};
+  let json: Json = {};
   try { json = JSON.parse(text); } catch { json = { message: text.slice(0, 200) }; }
   if (!res.ok || json.status === "error") {
     throw new Error(`Flutterwave answered HTTP ${res.status}: ${json.message || "unknown error"}`);
@@ -59,13 +70,13 @@ export async function flutterwaveVerify(txRef: string): Promise<{ status: string
   const d = json.data || {};
   const status = String(d.status || "pending").toLowerCase();
   return {
-    status: status === "successful" ? "success" : status, // same words the Squad adapter uses
+    status: status === "successful" ? "success" : status, // the word payments-core expects
     amountKobo: Math.round(Number(d.amount || 0) * 100),
     id: d.id,
   };
 }
 
-export const flutterwaveClient: Squad = {
+export const flutterwaveClient: Gateway = {
   async initiate(p) {
     const json = await fw("/payments", {
       body: {
@@ -114,4 +125,18 @@ export async function flutterwaveResolveAccount(accountNumber: string, bankCode:
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "Lookup failed" };
   }
+}
+
+let banksCache: { at: number; banks: { code: string; name: string }[] } | null = null;
+
+/** Nigerian banks with the codes Flutterwave transfers expect (cached for an hour). */
+export async function flutterwaveBanks(): Promise<{ code: string; name: string }[]> {
+  if (banksCache && Date.now() - banksCache.at < 3600_000) return banksCache.banks;
+  const json = await fw("/banks/NG");
+  const banks = ((json.data || []) as { code: string; name: string }[])
+    .map((b) => ({ code: String(b.code), name: String(b.name) }))
+    .filter((b) => b.code && b.name)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  banksCache = { at: Date.now(), banks };
+  return banks;
 }

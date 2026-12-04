@@ -1,4 +1,4 @@
-import { calcFees } from "@/lib/squad-fees";
+import { calcFees } from "@/lib/payment-fees";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
@@ -17,7 +17,7 @@ import { loadMaterials, syncMaterialsFromSupabase, type Material, type MaterialF
 import { loadSettings } from "@/lib/attendance-store";
 import { PaymentModal } from "@/components/PaymentModal";
 import { toast } from "sonner";
-import { getPurchaseToken, hasUserPaidForMaterial, savePurchaseToken } from "@/lib/squad";
+import { getPurchaseToken, hasUserPaidForMaterial, savePurchaseToken } from "@/lib/payments-client";
 import { confirmMaterialPayment, getMaterialLink } from "@/lib/payments-server";
 
 export const Route = createFileRoute("/materials")({

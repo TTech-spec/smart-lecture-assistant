@@ -1,9 +1,9 @@
 -- ============================================================
--- Attendly — Squad Payments Migration
+-- Attendly — Flutterwave Payments Migration
 -- Run this in: Supabase Dashboard → SQL Editor
 -- This is ADDITIVE — it does not drop or rename any existing tables/columns.
 --
--- src/lib/squad.ts (client) and src/lib/squad-webhook.server.ts (webhook)
+-- src/lib/payments-client.ts (browser) and src/lib/flutterwave-webhook.server.ts (webhook)
 -- both read/write this table. Without it, Squad payment records only ever
 -- persist to localStorage — the Supabase sync silently fails (caught and
 -- logged, never thrown) and the payment webhook has nothing to update.

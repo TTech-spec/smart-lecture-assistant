@@ -19,8 +19,8 @@ import {
   loadMaterials, addMaterial, updateMaterial, deleteMaterial, syncMaterialsFromSupabase,
   uploadMaterialFile, deleteMaterialFile, type Material, type MaterialFileType, type MaterialAccessType,
 } from "@/lib/materials-store";
-import { calcFees, NG_BANKS, OTHER_BANK } from "@/lib/squad";
-import { lookupBankAccount } from "@/lib/payments-server";
+import { calcFees, NG_BANKS as FALLBACK_BANKS, OTHER_BANK } from "@/lib/payments-client";
+import { listPayoutBanks, lookupBankAccount } from "@/lib/payments-server";
 import { supabase } from "@/lib/supabase";
 import { CheckCircle2 as AcctOk, Loader2 as AcctSpin, XCircle as AcctBad } from "lucide-react";
 
@@ -104,6 +104,22 @@ function MaterialsAdmin() {
     setFormOpen(true);
     setPromptAnswer(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Banks with the codes Flutterwave pays out to (falls back to a built-in list)
+  const [NG_BANKS, setBanks] = useState(FALLBACK_BANKS);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
+        const token = data.session?.access_token;
+        if (!token) return;
+        const r = await listPayoutBanks({ data: { accessToken: token } });
+        if (!cancelled && r.ok && r.banks.length > 0) setBanks(r.banks);
+      } catch { /* keep the built-in list */ }
+    })();
+    return () => { cancelled = true; };
   }, []);
 
   // Bank account check: shows the real account name before saving
@@ -563,8 +579,8 @@ function MaterialsAdmin() {
                               <span>₦{fees.transferFee.toLocaleString()}</span>
                             </div>
                             <div className="flex justify-between">
-                              <span>Squad payment gateway (1.2%, max ₦1,500)</span>
-                              <span>₦{fees.squadFee.toLocaleString()}</span>
+                              <span>Flutterwave fee (1.4%, max ₦2,000)</span>
+                              <span>₦{fees.gatewayFee.toLocaleString()}</span>
                             </div>
                             <div className="flex justify-between font-bold text-blue-900 dark:text-blue-200 border-t border-blue-200 dark:border-blue-700 pt-1.5 mt-1">
                               <span>Total student pays</span>
@@ -599,17 +615,20 @@ function MaterialsAdmin() {
                               <SelectItem value={OTHER_BANK}>Other bank (enter its code)</SelectItem>
                             </SelectContent>
                           </Select>
+                          {/^\d{6}$/.test(draft.lecturerBankCode.trim()) && !NG_BANKS.some((b) => b.code === draft.lecturerBankCode.trim()) && (
+                            <p className="mt-1.5 text-[11px] font-medium text-red-600">This is an old 6-digit bank code. Payouts now go through Flutterwave: pick your bank from the list again.</p>
+                          )}
                           {draft.lecturerBankCode !== "" && !NG_BANKS.some((b) => b.code === draft.lecturerBankCode) && (
                             <div className="mt-2">
                               <Input
                                 id="mat-bank-code"
                                 value={draft.lecturerBankCode.trim()}
                                 onChange={(e) => upd("lecturerBankCode", e.target.value.replace(/\D/g, "").slice(0, 6) || " ")}
-                                placeholder="Bank code, e.g. 090405"
+                                placeholder="Bank code, e.g. 058"
                                 inputMode="numeric"
                                 className="bg-white dark:bg-background font-mono tracking-wider"
                               />
-                              <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">Use the 6-digit code from Squad's bank list. A wrong code makes the payout fail.</p>
+                              <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">Use the code from Flutterwave's bank list (usually 3 digits). A wrong code makes the payout fail.</p>
                             </div>
                           )}
                         </div>
