@@ -97,12 +97,12 @@ function ProjectorPage() {
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[#121a2b] text-[#f1f5f4]" style={{ fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif" }}>
-      <div className="flex items-center justify-between px-8 py-6 sm:px-16">
-        <p className="flex items-center gap-3 text-sm text-[#9aa6b8] sm:text-base">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4 sm:px-16 sm:py-6">
+        <p className="flex min-w-0 items-center gap-3 truncate text-sm text-[#9aa6b8] sm:text-base">
           <span className={`inline-block h-2 w-2 rounded-full ${open ? "bg-[#4fd8a8]" : "bg-red-400"}`} />
           {link.courseCode} · {link.title}
         </p>
-        <div className="flex items-center gap-5 text-sm font-medium sm:text-base">
+        <div className="flex shrink-0 items-center gap-5 whitespace-nowrap text-sm font-medium sm:text-base">
           <button onClick={fullscreen} className="hidden items-center gap-2 text-[#9aa6b8] hover:text-white sm:flex" title="Full screen">
             <Maximize2 className="h-4 w-4" /> Full screen
           </button>

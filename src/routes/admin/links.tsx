@@ -682,25 +682,26 @@ function LinkStudentList({
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm min-w-[400px]">
+      <table className="w-full text-sm">
         <thead className="bg-secondary text-left text-xs uppercase tracking-wider text-muted-foreground">
           <tr>
             <th className="px-4 py-2">Name</th>
             <th className="px-4 py-2">Matric</th>
-            <th className="px-4 py-2">Dept</th>
-            <th className="px-4 py-2">Level</th>
+            <th className="hidden px-4 py-2 sm:table-cell">Dept</th>
+            <th className="hidden px-4 py-2 sm:table-cell">Level</th>
             <th className="px-4 py-2">Time</th>
           </tr>
         </thead>
         <tbody>
           {linkRecords.map((r) => (
             <tr key={r.matricNumber} className="border-t hover:bg-secondary/40 transition-colors">
-              <td className="px-4 py-2 font-medium whitespace-nowrap">{r.fullName}</td>
-              <td className="px-4 py-2 font-mono text-xs whitespace-nowrap">{r.matricNumber}</td>
-              <td className="px-4 py-2 whitespace-nowrap">{r.department}</td>
-              <td className="px-4 py-2 whitespace-nowrap">{r.level ? `${r.level} Lvl` : "—"}</td>
-              <td className="px-4 py-2 text-muted-foreground whitespace-nowrap text-xs">
-                {new Date(r.submittedAt).toLocaleString()}
+              <td className="px-3 py-2 font-medium sm:whitespace-nowrap sm:px-4">{r.fullName}</td>
+              <td className="whitespace-nowrap px-3 py-2 font-mono text-xs sm:px-4">{r.matricNumber}</td>
+              <td className="hidden whitespace-nowrap px-4 py-2 sm:table-cell">{r.department}</td>
+              <td className="hidden sm:table-cell px-4 py-2 whitespace-nowrap">{r.level ? `${r.level} Lvl` : "—"}</td>
+              <td className="whitespace-nowrap px-4 py-2 text-xs text-muted-foreground">
+                <span className="sm:hidden">{new Date(r.submittedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                <span className="hidden sm:inline">{new Date(r.submittedAt).toLocaleString()}</span>
               </td>
             </tr>
           ))}

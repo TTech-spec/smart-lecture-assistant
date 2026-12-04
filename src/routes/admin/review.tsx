@@ -191,7 +191,7 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
     <Panel className="flex flex-col gap-5 p-4 sm:p-6">
       <div>
         <p className="text-xs font-semibold uppercase text-amber-700 dark:text-amber-400">{checkStatus(cf).label}</p>
-        <h2 className="mt-1 font-display text-xl font-semibold sm:text-2xl">{r.fullName} <span className="block font-mono text-base sm:inline sm:text-lg">· {r.matricNumber}</span></h2>
+        <h2 className="mt-1 font-display text-xl font-semibold sm:text-2xl">{r.fullName} <span className="block font-mono text-base sm:inline sm:text-lg"><span className="hidden sm:inline">· </span>{r.matricNumber}</span></h2>
         <p className="mt-0.5 text-[13px] text-muted-foreground">{r.courseCode} · {new Date(r.submittedAt).toLocaleString()} · {r.level ? `${r.level} Level · ` : ""}{r.department}</p>
       </div>
 
