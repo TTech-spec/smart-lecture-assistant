@@ -64,6 +64,8 @@ export function TourPlayer() {
     if (!tour || !s) return;
     if (pathname !== s.path) { navigate({ to: s.path }); return; }
     setRect(null); setMissing(false); targetRef.current = null;
+    // Pages with sections (Tests & settings) open the one this step points at
+    window.dispatchEvent(new CustomEvent("att:tour-step", { detail: { tour: s.tour } }));
     if (!s.tour && !s.text) return;
     let tries = 0;
     const look = setInterval(() => {

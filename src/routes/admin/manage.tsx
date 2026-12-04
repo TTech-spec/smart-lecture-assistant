@@ -1,12 +1,11 @@
 import { askConfirm } from "@/components/ConfirmHost";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { Textarea } from "@/components/ui/textarea";
 import { LeafletMap } from "@/components/LeafletMap";
 import { friendlyError } from "@/lib/friendly-error";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MapPin, Lock, Unlock, Users, Loader2, Plus, X, GraduationCap, ClipboardList, Activity, FileQuestion, Trash2, ToggleLeft, ToggleRight, ChevronDown, ChevronUp, Upload, Hash, KeyRound, RefreshCw, Banknote, ArrowDownToLine, CheckCircle2, AlertCircle, ChevronRight } from "lucide-react";
+import { MapPin, Lock, Unlock, Users, Loader2, Plus, X, GraduationCap, ClipboardList, Activity, FileQuestion, Trash2, ToggleLeft, ToggleRight, ChevronDown, ChevronUp, Upload, Hash, KeyRound, RefreshCw, ChevronRight, Settings2, Banknote, History, Clock, Wifi, ListChecks } from "lucide-react";
 import { toast } from "sonner";
-import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,33 +20,68 @@ import {
 } from "@/lib/attendance-store";
 import { parsePdfQuestions } from "@/lib/pdf-parser";
 import { surveyAnchor } from "@/lib/geo";
-import { changeLecturerPassword } from "@/lib/lecturer-auth";
 import { AccountSettings } from "@/components/admin/AccountSettings";
 import { useStore } from "@/hooks/use-store";
 import { lecturerPayOutstanding, lecturerPaymentsSummary, paymentSetupCheck } from "@/lib/payments-server";
 import { supabase } from "@/lib/supabase";
 
 export const Route = createFileRoute("/admin/manage")({
+  head: () => ({ meta: [{ title: "Tests & settings — Attendly" }] }),
   component: AdminDashboard,
 });
 
-const cardVariants = {
-  hidden: { opacity: 0, y: 20 },
-  visible: (i: number) => ({
-    opacity: 1,
-    y: 0,
-    transition: { delay: i * 0.08, duration: 0.4, ease: "easeOut" as const },
-  }),
+type Tab = "settings" | "tests" | "stats" | "history";
+
+const TABS: { key: Tab; label: string; icon: typeof Settings2 }[] = [
+  { key: "settings", label: "Settings", icon: Settings2 },
+  { key: "tests", label: "Tests", icon: FileQuestion },
+  { key: "stats", label: "Earnings", icon: Banknote },
+  { key: "history", label: "History", icon: History },
+];
+
+/** Which section a guided-tour marker lives in, so the tour can open it. */
+const TOUR_TAB: Record<string, Tab> = {
+  "auto-detect": "settings", radius: "settings", "custom-fields": "settings", "class-code-toggle": "settings",
+  "save-settings": "settings", "open-form": "settings", "lock-form": "settings", "account-card": "settings",
+  "new-test": "tests", "upload-pdf": "tests", "add-theory": "tests", "save-test": "tests", "test-toggle": "tests",
+  earnings: "stats", payout: "stats",
 };
 
+function tabFromHash(hash: string): Tab | null {
+  const h = hash.replace(/^#/, "");
+  if (h === "tests-quizzes" || h === "tests") return "tests";
+  if (h === "earnings" || h === "stats") return "stats";
+  if (h === "history") return "history";
+  if (h === "settings") return "settings";
+  return null;
+}
+
 function AdminDashboard() {
-  const [tab, setTab] = useState<"settings" | "tests" | "stats" | "history">("settings");
+  const location = useLocation();
+  const [tab, setTab] = useState<Tab>(() => tabFromHash(location.hash) ?? "settings");
   const { settings, records, sessions, tests } = useStore();
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 30_000);
     return () => clearInterval(t);
+  }, []);
+
+  // Links such as /admin/manage#tests-quizzes open the right section
+  useEffect(() => {
+    const t = tabFromHash(location.hash);
+    if (t) setTab(t);
+  }, [location.hash]);
+
+  // The guided tour points at controls in other sections: switch to them
+  useEffect(() => {
+    const onStep = (e: Event) => {
+      const mark = (e as CustomEvent<{ tour?: string }>).detail?.tour;
+      const t = mark ? TOUR_TAB[mark] : undefined;
+      if (t) setTab(t);
+    };
+    window.addEventListener("att:tour-step", onStep);
+    return () => window.removeEventListener("att:tour-step", onStep);
   }, []);
 
   const todays = useMemo(() => {
@@ -59,77 +93,96 @@ function AdminDashboard() {
   const minsLeft = minutesRemaining(settings, now);
 
   return (
-    <main className="mx-auto max-w-7xl px-4 pb-32 pt-6 sm:px-6 sm:pt-8 lg:pb-16">
-      <motion.div
-        initial={{ opacity: 0, y: -8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35 }}
-        className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4"
-      >
-        <div>
-          <h1 className="font-display text-[28px] font-bold leading-tight tracking-tight sm:text-[32px]">Tests & settings</h1>
-          <p className="mt-1 text-sm sm:text-base text-muted-foreground">
-            Pin the class location, set the rules, watch sign-ins come in.
-          </p>
+    <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-5 sm:px-6 sm:pt-7 lg:pb-12">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0">
+          <p className="text-[13px] text-muted-foreground">Class setup</p>
+          <h1 className="mt-0.5 font-display text-2xl font-semibold tracking-tight sm:text-[28px]">Tests &amp; settings</h1>
         </div>
-        <motion.div
-          initial={{ opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ delay: 0.15, duration: 0.3 }}
-          className="flex items-center gap-2 rounded-full border bg-card px-3 py-2 text-xs sm:text-sm shadow-soft self-start sm:self-auto"
-        >
-          <span className={`h-2 w-2 rounded-full ${open ? "bg-[color:var(--color-success)] animate-pulse" : "bg-[color:var(--color-warning)]"}`} />
-          {open ? (
-            <span>Form open · {minsLeft === Infinity ? "no limit" : `${minsLeft} min left`}</span>
-          ) : (
-            <span>Form locked</span>
-          )}
-        </motion.div>
-      </motion.div>
-
-      {/* Phones and tablets: one section at a time */}
-      <div className="sticky top-0 z-20 -mx-4 mt-6 bg-[#f6f8f8]/95 px-4 py-2 backdrop-blur xl:hidden dark:bg-background/95">
-        <div className="grid grid-cols-4 gap-1 rounded-full bg-secondary/70 p-1">
-          {([["settings", "Settings"], ["tests", "Tests"], ["stats", "Earnings"], ["history", "History"]] as const).map(([k, l]) => (
-            <button key={k} type="button" onClick={() => { setTab(k); window.scrollTo({ top: 0, behavior: "smooth" }); }} aria-pressed={tab === k}
-              className={`h-9 min-w-0 truncate rounded-full px-2 text-[13px] font-medium transition-colors sm:px-4 sm:text-sm ${tab === k ? "bg-card text-foreground shadow-soft" : "text-muted-foreground"}`}>
-              {l}
-            </button>
-          ))}
+        <div className="inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-xs font-medium sm:text-sm">
+          <span className={`h-2 w-2 rounded-full ${open ? "bg-[color:var(--color-success)]" : "bg-[color:var(--color-warning)]"}`} />
+          {open ? <span>Form open · {minsLeft === Infinity ? "no limit" : `${minsLeft} min left`}</span> : <span>Form locked</span>}
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-1 items-start gap-6 lg:mt-8 xl:grid-cols-[minmax(340px,2fr)_3fr] 2xl:grid-cols-3">
-        <div className={tab === "settings" ? "" : "hidden xl:block"}>
-          <SettingsCard />
+      {/* Section switcher: one section at a time on every screen size */}
+      <nav aria-label="Sections" className="sticky top-0 z-20 -mx-4 mt-5 bg-[#f6f8f8] px-4 py-2 dark:bg-background sm:-mx-6 sm:px-6">
+        <div role="tablist" className="grid grid-cols-4 gap-1 rounded-2xl border bg-card p-1 sm:inline-grid sm:min-w-[420px]">
+          {TABS.map(({ key, label, icon: Icon }) => {
+            const active = tab === key;
+            return (
+              <button key={key} id={`tab-${key}`} role="tab" type="button" aria-selected={active} aria-controls={`panel-${key}`}
+                onClick={() => { setTab(key); if (window.scrollY > 120) window.scrollTo({ top: 0 }); }}
+                className={`flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 text-[13px] font-medium transition-colors sm:px-4 sm:text-sm ${active ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>
+                <Icon className="hidden h-4 w-4 shrink-0 sm:block" />
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
         </div>
+      </nav>
 
-        <div className="grid min-w-0 content-start gap-6">
-          <div className={`grid content-start gap-6 ${tab === "stats" ? "" : "hidden xl:grid"}`}>
-            <StatsRow records={todays} allRecords={records} settings={settings} />
-            <EarningsDisplay />
-          </div>
-          <div className={tab === "tests" ? "" : "hidden xl:block"}>
-            <TestManager tests={tests} />
-          </div>
-          <div className={tab === "history" ? "" : "hidden xl:block"}>
-            <SessionsPanel sessions={sessions} records={records} settings={settings} />
-          </div>
-        </div>
+      <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden={tab !== "settings"} className="mt-4">
+        <SettingsCard />
+      </div>
+      <div id="panel-tests" role="tabpanel" aria-labelledby="tab-tests" hidden={tab !== "tests"} className="mt-4">
+        <TestManager tests={tests} />
+      </div>
+      <div id="panel-stats" role="tabpanel" aria-labelledby="tab-stats" hidden={tab !== "stats"} className="mt-4 grid gap-5">
+        <StatsRow records={todays} allRecords={records} settings={settings} />
+        <EarningsDisplay />
+      </div>
+      <div id="panel-history" role="tabpanel" aria-labelledby="tab-history" hidden={tab !== "history"} className="mt-4">
+        <SessionsPanel sessions={sessions} records={records} settings={settings} />
       </div>
     </main>
   );
 }
 
-// ── Radius hint ────────────────────────────────────────────────────────────────
+// ── Shared pieces ──────────────────────────────────────────────────────────────
+function Card({ children, className = "", id }: { children: React.ReactNode; className?: string; id?: string }) {
+  return <section id={id} className={`min-w-0 rounded-2xl border bg-card p-4 shadow-soft sm:p-5 ${className}`}>{children}</section>;
+}
+
+function CardTitle({ icon: Icon, children, hint, action }: { icon?: typeof MapPin; children: React.ReactNode; hint?: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+      <div className="min-w-0">
+        <h2 className="flex items-center gap-2 text-[15px] font-semibold">
+          {Icon && <Icon className="h-4 w-4 shrink-0 text-[color:var(--color-primary)]" />} {children}
+        </h2>
+        {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function Field({ label, hint, children, className = "" }: { label: React.ReactNode; hint?: React.ReactNode; children: React.ReactNode; className?: string }) {
+  return (
+    <div className={`min-w-0 ${className}`}>
+      <Label className="text-sm">{label}</Label>
+      <div className="mt-1">{children}</div>
+      {hint && <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
 /** Free OpenStreetMap preview of the class pin (loads only in the browser). */
 function ClientMap({ lat, lng, radius }: { lat: number; lng: number; radius: number }) {
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
-  if (!ready) return <div className="h-56 w-full bg-secondary/50" />;
-  return <LeafletMap center={{ lat, lng }} radius={radius} className="h-56 w-full" zoom={17} />;
+  // Typing a coordinate digit by digit would bounce the map: follow it after a pause
+  const [center, setCenter] = useState({ lat, lng });
+  useEffect(() => {
+    const t = setTimeout(() => setCenter((c) => (c.lat === lat && c.lng === lng ? c : { lat, lng })), 500);
+    return () => clearTimeout(t);
+  }, [lat, lng]);
+  if (!ready) return <div className="h-60 w-full bg-secondary/50" />;
+  return <LeafletMap center={center} radius={radius} className="h-60 w-full" zoom={17} />;
 }
 
+// ── Radius hint ────────────────────────────────────────────────────────────────
 function RadiusHint({ meters }: { meters: number }) {
   let description: string;
   let color: string;
@@ -162,6 +215,7 @@ function RadiusHint({ meters }: { meters: number }) {
 }
 
 // ── Settings card ───────────────────────────────────────────────────────────────
+
 function SettingsCard() {
   const { settings } = useStore();
   const [draft, setDraft] = useState<AdminSettings>(settings);
@@ -173,10 +227,25 @@ function SettingsCard() {
   const [newCourse, setNewCourse] = useState("");
   const [newDepartment, setNewDepartment] = useState("");
 
-  useEffect(() => setDraft(settings), [settings]);
+  // Unsaved edits must survive a background refresh of the saved settings
+  const dirty = useRef(false);
+  const [hasChanges, setHasChanges] = useState(false);
+  useEffect(() => {
+    if (!dirty.current) setDraft(settings);
+  }, [settings]);
 
   function update<K extends keyof AdminSettings>(k: K, v: AdminSettings[K]) {
+    dirty.current = true;
+    setHasChanges(true);
     setDraft((d) => ({ ...d, [k]: v }));
+  }
+
+  /** Save everything in the draft (edits included) and mark it clean. */
+  function persist(next: AdminSettings) {
+    dirty.current = false;
+    setHasChanges(false);
+    setDraft(next);
+    saveSettings(next);
   }
 
   async function pinHere() {
@@ -190,8 +259,7 @@ function SettingsCard() {
         return;
       }
       const next = { ...draft, classLat: pos.lat, classLng: pos.lng };
-      setDraft(next);
-      saveSettings(next);
+      persist(next);
       toast.success(`Class location pinned (±${acc} m).`);
     } catch (e) {
       toast.error(friendlyError(e, "Could not read GPS."));
@@ -201,7 +269,7 @@ function SettingsCard() {
   }
 
   function save() {
-    saveSettings(draft);
+    persist(draft);
     toast.success("Settings saved.");
   }
 
@@ -224,8 +292,7 @@ function SettingsCard() {
       sessionOpenCount: (draft.sessionOpenCount || 0) + 1,
       activeSessionId: sessionId,
     };
-    setDraft(next);
-    saveSettings(next);
+    persist(next);
     toast.success("Attendance form opened.");
   }
 
@@ -234,37 +301,24 @@ function SettingsCard() {
       closeSession(draft.activeSessionId, new Date().toISOString());
     }
     const next: AdminSettings = { ...draft, windowOpenedAt: null, activeSessionId: null };
-    setDraft(next);
-    saveSettings(next);
+    persist(next);
     toast.success("Attendance form locked.");
   }
 
   const [accountOpen, setAccountOpen] = useState(false);
-  async function changePassword() {
-    const current = prompt("Enter current password:");
-    if (current == null) return;
-    const next = prompt("Enter a new password (min 8 characters):");
-    if (next == null) return;
-    try {
-      await changeLecturerPassword(current, next);
-      toast.success("Password updated.");
-    } catch (err) {
-      toast.error(friendlyError(err, "Could not change password."));
-    }
-  }
 
   function addCourse() {
     const val = newCourse.trim().toUpperCase();
     if (!val) return toast.error("Enter a course code.");
     if ((draft.courses || []).includes(val)) return toast.error("Course already exists.");
     const next = { ...draft, courses: [...(draft.courses || []), val] };
-    setDraft(next); saveSettings(next);
+    persist(next);
     setNewCourse("");
   }
 
   function removeCourse(code: string) {
     const next = { ...draft, courses: (draft.courses || []).filter((c) => c !== code) };
-    setDraft(next); saveSettings(next);
+    persist(next);
   }
 
   function addDepartment() {
@@ -272,13 +326,13 @@ function SettingsCard() {
     if (!val) return toast.error("Enter a department name.");
     if ((draft.departments || []).map((d) => d.toLowerCase()).includes(val.toLowerCase())) return toast.error("Department already exists.");
     const next = { ...draft, departments: [...(draft.departments || []), val] };
-    setDraft(next); saveSettings(next);
+    persist(next);
     setNewDepartment("");
   }
 
   function removeDepartment(dept: string) {
     const next = { ...draft, departments: (draft.departments || []).filter((d) => d !== dept) };
-    setDraft(next); saveSettings(next);
+    persist(next);
   }
 
   function addCustomField() {
@@ -289,335 +343,234 @@ function SettingsCard() {
       placeholder: newFieldPlaceholder.trim(),
       required: newFieldRequired,
     };
+    dirty.current = true; setHasChanges(true);
     setDraft((d) => ({ ...d, customFields: [...(d.customFields || []), field] }));
     setNewFieldLabel(""); setNewFieldPlaceholder(""); setNewFieldRequired(false); setAddingField(false);
   }
 
   function removeCustomField(id: string) {
+    dirty.current = true; setHasChanges(true);
     setDraft((d) => ({ ...d, customFields: (d.customFields || []).filter((f) => f.id !== id) }));
   }
 
-  const pinned = draft.classLat != null && draft.classLng != null;
+
+  const pinned = typeof draft.classLat === "number" && typeof draft.classLng === "number" &&
+    Math.abs(draft.classLat) <= 90 && Math.abs(draft.classLng) <= 180;
+
+  function newClassCode(format: AdminSettings["classCodeFormat"]) {
+    return format === "numbers"
+      ? String(Math.floor(100000 + Math.random() * 900000))
+      : `${(draft.courseCode || "CLS").replace(/\s/g, "").toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+  }
+
+  const chipList = (items: string[], onRemove: (v: string) => void, empty: string) => (
+    <div className="flex flex-wrap gap-1.5">
+      {items.map((v) => (
+        <span key={v} className="inline-flex max-w-full items-center gap-1 rounded-full border bg-secondary/60 px-2.5 py-1 text-xs font-medium">
+          <span className="truncate">{v}</span>
+          <button type="button" onClick={() => onRemove(v)} aria-label={`Remove ${v}`} className="ml-0.5 shrink-0 text-muted-foreground transition-colors hover:text-destructive">
+            <X className="h-3 w-3" />
+          </button>
+        </span>
+      ))}
+      {items.length === 0 && <p className="text-xs text-muted-foreground">{empty}</p>}
+    </div>
+  );
 
   return (
-    <aside className="rounded-2xl border bg-card p-4 sm:p-6 shadow-soft">
-      <h2 className="flex items-center gap-2 text-lg font-semibold">
-        <MapPin className="h-5 w-5 text-[color:var(--color-primary)]" /> Class settings
-      </h2>
-
-      <div className="mt-5 space-y-4">
-        <div className="rounded-xl border bg-secondary p-4">
-          <p className="text-xs uppercase tracking-wider text-muted-foreground">Class location</p>
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            <div>
-              <Label className="mb-1 block text-xs text-muted-foreground">Latitude</Label>
-              <Input
-                type="number"
-                step="any"
-                placeholder="e.g. 6.5244"
-                value={draft.classLat ?? ""}
-                onChange={(e) => {
-                  const v = parseFloat(e.target.value);
-                  update("classLat", isNaN(v) ? null : v);
-                }}
-                className="h-8 font-mono text-xs"
-              />
-            </div>
-            <div>
-              <Label className="mb-1 block text-xs text-muted-foreground">Longitude</Label>
-              <Input
-                type="number"
-                step="any"
-                placeholder="e.g. 3.3792"
-                value={draft.classLng ?? ""}
-                onChange={(e) => {
-                  const v = parseFloat(e.target.value);
-                  update("classLng", isNaN(v) ? null : v);
-                }}
-                className="h-8 font-mono text-xs"
-              />
-            </div>
+    <div className="grid items-start gap-5 lg:grid-cols-12">
+      {/* ── Left: where the class is ─────────────────────────────────────── */}
+      <div className="grid min-w-0 content-start gap-5 lg:col-span-5">
+        <Card>
+          <CardTitle icon={MapPin} hint="Students must be within the allowed radius of this pin.">Class location</CardTitle>
+          <div className="mt-4 overflow-hidden rounded-xl border">
+            {pinned ? (
+              <>
+                <ClientMap lat={draft.classLat as number} lng={draft.classLng as number} radius={draft.radiusMeters ?? 100} />
+                <a href={`https://www.google.com/maps/search/?api=1&query=${draft.classLat},${draft.classLng}`} target="_blank" rel="noopener noreferrer"
+                  className="block bg-background px-3 py-2 text-xs font-medium text-[color:var(--color-primary)] hover:underline">
+                  Open in Google Maps ↗
+                </a>
+              </>
+            ) : (
+              <div className="flex h-40 items-center justify-center bg-secondary/40 px-4 text-center text-xs text-muted-foreground">
+                No pin yet. Auto-detect in the hall, or paste coordinates below.
+              </div>
+            )}
           </div>
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            Paste coordinates from Google Maps, then click <strong>Save settings</strong>.
-          </p>
-          {typeof draft.classLat === "number" && typeof draft.classLng === "number" &&
-          Math.abs(draft.classLat) <= 90 && Math.abs(draft.classLng) <= 180 ? (
-            <div className="mt-3 overflow-hidden rounded-lg border">
-              <ClientMap lat={draft.classLat} lng={draft.classLng} radius={draft.radiusMeters ?? 100} />
-              <a
-                href={`https://www.google.com/maps/search/?api=1&query=${draft.classLat},${draft.classLng}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block bg-background px-3 py-2 text-xs font-medium text-[color:var(--color-primary)] hover:underline"
-              >
-                Open in Google Maps ↗
-              </a>
-            </div>
-          ) : (
-            <div className="mt-3 flex h-24 items-center justify-center rounded-lg border border-dashed text-xs text-muted-foreground">
-              Enter coordinates or auto-detect to see the map
-            </div>
-          )}
-          <Button data-tour="auto-detect" onClick={pinHere} disabled={pinning} className="mt-3 w-full" variant="outline">
+          <Button data-tour="auto-detect" onClick={pinHere} disabled={pinning} className="mt-3 w-full">
             {pinning ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Checking your location… about 15 seconds</> : <><MapPin className="mr-2 h-4 w-4" /> Auto-detect my location</>}
           </Button>
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            For best accuracy, auto-detect from a <strong>mobile phone</strong> while standing in the hall. It takes about 15 seconds. A rough reading is not saved.
+          <p className="mt-2 text-xs text-muted-foreground">
+            Best from a <strong>phone</strong> while standing in the hall. A rough reading is not saved.
           </p>
-        </div>
-
-        <div data-tour="radius">
-          <Label className="text-sm">Allowed radius (meters)</Label>
-          <Input type="number" min={100} max={5000} value={draft.radiusMeters || ""} onChange={(e) => update("radiusMeters", Math.max(0, Number(e.target.value) || 0))} onBlur={() => update("radiusMeters", Math.max(100, draft.radiusMeters || 0))} />
-          <RadiusHint meters={draft.radiusMeters} />
-        </div>
-
-        <div className="sm:col-span-2">
-          <Label className="text-sm">Campus internet addresses (optional)</Label>
-          <Input value={draft.campusIpPrefixes ?? ""} onChange={(e) => update("campusIpPrefixes", e.target.value.replace(/[^0-9a-fA-F.:, ]/g, ""))} placeholder="e.g. 102.89., 41.58.10." />
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            Check-ins from other networks are flagged for review, not blocked. Ask your IT unit for the campus Wi-Fi address range, or copy the start of the "Network" address shown on flagged check-ins in To review. Leave empty to turn this check off.
-          </p>
-        </div>
-
-        <div>
-          <Label className="text-sm">Form open for (minutes, 0 = no limit)</Label>
-          <Input type="number" min={0} max={720} value={draft.windowMinutes ?? 15} onChange={(e) => update("windowMinutes", Math.max(0, Number(e.target.value) || 0))} />
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <Label className="text-sm">Course code</Label>
-            <Input value={draft.courseCode ?? ""} onChange={(e) => update("courseCode", e.target.value)} placeholder="CSC 401" className="h-9" />
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <Field label="Latitude">
+              <Input type="number" step="any" inputMode="decimal" placeholder="e.g. 7.7161" value={draft.classLat ?? ""}
+                onChange={(e) => { const v = parseFloat(e.target.value); update("classLat", isNaN(v) ? null : v); }} className="h-9 font-mono text-xs" />
+            </Field>
+            <Field label="Longitude">
+              <Input type="number" step="any" inputMode="decimal" placeholder="e.g. 5.2522" value={draft.classLng ?? ""}
+                onChange={(e) => { const v = parseFloat(e.target.value); update("classLng", isNaN(v) ? null : v); }} className="h-9 font-mono text-xs" />
+            </Field>
           </div>
-          <div>
-            <Label className="text-sm">Level</Label>
-            <div className="flex items-center gap-2">
-              <Input
-                value={draft.level ?? ""}
-                onChange={(e) => update("level", e.target.value)}
-                placeholder="400"
-                list="level-options"
-                className="flex-1 h-9"
-              />
+          <p className="mt-1.5 text-xs text-muted-foreground">Or paste the coordinates from Google Maps, then Save settings.</p>
+        </Card>
+
+        <Card>
+          <CardTitle icon={ListChecks}>Distance &amp; network</CardTitle>
+          <div className="mt-4 grid gap-4">
+            <Field label="Allowed radius (metres)" className="[&_p]:mt-1" >
+              <div data-tour="radius">
+                <Input type="number" min={100} max={5000} inputMode="numeric" value={draft.radiusMeters || ""}
+                  onChange={(e) => update("radiusMeters", Math.max(0, Number(e.target.value) || 0))}
+                  onBlur={() => update("radiusMeters", Math.max(100, draft.radiusMeters || 0))} className="h-9" />
+                <RadiusHint meters={draft.radiusMeters} />
+              </div>
+            </Field>
+            <Field label={<span className="inline-flex items-center gap-1.5"><Wifi className="h-3.5 w-3.5" /> Campus internet addresses <span className="font-normal text-muted-foreground">(optional)</span></span>}
+              hint='Check-ins from other networks are flagged for review, not blocked. Ask your IT unit for the campus Wi-Fi range, or copy the start of the "Network" address shown on flagged check-ins. Leave empty to turn this off.'>
+              <Input value={draft.campusIpPrefixes ?? ""} onChange={(e) => update("campusIpPrefixes", e.target.value.replace(/[^0-9a-fA-F.:, ]/g, ""))} placeholder="e.g. 102.89., 41.58.10." className="h-9 font-mono text-xs" />
+            </Field>
+          </div>
+        </Card>
+      </div>
+
+      {/* ── Right: what the class is and how the form behaves ───────────── */}
+      <div className="grid min-w-0 content-start gap-5 lg:col-span-7">
+        <Card>
+          <CardTitle icon={GraduationCap}>Class details</CardTitle>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <Field label="Course code">
+              <Input value={draft.courseCode ?? ""} onChange={(e) => update("courseCode", e.target.value)} placeholder="CSC 401" className="h-9" />
+            </Field>
+            <Field label="Level">
+              <Input value={draft.level ?? ""} onChange={(e) => update("level", e.target.value)} placeholder="400" list="level-options" inputMode="numeric" className="h-9" />
               <datalist id="level-options">
-                {["100","200","300","400","500","600"].map((l) => <option key={l} value={l} />)}
+                {["100", "200", "300", "400", "500", "600"].map((l) => <option key={l} value={l} />)}
               </datalist>
-            </div>
-          </div>
-        </div>
-
-        {/* Level restriction toggle */}
-        <button
-          type="button"
-          onClick={() => update("levelRestricted", !draft.levelRestricted)}
-          className={`w-full rounded-xl border p-3 text-left transition-colors ${draft.levelRestricted ? "border-primary/40 bg-primary/5" : "border-dashed bg-secondary/50"}`}
-        >
-          <div className="flex items-start gap-3">
-            <div
-              className={`mt-0.5 flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${draft.levelRestricted ? "bg-primary" : "bg-muted-foreground/30"}`}
-            >
-              <div className={`mx-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform duration-200 ${draft.levelRestricted ? "translate-x-4" : "translate-x-0"}`} />
-            </div>
-            <div>
-              <p className="text-sm font-medium leading-none">
-                Restrict to {draft.level ? `${draft.level} Level` : "selected level"} only
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {draft.levelRestricted
-                  ? `Only ${draft.level || "the configured"} Level students can submit. Other levels will be blocked.`
-                  : "All levels can submit attendance. Toggle on to lock it to one level."}
-              </p>
-            </div>
-          </div>
-        </button>
-
-        <div>
-          <Label className="text-sm">Topic</Label>
-          <Input value={draft.topic ?? ""} onChange={(e) => update("topic", e.target.value)} placeholder="Distributed Systems" className="h-9" />
-        </div>
-
-        <div>
-          <div data-tour="custom-fields" className="flex items-center justify-between">
-            <Label className="text-sm">Custom form fields</Label>
-            {!addingField && (
-              <button type="button" onClick={() => setAddingField(true)} className="flex items-center gap-1 text-xs text-[color:var(--color-primary)] hover:underline">
-                <Plus className="h-3 w-3" /> Add field
-              </button>
-            )}
-          </div>
-
-          {(draft.customFields || []).length === 0 && !addingField && (
-            <p className="mt-1 text-xs text-muted-foreground">Add extra fields students must fill — e.g. Faculty, State of Origin.</p>
-          )}
-
-          <div className="mt-2 space-y-1.5">
-            {(draft.customFields || []).map((field) => (
-              <div key={field.id} className="flex items-center gap-2 rounded-lg border bg-secondary px-3 py-2">
-                <span className="flex-1 text-sm">{field.label}</span>
-                {field.required && <span className="text-xs text-muted-foreground">required</span>}
-                <button type="button" onClick={() => removeCustomField(field.id)} className="text-muted-foreground hover:text-destructive transition-colors">
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ))}
-          </div>
-
-          {addingField && (
-            <div className="mt-2 space-y-2 rounded-lg border bg-secondary p-3">
-              <Input value={newFieldLabel} onChange={(e) => setNewFieldLabel(e.target.value)} placeholder="Field label (e.g. Faculty)" className="text-sm" autoFocus />
-              <Input value={newFieldPlaceholder} onChange={(e) => setNewFieldPlaceholder(e.target.value)} placeholder="Placeholder hint (e.g. Science)" className="text-sm" />
-              <label className="flex cursor-pointer items-center gap-2 text-sm">
-                <input type="checkbox" checked={newFieldRequired} onChange={(e) => setNewFieldRequired(e.target.checked)} className="rounded" />
-                Required field
-              </label>
-              <div className="flex gap-2">
-                <Button size="sm" onClick={addCustomField} className="flex-1">Add</Button>
-                <Button size="sm" variant="outline" onClick={() => { setAddingField(false); setNewFieldLabel(""); setNewFieldPlaceholder(""); setNewFieldRequired(false); }} className="flex-1">Cancel</Button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* My Courses */}
-        <div className="rounded-xl border bg-secondary p-4 space-y-3">
-          <p className="flex items-center gap-1.5 text-sm font-medium">
-            <GraduationCap className="h-4 w-4 text-[color:var(--color-primary)]" /> My Courses
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {(draft.courses || []).map((c) => (
-              <span key={c} className="inline-flex items-center gap-1 rounded-full border bg-card px-2.5 py-1 text-xs font-medium">
-                {c}
-                <button type="button" onClick={() => removeCourse(c)} className="text-muted-foreground hover:text-destructive transition-colors ml-0.5">
-                  <X className="h-3 w-3" />
-                </button>
+            </Field>
+            <Field label="Topic" className="sm:col-span-2">
+              <Input value={draft.topic ?? ""} onChange={(e) => update("topic", e.target.value)} placeholder="Distributed Systems" className="h-9" />
+            </Field>
+            <Field label={<span className="inline-flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" /> Form open for (minutes)</span>} hint="0 means no time limit.">
+              <Input type="number" min={0} max={720} inputMode="numeric" value={draft.windowMinutes ?? 15} onChange={(e) => update("windowMinutes", Math.max(0, Number(e.target.value) || 0))} className="h-9" />
+            </Field>
+            <button type="button" onClick={() => update("levelRestricted", !draft.levelRestricted)} aria-pressed={Boolean(draft.levelRestricted)}
+              className={`flex items-start gap-3 rounded-xl border p-3 text-left transition-colors sm:self-end ${draft.levelRestricted ? "border-primary/40 bg-primary/5" : "border-dashed bg-secondary/40"}`}>
+              <span className={`mt-0.5 flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${draft.levelRestricted ? "bg-primary" : "bg-muted-foreground/30"}`}>
+                <span className={`mx-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform duration-200 ${draft.levelRestricted ? "translate-x-4" : "translate-x-0"}`} />
               </span>
-            ))}
-            {(draft.courses || []).length === 0 && (
-              <p className="text-xs text-muted-foreground">No courses added yet.</p>
-            )}
-          </div>
-          <div className="flex gap-2">
-            <Input
-              value={newCourse}
-              onChange={(e) => setNewCourse(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCourse(); } }}
-              placeholder="e.g. PSY104"
-              className="text-sm h-8"
-            />
-            <Button type="button" size="sm" onClick={addCourse} className="shrink-0">
-              <Plus className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-        </div>
-
-        {/* My Departments */}
-        <div className="rounded-xl border bg-secondary p-4 space-y-3">
-          <p className="flex items-center gap-1.5 text-sm font-medium">
-            <ClipboardList className="h-4 w-4 text-[color:var(--color-primary)]" /> My Departments
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {(draft.departments || []).map((d) => (
-              <span key={d} className="inline-flex items-center gap-1 rounded-full border bg-card px-2.5 py-1 text-xs font-medium">
-                {d}
-                <button type="button" onClick={() => removeDepartment(d)} className="text-muted-foreground hover:text-destructive transition-colors ml-0.5">
-                  <X className="h-3 w-3" />
-                </button>
+              <span className="min-w-0">
+                <span className="block text-sm font-medium leading-tight">Only {draft.level ? `${draft.level} Level` : "the chosen level"} can sign</span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">{draft.levelRestricted ? "Other levels are blocked." : "Off: every level can submit."}</span>
               </span>
-            ))}
-            {(draft.departments || []).length === 0 && (
-              <p className="text-xs text-muted-foreground">No departments added yet.</p>
-            )}
-          </div>
-          <div className="flex gap-2">
-            <Input
-              value={newDepartment}
-              onChange={(e) => setNewDepartment(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addDepartment(); } }}
-              placeholder="e.g. Economics"
-              className="text-sm h-8"
-            />
-            <Button type="button" size="sm" onClick={addDepartment} className="shrink-0">
-              <Plus className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-        </div>
-
-        {/* Class Code */}
-        <div className="rounded-xl border bg-secondary p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <p data-tour="class-code-toggle" className="flex items-center gap-1.5 text-sm font-medium">
-              <KeyRound className="h-4 w-4 text-[color:var(--color-primary)]" /> Class code
-            </p>
-            <button type="button" onClick={() => {
-              const next = { ...draft, classCodeEnabled: !draft.classCodeEnabled };
-              if (!draft.classCode) {
-                next.classCode = draft.classCodeFormat === "numbers"
-                  ? String(Math.floor(100000 + Math.random() * 900000))
-                  : `${(draft.courseCode || "CLS").replace(/\s/g, "").toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
-              }
-              setDraft(next); saveSettings(next);
-            }} className="flex items-center gap-1.5 text-xs text-[color:var(--color-primary)] hover:underline">
-              {draft.classCodeEnabled ? <><ToggleRight className="h-4 w-4" /> Active</> : <><ToggleLeft className="h-4 w-4" /> Inactive</>}
             </button>
           </div>
+        </Card>
 
-          {draft.classCodeEnabled && (
-            <>
-              <div className="flex gap-2">
-                <button type="button" onClick={() => { const n = { ...draft, classCodeFormat: "numbers" as const }; setDraft(n); saveSettings(n); }}
-                  className={`flex-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors ${draft.classCodeFormat === "numbers" ? "border-[color:var(--color-primary)] bg-[color:var(--color-primary)] text-primary-foreground" : "bg-card text-muted-foreground hover:border-[color:var(--color-primary)]"}`}>
-                  <Hash className="mr-1 inline h-3 w-3" /> Numbers
+        <div className="grid gap-5 md:grid-cols-2">
+          <Card>
+            <CardTitle icon={ClipboardList}
+              action={!addingField && (
+                <button data-tour="custom-fields" type="button" onClick={() => setAddingField(true)} className="inline-flex items-center gap-1 text-xs font-medium text-[color:var(--color-primary)] hover:underline">
+                  <Plus className="h-3 w-3" /> Add field
                 </button>
-                <button type="button" onClick={() => { const n = { ...draft, classCodeFormat: "id" as const }; setDraft(n); saveSettings(n); }}
-                  className={`flex-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors ${draft.classCodeFormat === "id" ? "border-[color:var(--color-primary)] bg-[color:var(--color-primary)] text-primary-foreground" : "bg-card text-muted-foreground hover:border-[color:var(--color-primary)]"}`}>
-                  <KeyRound className="mr-1 inline h-3 w-3" /> ID format
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="flex-1 rounded-lg border bg-card px-3 py-2 font-mono text-lg font-bold tracking-widest text-center text-[color:var(--color-primary)]">
-                  {draft.classCode || "—"}
+              )}>
+              Extra sign-in fields
+            </CardTitle>
+            <div className="mt-3 space-y-1.5">
+              {(draft.customFields || []).map((field) => (
+                <div key={field.id} className="flex items-center gap-2 rounded-lg border bg-secondary/60 px-3 py-2">
+                  <span className="min-w-0 flex-1 truncate text-sm">{field.label}</span>
+                  {field.required && <span className="shrink-0 text-xs text-muted-foreground">required</span>}
+                  <button type="button" onClick={() => removeCustomField(field.id)} aria-label={`Remove ${field.label}`} className="shrink-0 text-muted-foreground transition-colors hover:text-destructive">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
                 </div>
-                <button type="button" title="Generate new code" onClick={() => {
-                  const code = draft.classCodeFormat === "numbers"
-                    ? String(Math.floor(100000 + Math.random() * 900000))
-                    : `${(draft.courseCode || "CLS").replace(/\s/g, "").toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
-                  const n = { ...draft, classCode: code }; setDraft(n); saveSettings(n);
-                }} className="rounded-lg border bg-card p-2 hover:bg-secondary transition-colors">
-                  <RefreshCw className="h-4 w-4 text-muted-foreground" />
-                </button>
+              ))}
+              {(draft.customFields || []).length === 0 && !addingField && (
+                <p className="text-xs text-muted-foreground">Questions students must answer when signing in, e.g. Faculty or State of origin.</p>
+              )}
+            </div>
+            {addingField && (
+              <div className="mt-3 space-y-2 rounded-xl border bg-secondary/40 p-3">
+                <Input value={newFieldLabel} onChange={(e) => setNewFieldLabel(e.target.value)} placeholder="Field label (e.g. Faculty)" className="h-9 text-sm" autoFocus />
+                <Input value={newFieldPlaceholder} onChange={(e) => setNewFieldPlaceholder(e.target.value)} placeholder="Hint (e.g. Science)" className="h-9 text-sm" />
+                <label className="flex cursor-pointer items-center gap-2 text-sm">
+                  <input type="checkbox" checked={newFieldRequired} onChange={(e) => setNewFieldRequired(e.target.checked)} className="rounded" /> Required
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button size="sm" onClick={addCustomField}>Add</Button>
+                  <Button size="sm" variant="outline" onClick={() => { setAddingField(false); setNewFieldLabel(""); setNewFieldPlaceholder(""); setNewFieldRequired(false); }}>Cancel</Button>
+                </div>
               </div>
+            )}
+          </Card>
 
-              <p className="text-xs text-muted-foreground">
-                Students of <strong>any level</strong> get a <strong>unique code</strong> tied to their matric number.
-              </p>
-            </>
-          )}
+          <Card>
+            <CardTitle icon={KeyRound}
+              action={
+                <button data-tour="class-code-toggle" type="button" aria-pressed={Boolean(draft.classCodeEnabled)}
+                  onClick={() => {
+                    const next = { ...draft, classCodeEnabled: !draft.classCodeEnabled };
+                    if (!draft.classCode) next.classCode = newClassCode(draft.classCodeFormat);
+                    persist(next);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${draft.classCodeEnabled ? "bg-[#e7f8f1] text-[#0b6b4f] dark:bg-emerald-900/30 dark:text-emerald-300" : "bg-secondary text-muted-foreground"}`}>
+                  {draft.classCodeEnabled ? <><ToggleRight className="h-4 w-4" /> Active</> : <><ToggleLeft className="h-4 w-4" /> Off</>}
+                </button>
+              }>
+              Class code
+            </CardTitle>
+            {draft.classCodeEnabled ? (
+              <div className="mt-3 space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                  {([["numbers", "Numbers", Hash], ["id", "ID format", KeyRound]] as const).map(([k, label, Icon]) => (
+                    <button key={k} type="button" onClick={() => persist({ ...draft, classCodeFormat: k, classCode: newClassCode(k) })}
+                      className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors ${draft.classCodeFormat === k ? "border-[color:var(--color-primary)] bg-[color:var(--color-primary)] text-primary-foreground" : "bg-card text-muted-foreground hover:border-[color:var(--color-primary)]"}`}>
+                      <Icon className="h-3 w-3" /> {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1 truncate rounded-lg border bg-secondary/60 px-3 py-2 text-center font-mono text-lg font-bold tracking-widest text-[color:var(--color-primary)]">
+                    {draft.classCode || "—"}
+                  </div>
+                  <button type="button" title="Generate new code" aria-label="Generate new code" onClick={() => persist({ ...draft, classCode: newClassCode(draft.classCodeFormat) })}
+                    className="rounded-lg border bg-card p-2.5 transition-colors hover:bg-secondary">
+                    <RefreshCw className="h-4 w-4 text-muted-foreground" />
+                  </button>
+                </div>
+                <p className="text-xs text-muted-foreground">Students of any level get a unique code tied to their matric number.</p>
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-muted-foreground">Give each student a personal code to sign in with. Switch on to generate one.</p>
+            )}
+          </Card>
         </div>
 
-        <Button data-tour="save-settings" onClick={save} className="w-full" variant="secondary">Save settings</Button>
-
-        <div className="grid grid-cols-2 gap-2">
-          <Button data-tour="open-form" onClick={openWindow} className="w-full text-xs sm:text-sm px-2 sm:px-4">
-            <Unlock className="mr-1.5 h-4 w-4 shrink-0" />
-            <span className="truncate">Open form</span>
-          </Button>
-          <Button data-tour="lock-form" onClick={closeWindow} variant="outline" className="w-full text-xs sm:text-sm px-2 sm:px-4">
-            <Lock className="mr-1.5 h-4 w-4 shrink-0" />
-            <span className="truncate">Lock form</span>
-          </Button>
+        <div className="grid gap-5 md:grid-cols-2">
+          <Card>
+            <CardTitle icon={GraduationCap}>My courses</CardTitle>
+            <div className="mt-3">{chipList(draft.courses || [], removeCourse, "No courses yet.")}</div>
+            <div className="mt-3 flex gap-2">
+              <Input value={newCourse} onChange={(e) => setNewCourse(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCourse(); } }} placeholder="e.g. PSY104" className="h-9 text-sm" />
+              <Button type="button" size="sm" onClick={addCourse} className="h-9 shrink-0" aria-label="Add course"><Plus className="h-3.5 w-3.5" /></Button>
+            </div>
+          </Card>
+          <Card>
+            <CardTitle icon={ClipboardList}>My departments</CardTitle>
+            <div className="mt-3">{chipList(draft.departments || [], removeDepartment, "No departments yet.")}</div>
+            <div className="mt-3 flex gap-2">
+              <Input value={newDepartment} onChange={(e) => setNewDepartment(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addDepartment(); } }} placeholder="e.g. Economics" className="h-9 text-sm" />
+              <Button type="button" size="sm" onClick={addDepartment} className="h-9 shrink-0" aria-label="Add department"><Plus className="h-3.5 w-3.5" /></Button>
+            </div>
+          </Card>
         </div>
-
-        {(draft.sessionOpenCount || 0) > 0 && (
-          <p className="text-center text-xs text-muted-foreground">
-            Form opened {draft.sessionOpenCount} time{draft.sessionOpenCount !== 1 ? "s" : ""} in total
-          </p>
-        )}
 
         <button data-tour="account-card" type="button" onClick={() => setAccountOpen(true)}
-          className="flex w-full items-center gap-3 rounded-xl border bg-secondary/40 p-3 text-left transition-colors hover:bg-secondary">
+          className="flex w-full items-center gap-3 rounded-2xl border bg-card p-4 text-left shadow-soft transition-colors hover:bg-secondary/40">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><KeyRound className="h-4 w-4" /></span>
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-semibold">Your account</span>
@@ -627,7 +580,27 @@ function SettingsCard() {
         </button>
         {accountOpen && <AccountSettings onClose={() => setAccountOpen(false)} />}
       </div>
-    </aside>
+
+      {/* ── Action bar: always within reach ─────────────────────────────── */}
+      <div className="sticky bottom-3 z-10 sm:mr-[7.5rem] lg:col-span-12">{/* right margin keeps clear of the floating Ask AI button */}
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border bg-card/95 p-2.5 shadow-lg backdrop-blur-sm supports-[backdrop-filter]:bg-card/90">
+          <p className="hidden min-w-0 flex-1 truncate pl-2 text-xs text-muted-foreground sm:block">
+            {hasChanges ? <span className="font-medium text-amber-700 dark:text-amber-400">Unsaved changes</span> : (draft.sessionOpenCount || 0) > 0 ? `Form opened ${draft.sessionOpenCount} time${draft.sessionOpenCount !== 1 ? "s" : ""} in total` : "All changes saved"}
+          </p>
+          <div className="grid w-full grid-cols-3 gap-2 sm:w-auto sm:flex">
+            <Button data-tour="save-settings" onClick={save} variant={hasChanges ? "default" : "secondary"} className="min-w-0 px-2 text-xs sm:px-4 sm:text-sm">
+              <span className="truncate">Save settings</span>
+            </Button>
+            <Button data-tour="open-form" onClick={openWindow} variant={hasChanges ? "secondary" : "default"} className="min-w-0 px-2 text-xs sm:px-4 sm:text-sm">
+              <Unlock className="mr-1.5 hidden h-4 w-4 shrink-0 sm:block" /><span className="truncate">Open form</span>
+            </Button>
+            <Button data-tour="lock-form" onClick={closeWindow} variant="outline" className="min-w-0 px-2 text-xs sm:px-4 sm:text-sm">
+              <Lock className="mr-1.5 hidden h-4 w-4 shrink-0 sm:block" /><span className="truncate">Lock form</span>
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -643,9 +616,8 @@ function StatsRow({ records, allRecords, settings }: { records: AttendanceRecord
 
   return (
     <div className="grid grid-cols-2 items-start gap-3 md:grid-cols-4">
-      {cards.map((c, i) => (
-        <motion.div key={c.label} custom={i} variants={cardVariants} initial="hidden" animate="visible"
-          className="rounded-2xl border bg-card p-3 sm:p-5 shadow-soft hover:shadow-md transition-shadow duration-200">
+      {cards.map((c) => (
+        <div key={c.label} className="rounded-2xl border bg-card p-3 shadow-soft sm:p-5">
           <div className="flex items-start justify-between gap-1">
             <p className="text-[11px] sm:text-xs leading-tight text-muted-foreground">{c.label}</p>
             <div className="flex h-7 w-7 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-primary text-primary-foreground">
@@ -653,7 +625,7 @@ function StatsRow({ records, allRecords, settings }: { records: AttendanceRecord
             </div>
           </div>
           <p className="mt-2 text-2xl sm:text-3xl font-semibold leading-none">{c.value}</p>
-        </motion.div>
+        </div>
       ))}
     </div>
   );
@@ -725,7 +697,7 @@ function EarningsDisplay() {
     <section className="rounded-2xl border bg-card p-4 shadow-soft sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 data-tour="earnings" className="flex items-center gap-2 text-lg font-semibold">Earnings from materials</h2>
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1">
           <Button variant="ghost" size="sm" onClick={load}>Refresh</Button>
           <Button variant="outline" size="sm" onClick={runCheck} disabled={checking}>{checking ? <Loader2 className="h-4 w-4 animate-spin" /> : "Check payment setup"}</Button>
         </div>
@@ -735,8 +707,8 @@ function EarningsDisplay() {
           <p className="font-semibold">Payment setup</p>
           <ul className="mt-1 list-disc pl-4">{check.lines.map((l) => <li key={l}>{l}</li>)}</ul>
           <div className="mt-2 flex flex-wrap gap-2">
-            <Input value={testBank} onChange={(e) => setTestBank(e.target.value)} placeholder="Bank code, e.g. 100004" className="h-9 w-40 bg-white text-xs dark:bg-background" aria-label="Bank code" />
-            <Input value={testAcct} onChange={(e) => setTestAcct(e.target.value)} placeholder="10-digit account number" className="h-9 w-48 bg-white text-xs dark:bg-background" aria-label="Account number" />
+            <Input value={testBank} onChange={(e) => setTestBank(e.target.value)} placeholder="Bank code, e.g. 100004" className="h-9 w-full bg-white text-xs dark:bg-background sm:w-40" aria-label="Bank code" />
+            <Input value={testAcct} onChange={(e) => setTestAcct(e.target.value)} placeholder="10-digit account number" className="h-9 w-full bg-white text-xs dark:bg-background sm:w-48" aria-label="Account number" />
             <Button size="sm" variant="outline" className="h-9" onClick={runCheck} disabled={checking}>Test this account</Button>
           </div>
           {check.lookup && <p className="mt-2 break-all font-mono">{check.lookup}</p>}
@@ -1087,9 +1059,8 @@ function TestManager({ tests }: { tests: TestConfig[] }) {
         </div>
       </div>
 
-      <AnimatePresence>
-        {creating && (
-          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.3 }} className="overflow-hidden">
+      {creating && (
+          <div>
             <div className="border-b p-4 sm:p-5 space-y-4">
               {/* Header + mode tabs */}
               <div className="flex items-center justify-between gap-3">
@@ -1245,9 +1216,8 @@ Guide: TCP is reliable and connection-oriented; UDP is faster and connectionless
                 <Button variant="outline" onClick={resetForm} className="flex-1">Cancel</Button>
               </div>
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+      )}
 
       {tests.length === 0 && !creating ? (
         <p className="px-5 py-8 text-center text-sm text-muted-foreground">No tests yet. Click "New test" to upload questions.</p>
@@ -1255,10 +1225,10 @@ Guide: TCP is reliable and connection-oriented; UDP is faster and connectionless
         <div className="divide-y">
           {tests.map((t) => (
             <div key={t.id}>
-              <div className="flex items-center gap-3 px-4 py-4">
+              <div className="flex items-center gap-3 px-4 py-4 sm:px-5">
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <p className="font-medium text-sm truncate max-w-[140px] sm:max-w-none">{t.title}</p>
+                    <p className="min-w-0 break-words text-sm font-medium">{t.title}</p>
                     <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">{t.testType || "C1"}</span>
                     {t.isActive && (
                       <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/30 dark:text-green-400">
@@ -1278,10 +1248,10 @@ Guide: TCP is reliable and connection-oriented; UDP is faster and connectionless
                 <div className="flex items-center gap-1.5 shrink-0">
                   <Button data-tour="test-toggle" size="sm" variant={t.isActive ? "destructive" : "outline"} onClick={() => toggleActive(t)} className="text-xs px-2 sm:px-3">
                     {t.isActive
-                      ? <><ToggleRight className="mr-1 h-3.5 w-3.5 shrink-0" /><span className="hidden xs:inline">Deactivate</span></>
-                      : <><ToggleLeft className="mr-1 h-3.5 w-3.5 shrink-0" /><span className="hidden xs:inline">Activate</span></>
+                      ? <><ToggleRight className="mr-1 h-3.5 w-3.5 shrink-0" /><span className="hidden min-[420px]:inline">Deactivate</span></>
+                      : <><ToggleLeft className="mr-1 h-3.5 w-3.5 shrink-0" /><span className="hidden min-[420px]:inline">Activate</span></>
                     }
-                    <span className="xs:hidden">{t.isActive ? "Off" : "On"}</span>
+                    <span className="min-[420px]:hidden">{t.isActive ? "Off" : "On"}</span>
                   </Button>
                   <button type="button" onClick={() => setExpandedId(expandedId === t.id ? null : t.id)} className="rounded-lg p-1.5 text-muted-foreground hover:bg-secondary transition-colors">
                     {expandedId === t.id ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
@@ -1292,10 +1262,9 @@ Guide: TCP is reliable and connection-oriented; UDP is faster and connectionless
                 </div>
               </div>
 
-              <AnimatePresence>
-                {expandedId === t.id && (
-                  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.25 }} className="overflow-hidden">
-                    <div className="space-y-3 bg-secondary/40 px-5 pb-4">
+              {expandedId === t.id && (
+                  <div>
+                    <div className="space-y-3 bg-secondary/40 px-4 pb-4 sm:px-5">
                       {t.questions.map((q, qi) => {
                         const isHC = q.text.startsWith("[HUMAN VERIFICATION");
                         return (
@@ -1325,9 +1294,8 @@ Guide: TCP is reliable and connection-oriented; UDP is faster and connectionless
                         );
                       })}
                     </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                  </div>
+              )}
             </div>
           ))}
         </div>
