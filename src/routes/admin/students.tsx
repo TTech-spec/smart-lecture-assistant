@@ -8,11 +8,11 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  defaultSettings, deleteStudent, deleteStudents, fetchSettingsFromSupabase, fetchStudents, importStudents, loadSettings, matricErrorText, saveSettings, saveStudentPhoto, setMatricNumbers, fetchStudentsChangedSince, fetchStudentPhotoMap, saveStudentDescriptor,
+  defaultSettings, deleteStudent, deleteStudents, fetchSettingsFromSupabase, fetchStudents, importStudents, loadSettings, matricErrorText, saveSettings, saveStudentPhoto, setMatricNumbers, fetchStudentsChangedSince, fetchStudentPhotoMap, saveStudentDescriptor, clearUploadedFace,
   type ImportStudent, type MatricProblem, type StudentProfile,
 } from "@/lib/attendance-store";
 import {
-  FIELDS, PHOTO_PROBLEM, cleanId, driveFileId, faceFromSavedPhoto, parseCsv, photoToFace, readTable, type FieldKey,
+  FIELDS, PHOTO_PROBLEM, cleanId, driveFileId, checkSavedPhoto, parseCsv, photoToFace, readTable, type FieldKey, type PhotoIssue,
 } from "@/lib/student-import";
 import { fetchDrivePhoto } from "@/lib/drive-server";
 import { setStudentPhoto, useStudentPhoto } from "@/lib/student-photos";
@@ -81,6 +81,8 @@ function StudentsPage() {
   const noMatric = students.filter((s) => s.needsMatric);
   const byStudent = students.filter((s) => s.matricSource === "student");
   const noFace = students.filter((s) => !s.hasFace);
+  // Check faces: no face yet, or a face read from a photo the lecturer uploaded
+  const toCheck = students.filter((s) => !s.hasFace || s.faceSource === "import");
   // Departments as typed on the list, grouped ignoring case and extra spaces
   const departments = useMemo(() => {
     const m = new Map<string, { label: string; n: number }>();
@@ -171,7 +173,7 @@ function StudentsPage() {
           </Button>
           <Button variant="outline" className="h-10" onClick={() => setPanel("import")}><Upload className="mr-2 h-4 w-4" /> Upload student list</Button>
           <Button variant="outline" className="h-10" onClick={() => setPanel("photos")} data-tour="students-photos"><Images className="mr-2 h-4 w-4" /> Upload photos</Button>
-          <Button variant="outline" className="h-10" onClick={() => setPanel("faces")} disabled={noFace.length === 0} data-tour="students-check-faces"><ScanFace className="mr-2 h-4 w-4" /> Check faces</Button>
+          <Button variant="outline" className="h-10" onClick={() => setPanel("faces")} disabled={toCheck.length === 0} data-tour="students-check-faces"><ScanFace className="mr-2 h-4 w-4" /> Check faces</Button>
           <Button className="h-10" onClick={() => setPanel("matric")}><FileUp className="mr-2 h-4 w-4" /> Upload matric numbers</Button>
         </div>
       </div>
@@ -258,7 +260,7 @@ function StudentsPage() {
 
       {panel === "import" && <ImportPanel onClose={() => setPanel(null)} onDone={load} onPhotos={() => setPanel("photos")} />}
       {panel === "photos" && <PhotosPanel students={students} onClose={() => setPanel(null)} onDone={load} />}
-      {panel === "faces" && <FaceCheckPanel students={noFace} onClose={() => setPanel(null)} onDone={load} onShowNeedy={() => { setPanel(null); setFilter("no_face"); }} />}
+      {panel === "faces" && <FaceCheckPanel students={toCheck} onClose={() => setPanel(null)} onDone={load} onShowNeedy={() => { setPanel(null); setFilter("no_face"); }} />}
       {panel === "matric" && <MatricPanel onClose={() => setPanel(null)} onDone={load} />}
     </main>
   );
@@ -909,8 +911,14 @@ function PhotosPanel({ students, onClose, onDone }: { students: StudentProfile[]
 // ── Check faces: read faces from photos already saved ──────────────────────
 
 type FaceCheckRow = { name: string; utme: string; problem: string | null };
-const NEEDS_VERIFY = "Face couldn't be read from the photo: they need to verify their face";
+const NEEDS_VERIFY = "No clear face in the photo: they need to verify their face";
 const NO_PHOTO = "No photo on file: they need to verify their face";
+const ISSUE_TEXT: Record<PhotoIssue, string> = {
+  noface: NEEDS_VERIFY,
+  dark: "Photo is too dark to confirm the face: they need to verify their face",
+  blurry: "Photo is blurry or too small to confirm the face: they need to verify their face",
+  unsure: "Face in the photo can't be confirmed: they need to verify their face",
+};
 
 function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: StudentProfile[]; onClose: () => void; onDone: () => void; onShowNeedy: () => void }) {
   const [phase, setPhase] = useState<"intro" | "running" | "done">("intro");
@@ -939,9 +947,16 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
         if (!photo) { out.push({ ...row, problem: NO_PHOTO }); }
         else {
           try {
-            const d = await faceFromSavedPhoto(photo);
-            if (d) { await saveStudentDescriptor(st.matricNumber, d); out.push({ ...row, problem: null }); }
-            else out.push({ ...row, problem: NEEDS_VERIFY });
+            const chk = await checkSavedPhoto(photo);
+            if (!chk.issue && chk.descriptor) {
+              // Clear photo: save the face if there wasn't one; an existing one is left as it is
+              if (!st.hasFace) await saveStudentDescriptor(st.matricNumber, chk.descriptor);
+              out.push({ ...row, problem: null });
+            } else {
+              // Not clear enough: a face read from it earlier can't be trusted either
+              if (st.hasFace) await clearUploadedFace(st.matricNumber);
+              out.push({ ...row, problem: ISSUE_TEXT[chk.issue ?? "noface"] });
+            }
           } catch (e) {
             const msg = e instanceof Error ? e.message : "";
             out.push({ ...row, problem: /fetch|network|failed/i.test(msg) ? "Couldn't save (connection problem). Run Check faces again." : NEEDS_VERIFY });
@@ -959,10 +974,10 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
     <Sheet title="Check faces" onClose={() => { cancelled.current = true; onClose(); }}>
       {phase === "intro" && (
         <div className="space-y-4 text-sm">
-          <p><strong>{students.length} student{students.length === 1 ? "" : "s"}</strong> on your list {students.length === 1 ? "has" : "have"} no face that check-ins can be matched to.</p>
-          <p className="text-muted-foreground">This looks at the photo saved for each of them and tries to read the face. Where it can, the face is saved and their check-ins are matched from now on. Where it can't (no photo, blurry, a document instead of a face), they're marked as needing to verify their face themselves.</p>
+          <p><strong>{students.length} student{students.length === 1 ? "" : "s"}</strong> to check: {students.filter((x) => !x.hasFace).length} with no face yet and {students.filter((x) => x.hasFace).length} whose face came from a photo you uploaded.</p>
+          <p className="text-muted-foreground">This looks at each saved photo. If the face is clear, it's kept (or saved, if there wasn't one). If the photo is dark, blurry, too small or has no clear face, the face can't be confirmed: any face read from it is removed and the student is marked as needing to verify their face themselves. Photos are never deleted, and faces students scanned themselves aren't touched.</p>
           <Button className="h-12 w-full" onClick={run}><ScanFace className="mr-2 h-4 w-4" /> Check {students.length} student{students.length === 1 ? "" : "s"}</Button>
-          <p className="text-xs text-muted-foreground">Keep this page open. About a second per student; nothing is changed for students who already have a face.</p>
+          <p className="text-xs text-muted-foreground">Keep this page open. About two seconds per student.</p>
         </div>
       )}
       {phase === "running" && (
@@ -975,7 +990,7 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
       {phase === "done" && (
         <div className="space-y-4 text-sm">
           <div className="grid grid-cols-2 gap-2 text-center">
-            <Stat n={read} label="Faces read and saved" tone="ok" />
+            <Stat n={read} label="Clear faces" tone="ok" />
             <Stat n={needy.length} label="Need to verify face" tone={needy.length ? "warn" : "plain"} />
           </div>
           {needy.length > 0 && (

@@ -65,6 +65,8 @@ export type FaceFrame = {
   yaw: number;
   /** Face box relative to the frame, 0..1 */
   box: { x: number; y: number; w: number; h: number };
+  /** How sure the detector is that this is a face, 0..1 */
+  score: number;
 };
 
 /**
@@ -153,6 +155,7 @@ export async function analyseFace(
     jawDrop,
     yaw,
     box: { x: b.x / w, y: b.y / h, w: b.width / w, h: b.height / h },
+    score: res.detection.score,
   };
 }
 

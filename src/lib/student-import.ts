@@ -4,7 +4,7 @@
  *  - guessColumns: finds each field from the heading wording
  *  - photoToFace: Drive link / file → small face photo + face fingerprint
  */
-import { analyseFace, cropFacePhoto, loadFaceApi } from "./face";
+import { analyseFace, cropFacePhoto, faceDistance, loadFaceApi } from "./face";
 
 /** The separator a spreadsheet export used: comma, semicolon (Excel in some regions) or tab. */
 function detectDelimiter(text: string): string {
@@ -200,25 +200,84 @@ export function readTable(rows: string[][], need: FieldKey[]): { headerIndex: nu
   return { headerIndex, headers, body, cols };
 }
 
+export type PhotoIssue = "noface" | "dark" | "blurry" | "unsure";
+export type PhotoCheck = { descriptor: number[] | null; issue: PhotoIssue | null; brightness: number; sharpness: number; score: number; agreement: number };
+
+// Below these a face reading can't be trusted. Set from test photos: clear
+// ones pass, blurred, tiny and very dark ones don't. The light level is kept
+// low on purpose so darker skin in good light is never called a dark photo.
+const MIN_BRIGHTNESS = 40;   // average light on the face, 0..255
+const DIM = 60;              // a failed reading below this is put down to darkness
+const MIN_SHARPNESS = 0.8;   // edge detail relative to the picture's contrast
+const MIN_SCORE = 0.5;       // detector's confidence that it is a face
+const MAX_DISAGREE = 0.45;   // two readings of the same photo further apart than this = can't confirm
+
+/** Average light and edge detail of one area of a canvas. */
+function lightAndDetail(c: HTMLCanvasElement, x: number, y: number, w: number, h: number) {
+  const n = 96;
+  const t = document.createElement("canvas");
+  t.width = n; t.height = n;
+  const g = t.getContext("2d", { willReadFrequently: true })!;
+  g.drawImage(c, x, y, Math.max(1, w), Math.max(1, h), 0, 0, n, n);
+  const d = g.getImageData(0, 0, n, n).data;
+  const grey = new Float32Array(n * n);
+  let sum = 0;
+  for (let i = 0; i < n * n; i++) { grey[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]; sum += grey[i]; }
+  let m = 0, m2 = 0, k = 0;
+  for (let yy = 1; yy < n - 1; yy++) for (let xx = 1; xx < n - 1; xx++) {
+    const i = yy * n + xx;
+    const l = grey[i - 1] + grey[i + 1] + grey[i - n] + grey[i + n] - 4 * grey[i];
+    m += l; m2 += l * l; k++;
+  }
+  const mean = sum / (n * n);
+  let v = 0;
+  for (let i = 0; i < n * n; i++) v += (grey[i] - mean) ** 2;
+  // Edge detail relative to the picture's own contrast, so a dim but sharp photo isn't called blurry
+  return { brightness: mean, sharpness: (100 * (m2 / k - (m / k) ** 2)) / Math.max(v / (n * n), 1) };
+}
+
 /**
- * Read the face from a photo already saved on a student (a small face crop or
- * a link). Drawn larger and with a margin, which helps the detector on tight
- * crops. Returns null when no clear face is found.
+ * Check a photo that's already saved (a small face picture or a link): is
+ * there a face, and is the picture light and sharp enough to trust the
+ * reading? Drawn larger and with a margin, which helps the detector on tight
+ * crops. `issue` says why the face can't be confirmed (null = fine).
  */
-export async function faceFromSavedPhoto(src: string): Promise<number[] | null> {
+export async function checkSavedPhoto(src: string): Promise<PhotoCheck> {
   await loadFaceApi();
   const img = new Image();
   if (/^https?:/i.test(src)) img.crossOrigin = "anonymous";
   img.src = src;
   await img.decode();
-  const side = 480, inner = 340;
-  const k = inner / Math.max(img.naturalWidth, img.naturalHeight);
-  const w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
-  const c = document.createElement("canvas");
-  c.width = side; c.height = side;
-  const g = c.getContext("2d")!;
-  g.fillStyle = "#c8ccd0"; g.fillRect(0, 0, side, side);
-  g.drawImage(img, (side - w) / 2, (side - h) / 2, w, h);
-  const f = await analyseFace(c, { withDescriptor: true });
-  return f && f.descriptor.length === 128 ? Array.from(f.descriptor) : null;
+  const side = 480;
+  // Draw the photo on a grey square; `mirror` flips it, `inner` sets its size
+  const draw = (inner: number, mirror: boolean) => {
+    const k = inner / Math.max(img.naturalWidth, img.naturalHeight);
+    const w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+    const ox = (side - w) / 2, oy = (side - h) / 2;
+    const c = document.createElement("canvas");
+    c.width = side; c.height = side;
+    const g = c.getContext("2d")!;
+    g.fillStyle = "#c8ccd0"; g.fillRect(0, 0, side, side);
+    if (mirror) { g.translate(side, 0); g.scale(-1, 1); }
+    g.drawImage(img, ox, oy, w, h);
+    return { c, ox, oy, w, h };
+  };
+  const a = draw(340, false);
+  const f = await analyseFace(a.c, { withDescriptor: true });
+  if (!f || f.descriptor.length !== 128) {
+    const whole = lightAndDetail(a.c, a.ox, a.oy, a.w, a.h);
+    return { descriptor: null, issue: whole.brightness < DIM ? "dark" : "noface", ...whole, score: 0, agreement: 9 };
+  }
+  // Measure the face itself, kept inside the picture (not the grey margin)
+  const x0 = Math.max(a.ox, f.box.x * side), y0 = Math.max(a.oy, f.box.y * side);
+  const x1 = Math.min(a.ox + a.w, (f.box.x + f.box.w) * side), y1 = Math.min(a.oy + a.h, (f.box.y + f.box.h) * side);
+  const q = lightAndDetail(a.c, x0, y0, x1 - x0, y1 - y0);
+  // Read it a second time, mirrored and a little smaller. A clear face reads
+  // the same both times; a dark or blurry one doesn't.
+  const f2 = await analyseFace(draw(290, true).c, { withDescriptor: true });
+  const agreement = f2 && f2.descriptor.length === 128 ? faceDistance(f.descriptor, f2.descriptor) : 9;
+  const shaky = f.score < MIN_SCORE || agreement > MAX_DISAGREE;
+  const issue: PhotoIssue | null = q.brightness < MIN_BRIGHTNESS || (shaky && q.brightness < DIM) ? "dark"
+    : q.sharpness < MIN_SHARPNESS ? "blurry" : shaky ? "unsure" : null;
+  return { descriptor: Array.from(f.descriptor), issue, ...q, score: f.score, agreement };
 }

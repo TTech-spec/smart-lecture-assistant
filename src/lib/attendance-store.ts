@@ -1932,6 +1932,19 @@ export async function saveStudentDescriptor(matric: string, descriptor: number[]
   if (error) throw new Error(NEEDS_IMPORT_SQL.test(error.message) ? IMPORT_SQL_MSG : error.message);
 }
 
+/**
+ * Lecturer only: drop a face reading that came from an unclear uploaded photo
+ * (the photo itself stays). Only touches faces read from uploads, never one
+ * the student scanned. They're then asked to verify their face.
+ */
+export async function clearUploadedFace(matric: string): Promise<void> {
+  if (!supabase) throw new Error("Database not configured.");
+  const { error } = await supabase.from("students")
+    .update({ descriptor: [], face_source: null, updated_at: new Date().toISOString() })
+    .eq("matric_number", matric).eq("face_source", "import");
+  if (error) throw new Error(error.message);
+}
+
 /** Lecturer only: remove a registration so the student can register again. */
 export async function deleteStudent(matric: string): Promise<void> {
   if (!supabase) return;
