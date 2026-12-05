@@ -3,12 +3,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { friendlyError } from "@/lib/friendly-error";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, FileUp, Loader2, Pencil, RefreshCw, Search, Trash2, Upload, Users, X } from "lucide-react";
+import { ChevronDown, FileUp, IdCard, ToggleLeft, ToggleRight, Loader2, Pencil, RefreshCw, Search, Trash2, Upload, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  deleteStudent, fetchStudents, importStudents, matricErrorText, setMatricNumbers,
+  defaultSettings, deleteStudent, fetchSettingsFromSupabase, fetchStudents, importStudents, loadSettings, matricErrorText, saveSettings, setMatricNumbers,
   type ImportStudent, type MatricProblem, type StudentProfile,
 } from "@/lib/attendance-store";
 import {
@@ -125,6 +125,8 @@ function StudentsPage() {
         </div>
       </div>
 
+      <ProfileCheckSwitch />
+
       <div className="mt-5 flex flex-wrap items-center gap-2">
         {([["all", `All (${students.length})`], ["no_matric", `No matric yet (${noMatric.length})`], ["by_student", `Added by student (${byStudent.length})`]] as [Filter, string][]).map(([k, label]) => (
           <button key={k} type="button" onClick={() => setFilter(k)} aria-pressed={filter === k}
@@ -206,6 +208,67 @@ function StudentsPage() {
       {panel === "import" && <ImportPanel onClose={() => setPanel(null)} onDone={load} />}
       {panel === "matric" && <MatricPanel onClose={() => setPanel(null)} onDone={load} />}
     </main>
+  );
+}
+
+/**
+ * On/off for the home page's "Check my profile" button. Same setting as the
+ * card in Tests & settings: read live from the database, saved back there.
+ */
+function ProfileCheckSwitch() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    const read = async () => {
+      const remote = await fetchSettingsFromSupabase();
+      if (alive) setOn(remote ? remote.profileCheckEnabled === true : loadSettings().profileCheckEnabled === true);
+    };
+    read();
+    const again = () => { if (document.visibilityState === "visible") read(); };
+    // A change made on this device (here or in Tests & settings) is already the newest value;
+    // re-reading the database at that moment could return the old one before the save lands
+    const local = () => { if (alive) setOn(loadSettings().profileCheckEnabled === true); };
+    window.addEventListener("att:settings", local);
+    document.addEventListener("visibilitychange", again);
+    return () => { alive = false; window.removeEventListener("att:settings", local); document.removeEventListener("visibilitychange", again); };
+  }, []);
+
+  async function flip() {
+    if (on === null || busy) return;
+    setBusy(true);
+    try {
+      // Start from the database copy so no other setting is overwritten with an old value
+      const remote = await fetchSettingsFromSupabase();
+      const base = { ...defaultSettings, ...loadSettings(), ...(remote ?? {}) };
+      const next = !on;
+      saveSettings({ ...base, profileCheckEnabled: next });
+      setOn(next);
+      toast.success(next ? "Check my profile is on. Students now see the button on the home page." : "Check my profile is off. The button is hidden from the home page.");
+    } catch (e) {
+      toast.error(friendlyError(e, "Couldn't change it. Try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-5 flex flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3">
+      <IdCard className="h-5 w-5 shrink-0 text-primary" />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold">Check my profile</p>
+        <p className="text-xs text-muted-foreground">
+          {on ? "On: students can check their name and department on the home page, and add a missing matric number or face."
+            : "Off: the button is hidden from the home page."}
+        </p>
+      </div>
+      <button type="button" onClick={flip} disabled={on === null || busy} aria-pressed={Boolean(on)} data-tour="students-profile-check-toggle"
+        className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition disabled:opacity-60 ${on ? "bg-[#e7f8f1] text-[#0b6b4f] dark:bg-emerald-900/30 dark:text-emerald-300" : "bg-secondary text-muted-foreground"}`}>
+        {on === null || busy ? <Loader2 className="h-4 w-4 animate-spin" /> : on ? <ToggleRight className="h-5 w-5" /> : <ToggleLeft className="h-5 w-5" />}
+        {on === null ? "Checking…" : on ? "Active" : "Off"}
+      </button>
+    </div>
   );
 }
 
