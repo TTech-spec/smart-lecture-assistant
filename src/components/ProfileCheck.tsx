@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, CheckCircle2, IdCard, Loader2, ScanFace, SearchX, X } from "lucide-react";
+import { ArrowRight, CheckCircle2, Loader2, ScanFace, SearchX, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { LEVELS, setMyGender, setMyLevel } from "@/lib/profile-server";
 import { addMyMatric, fetchSettingsFromSupabase, getDeviceId, lookupProfileLive, type ProfileCheckResult } from "@/lib/attendance-store";
@@ -112,70 +112,117 @@ export function ProfileCheck({ onClose }: { onClose: () => void }) {
   );
 }
 
+type Step = "gender" | "level" | "matric" | "face";
+const STEP_TITLE: Record<Step, string> = { gender: "Choose your gender", level: "Choose your level", matric: "Add your matric number", face: "Add your face" };
+
+/**
+ * One step per screen. Gender and level can't be skipped; the matric number
+ * can be added later. Each screen re-reads the profile after saving.
+ */
 function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAgain: () => void; onClose: () => void; onRefresh: () => Promise<void> }) {
-  const todo = Number(p.needsGender) + Number(p.needsLevel) + Number(p.needsMatric) + Number(!p.hasFace);
-  // Gender and level are compulsory: the other steps open once both are in
-  const locked = p.needsGender || p.needsLevel;
-  const lockWhy = p.needsGender && p.needsLevel ? "Choose your gender and level first." : p.needsGender ? "Choose your gender first." : "Choose your level first.";
+  const needed: Step[] = [
+    ...(p.needsGender ? ["gender" as const] : []),
+    ...(p.needsLevel ? ["level" as const] : []),
+    ...(p.needsMatric ? ["matric" as const] : []),
+    ...(!p.hasFace ? ["face" as const] : []),
+  ];
+  const [total] = useState(needed.length);          // steps when the check started
+  const [started, setStarted] = useState(false);
+  const [later, setLater] = useState<Step[]>([]);    // only the matric number can wait
+  const left = needed.filter((s) => !later.includes(s));
+  const step = started ? left[0] : undefined;
   const initials = p.fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
-  let n = 0;
-  return (
-    <div>
-      <div className="flex items-center gap-3 rounded-2xl border bg-card p-3.5 pr-10">
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-accent font-display text-lg font-bold text-primary">{initials || "?"}</div>
-        <div className="min-w-0">
-          <h2 id="pc-title" className="truncate font-display text-lg font-bold">{p.fullName}</h2>
-          <p className="truncate text-sm text-muted-foreground">{p.department || "Department not set"}</p>
-        </div>
+
+  const header = (small: boolean) => (
+    <div className={`flex items-center gap-3 rounded-2xl border bg-card pr-10 ${small ? "p-2.5" : "p-3.5"}`}>
+      <div className={`flex shrink-0 items-center justify-center rounded-full bg-accent font-display font-bold text-primary ${small ? "h-9 w-9 text-sm" : "h-12 w-12 text-lg"}`}>{initials || "?"}</div>
+      <div className="min-w-0">
+        <h2 id="pc-title" className={`truncate font-display font-bold ${small ? "text-base" : "text-lg"}`}>{p.fullName}</h2>
+        <p className="truncate text-sm text-muted-foreground">{p.department || "Department not set"}</p>
       </div>
-
-      {todo > 0 ? (
-        <p className="mt-4 text-sm font-semibold">{todo === 1 ? "1 thing to finish" : `${todo} things to finish`}</p>
-      ) : (
-        <div className="mt-3 space-y-2">
-          {["On your lecturer's list", "Gender and level added", "Matric number added", "Face added"].map((t) => (
-            <p key={t} className="flex items-center gap-2.5 rounded-xl border bg-card px-3 py-2.5 text-sm"><CheckCircle2 className="h-5 w-5 text-primary" /> {t}</p>
-          ))}
-          <p className="pt-1 text-center text-sm text-muted-foreground">You're all set. Nothing else to do.</p>
-        </div>
-      )}
-
-      {/* Gender is compulsory: the other steps open once it's chosen */}
-      {p.needsGender && <GenderBox n={++n} id={p.key} onSaved={onRefresh} />}
-
-      {p.needsLevel && <LevelBox n={++n} id={p.key} onSaved={onRefresh} />}
-
-      {p.needsMatric && (locked ? <Locked n={++n} title="Add your matric number" why={lockWhy} /> : <MatricBox n={++n} id={p.key} onSaved={onRefresh} />)}
-
-      {!p.hasFace && locked && <Locked n={++n} title="Add your face" why={lockWhy} />}
-      {!p.hasFace && !locked && (
-        <div className="mt-3 rounded-2xl border-[1.5px] border-amber-300 bg-amber-50 p-3.5 dark:border-amber-700 dark:bg-amber-900/20">
-          <p className="flex items-center gap-2 font-semibold"><Num n={++n} tone="amber" /> Add your face</p>
-          <p className="mt-1 text-[13px] text-amber-900 dark:text-amber-200">So your check-ins are matched to you. It takes about 30 seconds: hold still, then turn your head.</p>
-          <Link to="/face" search={{ id: p.key }} onClick={onClose}
-            className="mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-full bg-primary text-[15px] font-semibold text-primary-foreground">
-            <ScanFace className="h-4 w-4" /> Add my face now
-          </Link>
-        </div>
-      )}
-
-      {todo === 0 && (
-        <Link to="/me" onClick={onClose} className="mt-4 flex h-12 w-full items-center justify-center gap-1.5 rounded-full bg-foreground text-[15px] font-semibold text-background">
-          See my check-ins <ArrowRight className="h-4 w-4" />
-        </Link>
-      )}
-      <button type="button" onClick={onAgain} className="mt-2 h-11 w-full rounded-full text-sm text-muted-foreground hover:bg-secondary">
-        {todo > 0 ? "Not you? Check another number" : "Check another number"}
-      </button>
     </div>
   );
-}
 
-function Locked({ n, title, why }: { n: number; title: string; why: string }) {
+  // Screen: one step
+  if (step) {
+    const at = total - left.length + 1;
+    return (
+      <div>
+        {header(true)}
+        <div className="mt-4 flex items-center justify-between text-xs font-semibold text-muted-foreground">
+          <span>Step {Math.min(at, total)} of {total}</span>
+          {(step === "gender" || step === "level") && <span className="text-red-700 dark:text-red-400">Required</span>}
+        </div>
+        <div className="mt-1.5 flex gap-1">
+          {Array.from({ length: total }, (_, i) => <span key={i} className={`h-1.5 flex-1 rounded-full ${i < at ? "bg-primary" : "bg-secondary"}`} />)}
+        </div>
+        <h3 className="mt-4 font-display text-xl font-bold">{STEP_TITLE[step]}</h3>
+
+        {step === "gender" && <GenderBox id={p.key} onSaved={onRefresh} />}
+        {step === "level" && <LevelBox id={p.key} onSaved={onRefresh} />}
+        {step === "matric" && (
+          <>
+            <MatricBox id={p.key} onSaved={onRefresh} />
+            <button type="button" onClick={() => setLater((l) => [...l, "matric"])} className="mt-1 h-11 w-full rounded-full text-sm font-medium text-muted-foreground hover:bg-secondary">
+              I'll add it later
+            </button>
+          </>
+        )}
+        {step === "face" && (
+          <>
+            <p className="mt-1 text-sm text-muted-foreground">So your check-ins are matched to you. It takes about 30 seconds: hold still, then turn your head.</p>
+            <Link to="/face" search={{ id: p.key }} onClick={onClose}
+              className="mt-5 flex h-12 w-full items-center justify-center gap-1.5 rounded-full bg-primary text-[15px] font-semibold text-primary-foreground">
+              <ScanFace className="h-4 w-4" /> Add my face now
+            </Link>
+            <button type="button" onClick={onClose} className="mt-1 h-11 w-full rounded-full text-sm font-medium text-muted-foreground hover:bg-secondary">Later</button>
+          </>
+        )}
+        {(step === "gender" || step === "level") && (
+          <button type="button" onClick={onAgain} className="mt-1 h-11 w-full rounded-full text-sm text-muted-foreground hover:bg-secondary">Not you? Check another number</button>
+        )}
+      </div>
+    );
+  }
+
+  // Screen: overview before starting, or the end
+  const done = left.length === 0;
   return (
-    <div className="mt-3 rounded-2xl border border-dashed p-3.5 opacity-70">
-      <p className="flex items-center gap-2 font-semibold text-muted-foreground"><Num n={n} tone="grey" /> {title}</p>
-      <p className="mt-1 text-[13px] text-muted-foreground">{why}</p>
+    <div>
+      {header(false)}
+      {!started && needed.length > 0 ? (
+        <>
+          <p className="mt-4 text-sm font-semibold">{needed.length === 1 ? "1 thing to finish" : `${needed.length} things to finish`}</p>
+          <ol className="mt-2 space-y-2">
+            {needed.map((s, i) => (
+              <li key={s} className="flex items-center gap-2.5 rounded-xl border bg-card px-3 py-2.5 text-sm">
+                <Num n={i + 1} tone={s === "gender" || s === "level" ? "violet" : s === "matric" ? "blue" : "amber"} /> {STEP_TITLE[s]}
+                {(s === "gender" || s === "level") && <span className="ml-auto text-xs font-semibold text-red-700 dark:text-red-400">Required</span>}
+              </li>
+            ))}
+          </ol>
+          <button type="button" onClick={() => setStarted(true)}
+            className="mt-5 flex h-12 w-full items-center justify-center gap-1.5 rounded-full bg-foreground text-[15px] font-semibold text-background">
+            Start <ArrowRight className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={onAgain} className="mt-2 h-11 w-full rounded-full text-sm text-muted-foreground hover:bg-secondary">Not you? Check another number</button>
+        </>
+      ) : (
+        <>
+          <div className="mt-3 space-y-2">
+            {[["On your lecturer's list", true], ["Gender and level added", true], ["Matric number added", !later.includes("matric")], ["Face added", true]].map(([t, ok]) => (
+              <p key={t as string} className="flex items-center gap-2.5 rounded-xl border bg-card px-3 py-2.5 text-sm">
+                {ok ? <CheckCircle2 className="h-5 w-5 text-primary" /> : <span className="h-5 w-5 rounded-full border-2 border-dashed border-blue-400" />} {t}{!ok && <span className="ml-auto text-xs text-muted-foreground">Later</span>}
+              </p>
+            ))}
+            <p className="pt-1 text-center text-sm text-muted-foreground">{done && !later.length ? "You're all set. Nothing else to do." : "Done for now. Add your matric number any time here."}</p>
+          </div>
+          <Link to="/me" onClick={onClose} className="mt-4 flex h-12 w-full items-center justify-center gap-1.5 rounded-full bg-foreground text-[15px] font-semibold text-background">
+            See my check-ins <ArrowRight className="h-4 w-4" />
+          </Link>
+          <button type="button" onClick={onAgain} className="mt-2 h-11 w-full rounded-full text-sm text-muted-foreground hover:bg-secondary">Check another number</button>
+        </>
+      )}
     </div>
   );
 }
@@ -187,7 +234,7 @@ const GENDER_ERROR: Record<string, string> = {
   error: "Couldn't save it. Try again.",
 };
 
-function GenderBox({ n, id, onSaved }: { n: number; id: string; onSaved: () => Promise<void> }) {
+function GenderBox({ id, onSaved }: { id: string; onSaved: () => Promise<void> }) {
   const [g, setG] = useState<"male" | "female" | "">("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -204,27 +251,26 @@ function GenderBox({ n, id, onSaved }: { n: number; id: string; onSaved: () => P
   }
 
   return (
-    <div className="mt-3 rounded-2xl border-[1.5px] border-violet-300 bg-violet-50 p-3.5 dark:border-violet-800 dark:bg-violet-950/30">
-      <p className="flex items-center gap-2 font-semibold"><Num n={n} tone="violet" /> Choose your gender <span className="text-xs font-semibold text-red-700 dark:text-red-400">Required</span></p>
-      <p className="mt-1 text-[13px] text-violet-950 dark:text-violet-200">Your lecturer's list doesn't have it yet. You can only choose once.</p>
-      <div role="radiogroup" aria-label="Gender" className="mt-3 grid grid-cols-2 gap-2">
+    <div>
+      <p className="mt-1 text-sm text-muted-foreground">Your lecturer's list doesn't have it yet. You can only choose once, so pick carefully.</p>
+      <div role="radiogroup" aria-label="Gender" className="mt-4 grid grid-cols-2 gap-2">
         {(["male", "female"] as const).map((v) => (
           <button key={v} type="button" role="radio" aria-checked={g === v} onClick={() => { setG(v); setErr(null); }}
-            className={`h-11 rounded-full border-[1.5px] text-[15px] font-semibold transition ${g === v ? "border-foreground bg-foreground text-background" : "border-violet-300 bg-background dark:border-violet-700"}`}>
+            className={`h-12 rounded-full border-[1.5px] text-[15px] font-semibold transition ${g === v ? "border-foreground bg-foreground text-background" : "border-border bg-card"}`}>
             {v === "male" ? "Male" : "Female"}
           </button>
         ))}
       </div>
       {err && <p className="mt-2 text-[13px] font-medium text-red-700 dark:text-red-400" role="alert">{err}</p>}
       <button type="button" onClick={save} disabled={busy || !g}
-        className="mt-2 flex h-11 w-full items-center justify-center rounded-full bg-primary text-[15px] font-semibold text-primary-foreground disabled:opacity-50">
+        className="mt-5 flex h-12 w-full items-center justify-center rounded-full bg-primary text-[15px] font-semibold text-primary-foreground disabled:opacity-50">
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save gender"}
       </button>
     </div>
   );
 }
 
-function LevelBox({ n, id, onSaved }: { n: number; id: string; onSaved: () => Promise<void> }) {
+function LevelBox({ id, onSaved }: { id: string; onSaved: () => Promise<void> }) {
   const [lv, setLv] = useState<(typeof LEVELS)[number] | "">("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -241,20 +287,19 @@ function LevelBox({ n, id, onSaved }: { n: number; id: string; onSaved: () => Pr
   }
 
   return (
-    <div className="mt-3 rounded-2xl border-[1.5px] border-violet-300 bg-violet-50 p-3.5 dark:border-violet-800 dark:bg-violet-950/30">
-      <p className="flex items-center gap-2 font-semibold"><Num n={n} tone="violet" /> Choose your level <span className="text-xs font-semibold text-red-700 dark:text-red-400">Required</span></p>
-      <p className="mt-1 text-[13px] text-violet-950 dark:text-violet-200">Your lecturer's list doesn't have it yet. You can only choose once.</p>
-      <div role="radiogroup" aria-label="Level" className="mt-3 grid grid-cols-3 gap-2">
+    <div>
+      <p className="mt-1 text-sm text-muted-foreground">Your lecturer's list doesn't have it yet. You can only choose once, so pick carefully.</p>
+      <div role="radiogroup" aria-label="Level" className="mt-4 grid grid-cols-3 gap-2">
         {LEVELS.map((v) => (
           <button key={v} type="button" role="radio" aria-checked={lv === v} onClick={() => { setLv(v); setErr(null); }}
-            className={`h-11 rounded-full border-[1.5px] text-[15px] font-semibold transition ${lv === v ? "border-foreground bg-foreground text-background" : "border-violet-300 bg-background dark:border-violet-700"}`}>
+            className={`h-12 rounded-full border-[1.5px] text-[15px] font-semibold transition ${lv === v ? "border-foreground bg-foreground text-background" : "border-border bg-card"}`}>
             {v}
           </button>
         ))}
       </div>
       {err && <p className="mt-2 text-[13px] font-medium text-red-700 dark:text-red-400" role="alert">{err}</p>}
       <button type="button" onClick={save} disabled={busy || !lv}
-        className="mt-2 flex h-11 w-full items-center justify-center rounded-full bg-primary text-[15px] font-semibold text-primary-foreground disabled:opacity-50">
+        className="mt-5 flex h-12 w-full items-center justify-center rounded-full bg-primary text-[15px] font-semibold text-primary-foreground disabled:opacity-50">
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : lv ? `Save ${lv} level` : "Save level"}
       </button>
     </div>
@@ -267,8 +312,7 @@ function Num({ n, tone }: { n: number; tone: "blue" | "amber" | "violet" | "grey
   );
 }
 
-function MatricBox({ n, id, onSaved }: { n: number; id: string; onSaved: () => Promise<void> }) {
-  const [open, setOpen] = useState(false);
+function MatricBox({ id, onSaved }: { id: string; onSaved: () => Promise<void> }) {
   const [a, setA] = useState("");
   const [b, setB] = useState("");
   const [busy, setBusy] = useState(false);
@@ -287,30 +331,17 @@ function MatricBox({ n, id, onSaved }: { n: number; id: string; onSaved: () => P
   }
 
   return (
-    <div className="mt-3 rounded-2xl border-[1.5px] border-blue-300 bg-blue-50 p-3.5 dark:border-blue-800 dark:bg-blue-950/30">
-      <p className="flex items-center gap-2 font-semibold"><Num n={n} tone="blue" /> Add your matric number</p>
-      {!open ? (
-        <>
-          <p className="mt-1 text-[13px] text-blue-950 dark:text-blue-200">You're on the list with your UTME number only. Add your matric number so your records stay together.</p>
-          <button type="button" onClick={() => setOpen(true)}
-            className="mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-full bg-foreground text-[15px] font-semibold text-background">
-            <IdCard className="h-4 w-4" /> Add matric number
-          </button>
-        </>
-      ) : (
-        <form onSubmit={save} className="mt-2 space-y-2">
-          <Input value={a} onChange={(e) => setA(e.target.value)} autoFocus autoCapitalize="characters" spellCheck={false} placeholder="Matric number" aria-label="Matric number" className="h-11 rounded-lg bg-background font-mono text-[15px]" />
-          <Input value={b} onChange={(e) => setB(e.target.value)} autoCapitalize="characters" spellCheck={false} placeholder="Type it again" aria-label="Type it again" className="h-11 rounded-lg bg-background font-mono text-[15px]" />
-          {err && <p className="text-[13px] font-medium text-red-700 dark:text-red-400" role="alert">{err}</p>}
-          <div className="flex gap-2 pt-1">
-            <button type="button" onClick={() => { setOpen(false); setErr(null); }} className="h-10 rounded-full px-3 text-[13px] text-muted-foreground hover:bg-background">Cancel</button>
-            <button type="submit" disabled={busy} className="flex h-10 flex-1 items-center justify-center rounded-full bg-foreground text-[13px] font-semibold text-background disabled:opacity-60">
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save matric number"}
-            </button>
-          </div>
-          <p className="text-[11.5px] text-blue-950/70 dark:text-blue-200/70">Type it twice so a typo can't slip in. Works on the phone you check in with.</p>
-        </form>
-      )}
+    <div>
+      <p className="mt-1 text-sm text-muted-foreground">You're on the list with your UTME number only. Add your matric number so your records stay together.</p>
+      <form onSubmit={save} className="mt-4 space-y-2">
+        <Input value={a} onChange={(e) => setA(e.target.value)} autoFocus autoCapitalize="characters" spellCheck={false} placeholder="Matric number" aria-label="Matric number" className="h-12 rounded-xl bg-card font-mono text-[15px]" />
+        <Input value={b} onChange={(e) => setB(e.target.value)} autoCapitalize="characters" spellCheck={false} placeholder="Type it again" aria-label="Type it again" className="h-12 rounded-xl bg-card font-mono text-[15px]" />
+        {err && <p className="text-[13px] font-medium text-red-700 dark:text-red-400" role="alert">{err}</p>}
+        <button type="submit" disabled={busy} className="!mt-4 flex h-12 w-full items-center justify-center rounded-full bg-primary text-[15px] font-semibold text-primary-foreground disabled:opacity-60">
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save matric number"}
+        </button>
+        <p className="text-center text-xs text-muted-foreground">Type it twice so a typo can't slip in. Works on the phone you check in with.</p>
+      </form>
     </div>
   );
 }
