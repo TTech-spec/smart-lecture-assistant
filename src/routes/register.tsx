@@ -12,7 +12,7 @@ import { FaceScan, type FaceScanResult } from "@/components/FaceScan";
 import { preloadFaceModels } from "@/lib/face";
 import { APP_VERSION } from "@/lib/version";
 import {
-  fetchStudentProfile, getDeviceId, getRegisteredMatric, loadSettings, registerStudent, RegisterError, type Gender,
+  addMyFace, getDeviceId, getRegisteredMatric, loadSettings, lookupProfileLive, registerStudent, RegisterError, type Gender,
 } from "@/lib/attendance-store";
 
 export const Route = createFileRoute("/register")({
@@ -57,7 +57,13 @@ function RegisterPage() {
       const m = form.matricNumber.trim();
       if (m.length < 5) return toast.error("Enter your full matric number, e.g. CSC/2021/001.");
       setCheckingMatric(true);
-      const existing = await fetchStudentProfile(m).catch(() => null);
+      let existing;
+      try { existing = await lookupProfileLive(m); }
+      catch {
+        // Don't guess: a failed check isn't "not on the list"
+        setCheckingMatric(false);
+        return toast.error("We couldn't check your number just now. Check your internet and try again.");
+      }
       setCheckingMatric(false);
       if (existing && !existing.hasFace) {
         // On the lecturer's list already: only the face is missing
@@ -98,6 +104,19 @@ function RegisterPage() {
       setSavedName(form.fullName.trim().split(" ")[0]);
       setStep(3);
     } catch (err) {
+      // On the lecturer's list but no face yet: save this scan as their face instead
+      if (err instanceof RegisterError && err.code === "matric_taken") {
+        const m = form.matricNumber.trim().toUpperCase();
+        const onList = await lookupProfileLive(m).catch(() => null);
+        if (onList && !onList.hasFace) {
+          try {
+            const done = await addMyFace(m, deviceId, r.descriptor, r.photo);
+            setSavedName((done.fullName || onList.fullName).split(" ")[0]);
+            setStep(3);
+            return;
+          } catch { /* fall through to the explanation below */ }
+        }
+      }
       if (err instanceof RegisterError) setFailure(err);
       else toast.error(studentError(err, "We couldn't save your registration. Check your internet and try again."));
       setStep(1);
@@ -347,7 +366,7 @@ function describeFailure(e: RegisterError) {
     case "matric_taken":
       return {
         title: "This matric number is already registered",
-        body: "Someone has already registered a face for this matric number. If that was you on another phone, ask your lecturer to reset it. If it wasn't you, tell your lecturer right away.",
+        body: "A face is already saved for this matric number. If that was you on another phone, ask your lecturer to reset it. If it wasn't you, tell your lecturer right away.",
         action: "Go back",
       };
     case "device_taken":
