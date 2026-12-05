@@ -21,6 +21,7 @@ import {
 import { parsePdfQuestions } from "@/lib/pdf-parser";
 import { surveyAnchor } from "@/lib/geo";
 import { AccountSettings } from "@/components/admin/AccountSettings";
+import { PhotoStorageCard } from "@/components/admin/PhotoStorageCard";
 import { useStore } from "@/hooks/use-store";
 import { lecturerPayOutstanding, lecturerPaymentsSummary, paymentSetupCheck } from "@/lib/payments-server";
 import { supabase } from "@/lib/supabase";
@@ -124,6 +125,7 @@ function AdminDashboard() {
 
       <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden={tab !== "settings"} className="mt-4">
         <SettingsCard />
+        <div className="mt-5"><PhotoStorageCard /></div>
       </div>
       <div id="panel-tests" role="tabpanel" aria-labelledby="tab-tests" hidden={tab !== "tests"} className="mt-4">
         <TestManager tests={tests} />
