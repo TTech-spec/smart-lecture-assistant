@@ -1834,6 +1834,23 @@ export async function deleteStudents(matrics: string[]): Promise<number> {
   return done;
 }
 
+/**
+ * Lecturer only: save a photo from the photo upload. A readable face replaces
+ * what's on file; a photo with no readable face is only kept where there's
+ * no photo yet. Returns what was saved.
+ */
+export async function saveStudentPhoto(matric: string, face: { descriptor: number[]; photo: string }, hasPhoto: boolean): Promise<"face" | "photo" | "nothing"> {
+  if (!supabase) throw new Error("Database not configured.");
+  const withFace = face.descriptor.length === 128;
+  if (!withFace && hasPhoto) return "nothing";
+  const patch = withFace
+    ? { descriptor: face.descriptor, photo: face.photo, face_source: "import", updated_at: new Date().toISOString() }
+    : { photo: face.photo, updated_at: new Date().toISOString() };
+  const { error } = await supabase.from("students").update(patch).eq("matric_number", matric);
+  if (error) throw new Error(NEEDS_IMPORT_SQL.test(error.message) ? IMPORT_SQL_MSG : error.message);
+  return withFace ? "face" : "photo";
+}
+
 /** Lecturer only: remove a registration so the student can register again. */
 export async function deleteStudent(matric: string): Promise<void> {
   if (!supabase) return;

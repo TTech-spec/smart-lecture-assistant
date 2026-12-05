@@ -3,18 +3,19 @@ import { createFileRoute } from "@tanstack/react-router";
 import { friendlyError } from "@/lib/friendly-error";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, FileUp, IdCard, ToggleLeft, ToggleRight, Loader2, Pencil, RefreshCw, Search, Trash2, Upload, Users, X } from "lucide-react";
+import { ChevronDown, FileUp, IdCard, Images, ToggleLeft, ToggleRight, Loader2, Pencil, RefreshCw, Search, Trash2, Upload, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  defaultSettings, deleteStudent, deleteStudents, fetchSettingsFromSupabase, fetchStudents, importStudents, loadSettings, matricErrorText, saveSettings, setMatricNumbers,
+  defaultSettings, deleteStudent, deleteStudents, fetchSettingsFromSupabase, fetchStudents, importStudents, loadSettings, matricErrorText, saveSettings, saveStudentPhoto, setMatricNumbers,
   type ImportStudent, type MatricProblem, type StudentProfile,
 } from "@/lib/attendance-store";
 import {
   FIELDS, PHOTO_PROBLEM, cleanId, driveFileId, parseCsv, photoToFace, readTable, type FieldKey,
 } from "@/lib/student-import";
 import { fetchDrivePhoto } from "@/lib/drive-server";
+import { makeMatcher, personInFileName, readPicked, type Match, type PhotoEntry } from "@/lib/photo-zip";
 import { supabase } from "@/lib/supabase";
 
 export const Route = createFileRoute("/admin/students")({
@@ -36,7 +37,7 @@ function StudentsPage() {
   const [dept, setDept] = useState("");      // "" = every department
   const [gender, setGender] = useState("");  // "" = everyone
   const [error, setError] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"import" | "matric" | null>(null);
+  const [panel, setPanel] = useState<"import" | "matric" | "photos" | null>(null);
 
   async function load() {
     setLoading(true);
@@ -153,6 +154,7 @@ function StudentsPage() {
             {scoped ? `Clear ${toClear.length} shown` : "Clear list"}
           </Button>
           <Button variant="outline" className="h-10" onClick={() => setPanel("import")}><Upload className="mr-2 h-4 w-4" /> Upload student list</Button>
+          <Button variant="outline" className="h-10" onClick={() => setPanel("photos")} data-tour="students-photos"><Images className="mr-2 h-4 w-4" /> Upload photos</Button>
           <Button className="h-10" onClick={() => setPanel("matric")}><FileUp className="mr-2 h-4 w-4" /> Upload matric numbers</Button>
         </div>
       </div>
@@ -237,7 +239,8 @@ function StudentsPage() {
         )}
       </section>
 
-      {panel === "import" && <ImportPanel onClose={() => setPanel(null)} onDone={load} />}
+      {panel === "import" && <ImportPanel onClose={() => setPanel(null)} onDone={load} onPhotos={() => setPanel("photos")} />}
+      {panel === "photos" && <PhotosPanel students={students} onClose={() => setPanel(null)} onDone={load} />}
       {panel === "matric" && <MatricPanel onClose={() => setPanel(null)} onDone={load} />}
     </main>
   );
@@ -436,7 +439,7 @@ async function readCsvFile(f: File): Promise<string[][]> {
 
 type RowResult = { name: string; utme: string; problem: string | null };
 
-function ImportPanel({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+function ImportPanel({ onClose, onDone, onPhotos }: { onClose: () => void; onDone: () => void; onPhotos: () => void }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<string[][] | null>(null);
   const [cols, setCols] = useState<Record<FieldKey, number> | null>(null);
@@ -609,6 +612,13 @@ function ImportPanel({ onClose, onDone }: { onClose: () => void; onDone: () => v
               </div>
             </div>
           )}
+          {problems.some((p) => p.problem === PHOTO_PROBLEM.not_shared || p.problem === PHOTO_PROBLEM.error) && (
+            <div className="rounded-lg border border-primary/30 bg-accent p-3 text-xs">
+              <p className="font-semibold text-primary">Can't share the Drive folder?</p>
+              <p className="mt-1 text-muted-foreground">Download the photo folder from Drive as a zip and upload it here instead. Nothing has to be shared.</p>
+              <Button size="sm" className="mt-2 h-9" onClick={onPhotos}><Images className="mr-2 h-4 w-4" /> Upload photos as a zip</Button>
+            </div>
+          )}
           <p className="text-xs text-muted-foreground">Remember to set the Drive photo folder back to <strong>Restricted</strong>.</p>
           <Button className="h-11 w-full" onClick={onClose}>Done</Button>
         </div>
@@ -637,6 +647,313 @@ function groupProblems(rows: RowResult[]): [string, RowResult[]][] {
   const m = new Map<string, RowResult[]>();
   for (const r of rows) { const k = r.problem ?? ""; m.set(k, [...(m.get(k) ?? []), r]); }
   return [...m.entries()].sort((a, b) => b[1].length - a[1].length);
+}
+
+// ── Photos from a zip (no Drive sharing needed) ─────────────────────────────
+
+type PhotoItem = { entry: PhotoEntry; match: Match; pick: string; dup?: boolean };
+const SOMEONE_ELSE = "__other__";
+const NOT_CHOSEN = "No student chosen for this photo";
+const ALREADY_HAS_FACE = "Already has a face (left as it was)";
+const KEPT_OLD_PHOTO = "No clear face in this photo (kept their current photo)";
+Object.assign(PHOTO_FIX, {
+  [NOT_CHOSEN]: "Upload the zip again and pick the student for these, or ask them to add their face themselves (Check my profile).",
+  [ALREADY_HAS_FACE]: "To replace their faces, upload again and tick \"replace\" before saving.",
+  [KEPT_OLD_PHOTO]: "Ask the student to add their face themselves (Check my profile or /face).",
+  [PHOTO_PROBLEM.iphone_heic]: "iPhone photos in HEIC can't be read here. Ask the student for a JPG, or open the photo on a computer and save it as JPG.",
+});
+
+function PhotosPanel({ students, onClose, onDone }: { students: StudentProfile[]; onClose: () => void; onDone: () => void }) {
+  const zipRef = useRef<HTMLInputElement>(null);
+  const dirRef = useRef<HTMLInputElement>(null);
+  const [phase, setPhase] = useState<"pick" | "reading" | "review" | "running" | "done">("pick");
+  const [items, setItems] = useState<PhotoItem[]>([]);
+  const [skippedFiles, setSkippedFiles] = useState(0);
+  const [replace, setReplace] = useState(false);
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [results, setResults] = useState<RowResult[]>([]);
+  const [saved, setSaved] = useState({ faces: 0, photos: 0 });
+  const [showMatched, setShowMatched] = useState(false);
+  const cancelled = useRef(false);
+
+  const byMatric = useMemo(() => new Map(students.map((s) => [s.matricNumber, s])), [students]);
+  const sorted = useMemo(() => [...students].sort((a, b) => a.fullName.localeCompare(b.fullName)), [students]);
+
+  useEffect(() => {
+    // Folder picking (Chrome, Edge, Firefox) — set outside JSX so React doesn't drop the attribute
+    dirRef.current?.setAttribute("webkitdirectory", "");
+  }, [phase]);
+
+  async function pick(list: FileList | null) {
+    const files = list ? [...list] : [];
+    if (zipRef.current) zipRef.current.value = "";
+    if (dirRef.current) dirRef.current.value = "";
+    if (!files.length) return;
+    setPhase("reading");
+    try {
+      const { entries, skipped, badZips } = await readPicked(files);
+      if (badZips.length) toast.error(`Couldn't open ${badZips.join(", ")}. Download it from Drive again; it may not have finished.`);
+      if (!entries.length) { toast.error("No photos found. Choose the .zip Drive gave you, or the photos themselves."); setPhase("pick"); return; }
+      const match = makeMatcher(students.map((s) => ({ matric: s.matricNumber, fullName: s.fullName, utme: s.utmeRegNo })));
+      const taken = new Set<string>();
+      const next = entries
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((entry): PhotoItem => {
+          const m = match(entry.name);
+          if (m.kind !== "matched") return { entry, match: m, pick: "" };
+          // A second photo for the same student goes to "check" so the lecturer picks one
+          if (taken.has(m.matric)) return { entry, match: { kind: "unsure", options: [m.matric] }, pick: "", dup: true };
+          taken.add(m.matric);
+          return { entry, match: m, pick: m.matric };
+        });
+      setItems(next); setSkippedFiles(skipped); setShowMatched(false); setPhase("review");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't read those files.");
+      setPhase("pick");
+    }
+  }
+
+  const setPick = (key: string, matric: string) => setItems((all) => all.map((it) => (it.entry.key === key ? { ...it, pick: matric } : it)));
+  const matched = items.filter((it) => it.match.kind === "matched");
+  const unsure = items.filter((it) => it.match.kind === "unsure");
+  const none = items.filter((it) => it.match.kind === "none");
+  // Each student once: the first photo chosen for them wins
+  const pickCount = new Map<string, number>();
+  for (const it of items) if (it.pick) pickCount.set(it.pick, (pickCount.get(it.pick) ?? 0) + 1);
+  const chosen = items.filter((it) => it.pick);
+  const firstFor = new Map<string, PhotoItem>();
+  for (const it of chosen) if (!firstFor.has(it.pick)) firstFor.set(it.pick, it);
+  const jobs = [...firstFor.values()];
+  const haveFace = jobs.filter((it) => byMatric.get(it.pick)?.hasFace).length;
+  const toSave = replace ? jobs.length : jobs.length - haveFace;
+
+  async function run() {
+    cancelled.current = false;
+    setPhase("running");
+    const res: RowResult[] = [];
+    let faces = 0, photos = 0, i = 0;
+    const queue = jobs.filter((it) => replace || !byMatric.get(it.pick)?.hasFace);
+    for (const it of jobs) if (!queue.includes(it)) res.push({ name: byMatric.get(it.pick)?.fullName ?? it.pick, utme: it.entry.key, problem: ALREADY_HAS_FACE });
+    for (const it of items) if (!it.pick) res.push({ name: it.entry.name, utme: it.entry.key, problem: NOT_CHOSEN });
+    setProgress({ done: 0, total: queue.length });
+    const worker = async () => {
+      while (i < queue.length && !cancelled.current) {
+        const it = queue[i++];
+        const st = byMatric.get(it.pick);
+        const name = st?.fullName ?? it.pick;
+        let problem: string | null = null;
+        try {
+          if (it.entry.size > 25 * 1024 * 1024) throw new Error("too_big");
+          const bytes = await it.entry.load();
+          const face = await photoToFace(bytes, it.entry.type, it.entry.name);
+          const r = await saveStudentPhoto(it.pick, face, Boolean(st?.photo));
+          if (r === "face") faces++;
+          else if (r === "photo") { photos++; problem = PHOTO_PROBLEM.no_face; }
+          else problem = KEPT_OLD_PHOTO;
+        } catch (e) {
+          const k = e instanceof Error ? e.message : "";
+          problem = PHOTO_PROBLEM[k] ?? (k && k.length < 140 ? `Couldn't save: ${k}` : "Couldn't read or save this photo");
+        }
+        res.push({ name, utme: it.entry.key, problem });
+        setProgress((p) => ({ ...p, done: p.done + 1 }));
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    setSaved({ faces, photos }); setResults(res); setPhase("done"); onDone();
+  }
+
+  const problems = results.filter((r) => r.problem);
+  return (
+    <Sheet title="Upload photos" onClose={() => { cancelled.current = true; onClose(); }}>
+      {phase === "pick" && (
+        <div className="space-y-4 text-sm">
+          {students.length === 0 && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
+              Upload the student list first. Photos are matched to students already on your list.
+            </p>
+          )}
+          <ol className="space-y-2.5">
+            <li className="flex gap-3"><Num n={1} /> <span>In Google Drive, find the folder the form made for the photos (it ends in <em>“(File responses)”</em>). Right-click it → <strong>Download</strong>. Drive gives you a <strong>.zip</strong> (a big folder comes as several zips).</span></li>
+            <li className="flex gap-3"><Num n={2} /> <span>Choose the zip file(s) below. <strong>Nothing has to be shared.</strong></span></li>
+            <li className="flex gap-3"><Num n={3} /> <span>Check the matches, then save.</span></li>
+          </ol>
+          <input ref={zipRef} type="file" multiple accept=".zip,application/zip,image/*,.heic,.pdf" className="hidden" onChange={(e) => pick(e.target.files)} />
+          <input ref={dirRef} type="file" multiple className="hidden" onChange={(e) => pick(e.target.files)} />
+          <Button className="h-12 w-full" disabled={students.length === 0} onClick={() => zipRef.current?.click()}><Upload className="mr-2 h-4 w-4" /> Choose zip or photos</Button>
+          <button type="button" disabled={students.length === 0} onClick={() => dirRef.current?.click()}
+            className="w-full text-center text-sm font-medium text-primary underline-offset-2 hover:underline disabled:opacity-50">Or choose an unzipped folder</button>
+          <p className="text-xs text-muted-foreground">Google Forms puts the student's name in each file name (“IMG_2041 - Adewale Ojo.jpg”), so each photo is matched by name. A UTME or matric number in the file name works too. Photos can be JPG, PNG or PDF.</p>
+        </div>
+      )}
+
+      {phase === "reading" && (
+        <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /> Opening the zip…</div>
+      )}
+
+      {phase === "review" && (
+        <div className="space-y-4 text-sm">
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <Stat n={matched.length} label="Matched" tone="ok" />
+            <Stat n={unsure.length} label="To check" tone={unsure.length ? "warn" : "plain"} />
+            <Stat n={none.length} label="No match" tone={none.length ? "warn" : "plain"} />
+          </div>
+          {skippedFiles > 0 && <p className="text-xs text-muted-foreground">{skippedFiles === 1 ? "1 file in the zip wasn't a photo and was left out." : `${skippedFiles} files in the zip weren't photos and were left out.`}</p>}
+
+          {unsure.length > 0 && (
+            <PhotoGroup title={`To check (${unsure.length})`} hint="These could be more than one student. Pick the right one, or leave as Skip.">
+              {unsure.map((it) => <PhotoRow key={it.entry.key} it={it} byMatric={byMatric} sorted={sorted} onPick={setPick} twice={(pickCount.get(it.pick) ?? 0) > 1} />)}
+            </PhotoGroup>
+          )}
+          {none.length > 0 && (
+            <PhotoGroup title={`No match (${none.length})`} hint="No student on your list has this name. Pick them with Someone else…, or leave as Skip.">
+              {none.map((it) => <PhotoRow key={it.entry.key} it={it} byMatric={byMatric} sorted={sorted} onPick={setPick} twice={(pickCount.get(it.pick) ?? 0) > 1} />)}
+            </PhotoGroup>
+          )}
+          {matched.length > 0 && (
+            <div className="rounded-xl border">
+              <button type="button" onClick={() => setShowMatched((v) => !v)} aria-expanded={showMatched}
+                className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left font-semibold">
+                Matched ({matched.length}) <ChevronDown className={`h-4 w-4 transition-transform ${showMatched ? "rotate-180" : ""}`} />
+              </button>
+              {showMatched && (
+                <div className="max-h-[50svh] divide-y overflow-y-auto border-t">
+                  {matched.map((it) => <PhotoRow key={it.entry.key} it={it} byMatric={byMatric} sorted={sorted} onPick={setPick} twice={(pickCount.get(it.pick) ?? 0) > 1} />)}
+                </div>
+              )}
+            </div>
+          )}
+
+          {haveFace > 0 && (
+            <label className="flex items-start gap-2.5 rounded-lg bg-secondary/60 p-3 text-xs">
+              <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} className="mt-0.5 h-4 w-4" />
+              <span><strong>{haveFace === 1 ? "1 of these students already has a face." : `${haveFace} of these students already have a face.`}</strong> Tick to replace {haveFace === 1 ? "it" : "them"} with the photo from the zip; otherwise they're left as they are.</span>
+            </label>
+          )}
+          <div className="flex gap-2">
+            <Button variant="ghost" className="h-11" onClick={() => setPhase("pick")}>Back</Button>
+            <Button className="h-11 flex-1" disabled={toSave === 0} onClick={run}>{toSave === 0 ? "Nothing to save" : `Save ${toSave} photo${toSave === 1 ? "" : "s"}`}</Button>
+          </div>
+        </div>
+      )}
+
+      {phase === "running" && (
+        <div className="space-y-3 py-4 text-center text-sm">
+          <Loader2 className="mx-auto h-8 w-8 animate-spin text-primary" />
+          <p className="font-medium">Reading faces… {progress.done} of {progress.total}</p>
+          <div className="h-2 overflow-hidden rounded-full bg-secondary"><div className="h-full bg-primary transition-all" style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} /></div>
+          <p className="text-xs text-muted-foreground">Keep this page open. About 1–2 seconds per photo.</p>
+        </div>
+      )}
+
+      {phase === "done" && (
+        <div className="space-y-4 text-sm">
+          <p className="rounded-lg bg-accent p-3 font-medium text-primary">
+            {saved.faces} face{saved.faces === 1 ? "" : "s"} added{saved.photos > 0 && <> · {saved.photos} photo{saved.photos === 1 ? "" : "s"} saved without a face</>}
+          </p>
+          {problems.length > 0 && (
+            <div className="space-y-2">
+              {groupProblems(problems).map(([reason, list]) => (
+                <details key={reason} className="rounded-lg border" open={list.length <= 5}>
+                  <summary className="cursor-pointer list-none px-3 py-2.5">
+                    <span className="flex items-start gap-2">
+                      <span className="mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-amber-100 px-1.5 text-[11px] font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">{list.length}</span>
+                      <span>
+                        <span className="block font-medium text-amber-800 dark:text-amber-300">{reason}</span>
+                        {PHOTO_FIX[reason] && <span className="mt-0.5 block text-xs text-muted-foreground">{PHOTO_FIX[reason]}</span>}
+                      </span>
+                    </span>
+                  </summary>
+                  <ul className="max-h-48 divide-y overflow-y-auto border-t">
+                    {list.map((p) => <li key={p.utme} className="px-3 py-1.5 text-xs"><span className="font-medium">{p.name}</span> <span className="text-muted-foreground">{p.utme.split("/").pop()}</span></li>)}
+                  </ul>
+                </details>
+              ))}
+            </div>
+          )}
+          <Button className="h-11 w-full" onClick={onClose}>Done</Button>
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+function Stat({ n, label, tone }: { n: number; label: string; tone: "ok" | "warn" | "plain" }) {
+  const c = tone === "ok" ? "bg-accent text-primary" : tone === "warn" ? "bg-amber-50 text-amber-800 dark:bg-amber-900/20 dark:text-amber-300" : "bg-secondary/60";
+  return <div className={`rounded-lg p-2.5 ${c}`}><p className="text-xl font-bold">{n}</p><p className="text-xs">{label}</p></div>;
+}
+
+function PhotoGroup({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border">
+      <div className="px-3 py-2.5"><p className="font-semibold">{title}</p><p className="text-xs text-muted-foreground">{hint}</p></div>
+      <div className="max-h-[50svh] divide-y overflow-y-auto border-t">{children}</div>
+    </div>
+  );
+}
+
+function PhotoRow({ it, byMatric, sorted, onPick, twice }: {
+  it: PhotoItem; byMatric: Map<string, StudentProfile>; sorted: StudentProfile[]; onPick: (key: string, matric: string) => void; twice: boolean;
+}) {
+  const [everyone, setEveryone] = useState(false);
+  const selRef = useRef<HTMLSelectElement>(null);
+  const options = it.match.kind === "matched" ? [it.match.matric] : it.match.kind === "unsure" ? it.match.options : [];
+  const label = (m: string) => { const s = byMatric.get(m); return s ? `${s.fullName}${s.department ? ` · ${s.department}` : ""}${s.hasFace ? " · has face" : ""}` : m; };
+  useEffect(() => { if (everyone) selRef.current?.focus(); }, [everyone]);
+  const who = personInFileName(it.entry.name);
+  return (
+    <div className="flex items-center gap-3 px-3 py-2">
+      <Thumb entry={it.entry} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xs text-muted-foreground" title={it.entry.key}>
+          {who !== it.entry.name.replace(/\.[^.]+$/, "") ? <>File says <strong className="text-foreground">{who}</strong></> : it.entry.name}
+        </p>
+        <select ref={selRef} value={it.pick} aria-label={`Student for ${it.entry.name}`}
+          onChange={(e) => (e.target.value === SOMEONE_ELSE ? setEveryone(true) : onPick(it.entry.key, e.target.value))}
+          className={`mt-1 h-9 w-full rounded-lg border bg-background px-2 text-sm ${it.pick ? "" : "text-muted-foreground"}`}>
+          <option value="">Skip this photo</option>
+          {everyone
+            ? sorted.map((s) => <option key={s.matricNumber} value={s.matricNumber}>{label(s.matricNumber)}</option>)
+            : <>
+                {options.map((m) => <option key={m} value={m}>{label(m)}</option>)}
+                {it.pick && !options.includes(it.pick) && <option value={it.pick}>{label(it.pick)}</option>}
+                <option value={SOMEONE_ELSE}>Someone else…</option>
+              </>}
+        </select>
+        {it.dup && !it.pick && <p className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-400">Another photo was also matched to this student.</p>}
+        {twice && <p className="mt-0.5 text-[11px] text-destructive">Chosen for more than one photo: only the first is saved.</p>}
+      </div>
+    </div>
+  );
+}
+
+/** Small preview, read from the zip only when it scrolls into view. */
+function Thumb({ entry }: { entry: PhotoEntry }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const shows = /^image\/(jpeg|png|webp|gif|bmp)$/.test(entry.type);
+  useEffect(() => {
+    if (!shows || !ref.current) return;
+    let made: string | null = null, gone = false;
+    const io = new IntersectionObserver(async ([e]) => {
+      if (!e.isIntersecting) return;
+      io.disconnect();
+      try {
+        const bytes = await entry.load();
+        if (gone) return;
+        made = URL.createObjectURL(new Blob([bytes as BlobPart], { type: entry.type }));
+        setUrl(made);
+      } catch { setFailed(true); }
+    });
+    io.observe(ref.current);
+    return () => { gone = true; io.disconnect(); if (made) URL.revokeObjectURL(made); };
+  }, [entry, shows]);
+  const tag = /pdf/.test(entry.type) ? "PDF" : /heic/.test(entry.type) ? "HEIC" : failed ? "?" : "";
+  return (
+    <div ref={ref} className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-secondary text-[10px] font-bold text-muted-foreground">
+      {url ? <img src={url} alt="" className="h-full w-full object-cover" onError={() => { setUrl(null); setFailed(true); }} /> : tag}
+    </div>
+  );
 }
 
 function MatricPanel({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
