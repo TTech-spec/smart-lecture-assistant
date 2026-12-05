@@ -15,6 +15,7 @@ import {
   FIELDS, PHOTO_PROBLEM, cleanId, driveFileId, parseCsv, photoToFace, readTable, type FieldKey,
 } from "@/lib/student-import";
 import { fetchDrivePhoto } from "@/lib/drive-server";
+import { setStudentPhoto, useStudentPhoto } from "@/lib/student-photos";
 import { makeMatcher, personInFileName, readPicked, type Match, type PhotoEntry } from "@/lib/photo-zip";
 import { supabase } from "@/lib/supabase";
 
@@ -334,6 +335,7 @@ function Tag({ st }: { st: StudentProfile }) {
 
 function Row({ st, onReset, onChanged, label }: { st: StudentProfile; onReset: (s: StudentProfile) => void; onChanged: () => void; label: string }) {
   const [open, setOpen] = useState(false);
+  const shownPhoto = useStudentPhoto(st.matricNumber, open);
   const [editing, setEditing] = useState(false);
   const [matric, setMatric] = useState("");
   const [saving, setSaving] = useState(false);
@@ -386,7 +388,7 @@ function Row({ st, onReset, onChanged, label }: { st: StudentProfile; onReset: (
           <Detail k="Next of kin" v={st.nextOfKin || "—"} />
           <Detail k="Next of kin's number" v={st.nextOfKinPhone || "—"} />
           <div className="sm:col-span-2 flex flex-wrap items-center gap-2"><Tag st={st} />
-            {!st.hasFace ? <span className="text-xs text-amber-700 dark:text-amber-300">{st.photo ? "Photo on file, but no face that can be matched yet." : "No face yet."} Ask the student to open <strong>/face</strong> (or Check my profile) and add it.</span>
+            {!st.hasFace ? <span className="text-xs text-amber-700 dark:text-amber-300">{(st.photo ?? shownPhoto) ? "Photo on file, but no face that can be matched yet." : "No face yet."} Ask the student to open <strong>/face</strong> (or Check my profile) and add it.</span>
               : st.faceSource === "student" ? <span className="text-xs text-muted-foreground">Face added by the student</span>
               : st.faceSource === "import" ? <span className="text-xs text-muted-foreground">Face from passport photo</span> : null}
           </div>
@@ -410,12 +412,21 @@ function Row({ st, onReset, onChanged, label }: { st: StudentProfile; onReset: (
   );
 }
 
-/** The student's face photo; a dashed circle with initials until they add one. */
+/** The student's face photo (loaded once the row is on screen); a dashed circle with initials when there's none. */
 function Avatar({ st }: { st: StudentProfile }) {
-  if (st.photo) {
-    return <img src={st.photo} alt={`${st.fullName}'s face`} className="h-12 w-12 shrink-0 rounded-full object-cover ring-2 ring-primary/30" />;
-  }
+  const ref = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    if (!ref.current || seen) return;
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { setSeen(true); io.disconnect(); } }, { rootMargin: "300px" });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, [seen]);
+  const loaded = useStudentPhoto(st.matricNumber, seen);
+  const photo = st.photo ?? loaded;
   const initials = st.fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+  if (photo) return <img src={photo} alt={`${st.fullName}'s face`} className="h-12 w-12 shrink-0 rounded-full object-cover ring-2 ring-primary/30" />;
+  if (photo === undefined) return <div ref={ref} aria-hidden className="h-12 w-12 shrink-0 animate-pulse rounded-full bg-secondary" />;
   return (
     <div title="No face yet" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-amber-400 bg-amber-50 text-sm font-semibold text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
       {initials || "?"}
@@ -760,7 +771,8 @@ function PhotosPanel({ students, onClose, onDone }: { students: StudentProfile[]
           if (it.entry.size > 25 * 1024 * 1024) throw new Error("too_big");
           const bytes = await it.entry.load();
           const face = await photoToFace(bytes, it.entry.type, it.entry.name);
-          const r = await saveStudentPhoto(it.pick, face, Boolean(st?.photo));
+          const r = await saveStudentPhoto(it.pick, face);
+          if (r !== "nothing") setStudentPhoto(it.pick, face.photo);
           if (r === "face") faces++;
           else if (r === "photo") { photos++; problem = PHOTO_PROBLEM.no_face; }
           else problem = KEPT_OLD_PHOTO;

@@ -1668,11 +1668,19 @@ export async function requestStudentReset(matric: string): Promise<void> {
 }
 
 /** Lecturer only. */
+// Every column the list needs except the photo (photos load per row, see student-photos.ts)
+const STUDENT_LIST_COLUMNS = "matric_number, full_name, department, level, phone, gender, descriptor, status, device_id, created_at, updated_at, utme_reg_no, whatsapp, hostel, next_of_kin, next_of_kin_phone, source, matric_source, matric_added_at, face_source";
+
 export async function fetchStudents(): Promise<StudentProfile[]> {
   if (!supabase) return [];
-  const { data, error } = await supabase.from("students").select("*").order("created_at", { ascending: false });
+  let { data, error } = await supabase.from("students").select(STUDENT_LIST_COLUMNS).order("created_at", { ascending: false });
+  // A database missing one of the newer columns: fall back to everything
+  if (error && /column|does not exist|schema cache/i.test(error.message)) {
+    ({ data, error } = await supabase.from("students").select("*").order("created_at", { ascending: false }) as never);
+  }
   if (error) throw new Error(error.message);
-  return (data || []).map((row) => ({
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return ((data || []) as any[]).map((row) => ({
     matricNumber: row.matric_number, fullName: row.full_name, department: row.department || "",
     level: row.level || "", phone: row.phone || "", gender: (row.gender as Gender) || "other",
     descriptor: [], status: row.status || "active", photo: row.photo, deviceId: row.device_id,
@@ -1887,16 +1895,19 @@ export async function deleteStudents(matrics: string[]): Promise<number> {
  * what's on file; a photo with no readable face is only kept where there's
  * no photo yet. Returns what was saved.
  */
-export async function saveStudentPhoto(matric: string, face: { descriptor: number[]; photo: string }, hasPhoto: boolean): Promise<"face" | "photo" | "nothing"> {
+export async function saveStudentPhoto(matric: string, face: { descriptor: number[]; photo: string }): Promise<"face" | "photo" | "nothing"> {
   if (!supabase) throw new Error("Database not configured.");
-  const withFace = face.descriptor.length === 128;
-  if (!withFace && hasPhoto) return "nothing";
-  const patch = withFace
-    ? { descriptor: face.descriptor, photo: face.photo, face_source: "import", updated_at: new Date().toISOString() }
-    : { photo: face.photo, updated_at: new Date().toISOString() };
-  const { error } = await supabase.from("students").update(patch).eq("matric_number", matric);
+  const now = new Date().toISOString();
+  if (face.descriptor.length === 128) {
+    const { error } = await supabase.from("students").update({ descriptor: face.descriptor, photo: face.photo, face_source: "import", updated_at: now }).eq("matric_number", matric);
+    if (error) throw new Error(NEEDS_IMPORT_SQL.test(error.message) ? IMPORT_SQL_MSG : error.message);
+    return "face";
+  }
+  // No readable face: only where there's no photo yet (checked by the database, not a stale list)
+  const { data, error } = await supabase.from("students").update({ photo: face.photo, updated_at: now })
+    .eq("matric_number", matric).is("photo", null).select("matric_number");
   if (error) throw new Error(NEEDS_IMPORT_SQL.test(error.message) ? IMPORT_SQL_MSG : error.message);
-  return withFace ? "face" : "photo";
+  return data && data.length ? "photo" : "nothing";
 }
 
 /** Lecturer only: remove a registration so the student can register again. */

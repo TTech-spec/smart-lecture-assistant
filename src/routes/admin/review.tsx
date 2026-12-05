@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useStore } from "@/hooks/use-store";
 import { fetchStudents, fetchReviewQueue, reviewRecord, type AttendanceRecord, type StudentProfile } from "@/lib/attendance-store";
 import { needsReview } from "@/components/admin/AdminSidebar";
+import { useStudentPhoto } from "@/lib/student-photos";
 import { Avatar, PageHeader, Panel, checkStatus } from "@/components/admin/ui";
 
 export const Route = createFileRoute("/admin/review")({
@@ -187,6 +188,7 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
       ? "This student used a phone other than the one they registered. Check the selfie, then approve if it's them."
       : "Compare the two photos and approve if it's the same person.";
 
+  const registeredPhoto = useStudentPhoto(registered?.matricNumber);
   return (
     <Panel className="flex flex-col gap-5 p-4 sm:p-6">
       <div>
@@ -196,7 +198,7 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Photo src={registered?.photo} caption={registered?.createdAt ? `Registered · ${new Date(registered.createdAt).toLocaleDateString()}` : "Registered photo"} empty="No registered photo" />
+        <Photo src={registered?.photo ?? registeredPhoto ?? undefined} caption={registered?.createdAt ? `Registered · ${new Date(registered.createdAt).toLocaleDateString()}` : "Registered photo"} empty="No registered photo" />
         <Photo src={cf.photo} caption={`Check-in selfie${matchPct != null ? ` · ${matchPct}% match` : ""}`} empty="No selfie" />
       </div>
 
