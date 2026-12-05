@@ -1788,6 +1788,8 @@ export type ProfileCheckResult = {
   fullName: string;
   department: string;
   needsMatric: boolean;
+  /** No male/female on file yet (e.g. the uploaded list had no gender) */
+  needsGender: boolean;
   hasFace: boolean;
 };
 
@@ -1808,6 +1810,7 @@ export async function lookupProfileLive(id: string): Promise<ProfileCheckResult 
     fullName: row.full_name || "",
     department: row.department || "",
     needsMatric: row.needs_matric === true,
+    needsGender: row.gender !== "male" && row.gender !== "female",
     hasFace: row.has_face === undefined ? ((row.descriptor as number[] | null)?.length === 128) : row.has_face === true,
   };
 }
