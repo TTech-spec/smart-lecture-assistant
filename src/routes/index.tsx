@@ -2,7 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import {
   MapPin, ShieldCheck, Clock, Sparkles,
-  FileQuestion, KeyRound, X, UserPlus, ArrowRight, Check, Menu, Plus, ScanFace } from "lucide-react";
+  FileQuestion, KeyRound, X, UserPlus, ArrowRight, Check, Menu, Plus, ScanFace, IdCard } from "lucide-react";
+import { ProfileCheck } from "@/components/ProfileCheck";
 import { Button } from "@/components/ui/button";
 import studentWoman from "@/assets/creator-woman.jpg";
 import studentMan from "@/assets/creator-man.jpg";
@@ -200,6 +201,9 @@ function Landing() {
   const [activeFeature, setActiveFeature] = useState("Live GPS check");
   const [settings, setSettings] = useState<AdminSettings>(() => loadSettings());
   const [codeOpen, setCodeOpen] = useState(false);
+  // "Check my profile": taken only from the live database value, never from this phone's saved settings
+  const [profileOn, setProfileOn] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [codeName, setCodeName] = useState("");
   const [codeMatric, setCodeMatric] = useState("");
   const [codeLevel, setCodeLevel] = useState("");
@@ -224,6 +228,7 @@ function Landing() {
     // lecturer activates/deactivates the class code on their own device.
     const pollSettings = async () => {
       const remote = await fetchSettingsFromSupabase();
+      if (remote) setProfileOn(remote.profileCheckEnabled === true);
       if (remote) {
         setSettings((current) => {
           const remoteStr = JSON.stringify(remote);
@@ -232,6 +237,9 @@ function Landing() {
       }
     };
     pollSettings();
+    // Coming back to the tab (or unlocking the phone) re-checks at once
+    const onVisible = () => { if (document.visibilityState === "visible") pollSettings(); };
+    document.addEventListener("visibilitychange", onVisible);
 
     // Poll every 15 s so the buttons appear/disappear as the lecturer activates/deactivates
     const pollInterval = setInterval(() => {
@@ -243,6 +251,7 @@ function Landing() {
       window.removeEventListener("att:tests", syncTests);
       window.removeEventListener("att:settings", syncSettings);
       clearInterval(pollInterval);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
 
@@ -332,6 +341,9 @@ function Landing() {
             ))}
             <Link to="/register" className="px-2 py-2 text-sm hover:opacity-60">Register</Link>
             <Link to="/me" className="px-2 py-2 text-sm hover:opacity-60">My attendance</Link>
+            {profileOn && (
+              <button type="button" onClick={() => { setMenuOpen(false); setProfileOpen(true); }} className="px-2 py-2 text-left text-sm hover:opacity-60">Check my profile</button>
+            )}
             <Link to="/materials" className="px-2 py-2 text-sm hover:opacity-60">Materials</Link>
             <Link to="/app" className="px-2 py-2 text-sm font-medium text-primary hover:opacity-70">Get the app</Link>
           </nav>
@@ -360,6 +372,12 @@ function Landing() {
                 <Link to="/attendance">Sign my attendance <ArrowRight className="ml-1 h-4 w-4" /></Link>
               </Button>
               <Button asChild size="lg" variant="outline" className="rounded-full"><Link to="/register"><UserPlus className="mr-1 h-4 w-4" /> Register once</Link></Button>
+              {profileOn && (
+                <Button size="lg" variant="outline" onClick={() => setProfileOpen(true)}
+                  className="rounded-full border-2 border-primary bg-accent font-semibold text-[#075c40] hover:bg-accent/80 dark:text-primary min-[420px]:col-span-2 sm:col-span-1">
+                  <IdCard className="mr-1 h-4 w-4" /> Check my profile
+                </Button>
+              )}
               {settings.classCodeEnabled && settings.classCode && (
                 <Button size="lg" variant="outline" className="rounded-full border-amber-400 text-amber-600" onClick={() => setCodeOpen(true)}>
                   <KeyRound className="mr-1 h-4 w-4" /> Get class code
@@ -369,6 +387,7 @@ function Landing() {
                 <Button asChild size="lg" variant="outline" className="rounded-full border-primary text-primary"><Link to="/test"><FileQuestion className="mr-1 h-4 w-4" /> Take test</Link></Button>
               )}
             </motion.div>
+            {profileOpen && <ProfileCheck onClose={() => setProfileOpen(false)} />}
             {activeTest && (activeTest.courseCode || activeTest.title) && (
               <p className="mt-3 text-sm text-muted-foreground"><span className="font-medium text-primary">{activeTest.courseCode}</span> — {activeTest.title} is now open</p>
             )}

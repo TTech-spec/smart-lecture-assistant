@@ -52,6 +52,8 @@ export type AdminSettings = {
   customFields: CustomField[];
   classCode: string;
   classCodeEnabled: boolean;
+  /** "Check my profile" button on the home page (read live from the database) */
+  profileCheckEnabled?: boolean;
   classCodeFormat: "numbers" | "id";
   classCodeLevel: string;
   sessionOpenCount: number;
@@ -416,6 +418,7 @@ export const defaultSettings: AdminSettings = {
   customFields: [],
   classCode: "",
   classCodeEnabled: false,
+  profileCheckEnabled: false,
   classCodeFormat: "numbers",
   classCodeLevel: "",
   sessionOpenCount: 0,
@@ -1776,6 +1779,37 @@ export async function addMyFace(id: string, deviceId: string, descriptor: number
 }
 
 /** Student: add a matric number from the phone they check in with. */
+/** What "Check my profile" may show: name and department only, plus what is missing. */
+export type ProfileCheckResult = {
+  /** The number the student typed, used for follow-up calls */
+  key: string;
+  fullName: string;
+  department: string;
+  needsMatric: boolean;
+  hasFace: boolean;
+};
+
+/**
+ * Live lookup for "Check my profile": always asks the database, never a saved
+ * copy. Returns null when the number isn't on any list; throws when the server
+ * can't be reached, so the student isn't wrongly told they're missing.
+ */
+export async function lookupProfileLive(id: string): Promise<ProfileCheckResult | null> {
+  if (!supabase) throw new Error("Database not configured.");
+  const key = id.trim();
+  const { data, error } = await supabase.rpc("get_student_profile", { p_matric: key });
+  if (error) throw new Error(error.message);
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) return null;
+  return {
+    key,
+    fullName: row.full_name || "",
+    department: row.department || "",
+    needsMatric: row.needs_matric === true,
+    hasFace: row.has_face === undefined ? ((row.descriptor as number[] | null)?.length === 128) : row.has_face === true,
+  };
+}
+
 export async function addMyMatric(id: string, matric: string, deviceId: string): Promise<string> {
   if (!supabase) throw new Error("Database not configured.");
   const { data, error } = await supabase.rpc("add_my_matric", { p_id: id.trim(), p_matric: matric.trim(), p_device: deviceId });

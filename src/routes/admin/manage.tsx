@@ -4,7 +4,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { LeafletMap } from "@/components/LeafletMap";
 import { friendlyError } from "@/lib/friendly-error";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MapPin, Lock, Unlock, Users, Loader2, Plus, X, GraduationCap, ClipboardList, Activity, FileQuestion, Trash2, ToggleLeft, ToggleRight, ChevronDown, ChevronUp, Upload, Hash, KeyRound, RefreshCw, ChevronRight, Settings2, Banknote, History, Clock, Wifi, ListChecks } from "lucide-react";
+import { MapPin, Lock, Unlock, Users, Loader2, Plus, X, GraduationCap, ClipboardList, Activity, FileQuestion, Trash2, ToggleLeft, ToggleRight, ChevronDown, ChevronUp, Upload, Hash, KeyRound, RefreshCw, ChevronRight, Settings2, Banknote, History, Clock, Wifi, ListChecks, IdCard } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -506,6 +506,24 @@ function SettingsCard() {
                 </div>
               </div>
             )}
+          </Card>
+
+          <Card>
+            <CardTitle icon={IdCard}
+              action={
+                <button data-tour="profile-check-toggle" type="button" aria-pressed={Boolean(draft.profileCheckEnabled)}
+                  onClick={() => persist({ ...draft, profileCheckEnabled: !draft.profileCheckEnabled })}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${draft.profileCheckEnabled ? "bg-[#e7f8f1] text-[#0b6b4f] dark:bg-emerald-900/30 dark:text-emerald-300" : "bg-secondary text-muted-foreground"}`}>
+                  {draft.profileCheckEnabled ? <><ToggleRight className="h-4 w-4" /> Active</> : <><ToggleLeft className="h-4 w-4" /> Off</>}
+                </button>
+              }>
+              Check my profile
+            </CardTitle>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {draft.profileCheckEnabled
+                ? "Students see a \"Check my profile\" button on the home page. They type their matric or UTME number and see their name and department, then add a missing matric number or face."
+                : "Off: the \"Check my profile\" button is hidden from the home page. Turn it on to let students check their name and department, and add a missing matric number or face."}
+            </p>
           </Card>
 
           <Card>

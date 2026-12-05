@@ -51,6 +51,16 @@ function StudentsPage() {
     }
   }
   useEffect(() => { load(); }, []);
+  // Stay live: faces and matric numbers students add show up without a reload
+  useEffect(() => {
+    const quiet = async () => {
+      if (document.visibilityState !== "visible") return;
+      try { setStudents(await fetchStudents()); } catch { /* the next try will catch up */ }
+    };
+    const t = setInterval(quiet, 30_000);
+    document.addEventListener("visibilitychange", quiet);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", quiet); };
+  }, []);
 
   const noMatric = students.filter((s) => s.needsMatric);
   const byStudent = students.filter((s) => s.matricSource === "student");
@@ -232,15 +242,19 @@ function Row({ st, onReset, onChanged, label }: { st: StudentProfile; onReset: (
   return (
     <div className="px-4 py-3">
       <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
-        {st.photo ? <img src={st.photo} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" /> : <div className="h-11 w-11 shrink-0 rounded-full bg-secondary" />}
+        <Avatar st={st} />
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium">{st.fullName}</p>
+          <p className={`truncate font-mono text-[13px] ${st.needsMatric ? "text-amber-700 dark:text-amber-400" : "text-foreground/80"}`}>
+            {st.needsMatric ? "No matric number yet" : st.matricNumber}
+          </p>
           <p className="truncate text-xs text-muted-foreground">{st.department}{st.level ? ` · ${st.level} L` : ""}</p>
         </div>
-        <div className="hidden min-w-[150px] text-xs md:block">
-          {st.utmeRegNo && <p className="font-mono text-muted-foreground">UTME {st.utmeRegNo}</p>}
-          <p className={`font-mono ${st.needsMatric ? "text-muted-foreground" : ""}`}>Matric {matricShown}</p>
-        </div>
+        {st.utmeRegNo && (
+          <div className="hidden min-w-[150px] text-xs md:block">
+            <p className="font-mono text-muted-foreground">UTME {st.utmeRegNo}</p>
+          </div>
+        )}
         <div className="hidden lg:block"><Tag st={st} /></div>
         <div className="ml-auto flex items-center gap-1">
           <Button variant="ghost" size="sm" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label="Details">
@@ -280,6 +294,19 @@ function Row({ st, onReset, onChanged, label }: { st: StudentProfile; onReset: (
           <p className="sm:col-span-2 text-xs text-muted-foreground">Only lecturers can see these details.</p>
         </div>
       )}
+    </div>
+  );
+}
+
+/** The student's face photo; a dashed circle with initials until they add one. */
+function Avatar({ st }: { st: StudentProfile }) {
+  if (st.photo) {
+    return <img src={st.photo} alt={`${st.fullName}'s face`} className="h-12 w-12 shrink-0 rounded-full object-cover ring-2 ring-primary/30" />;
+  }
+  const initials = st.fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+  return (
+    <div title="No face yet" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-amber-400 bg-amber-50 text-sm font-semibold text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+      {initials || "?"}
     </div>
   );
 }
