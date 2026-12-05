@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2, IdCard, Loader2, ScanFace, SearchX, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { setMyGender } from "@/lib/profile-server";
+import { LEVELS, setMyGender, setMyLevel } from "@/lib/profile-server";
 import { addMyMatric, fetchSettingsFromSupabase, getDeviceId, lookupProfileLive, type ProfileCheckResult } from "@/lib/attendance-store";
 
 type View =
@@ -113,7 +113,10 @@ export function ProfileCheck({ onClose }: { onClose: () => void }) {
 }
 
 function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAgain: () => void; onClose: () => void; onRefresh: () => Promise<void> }) {
-  const todo = Number(p.needsGender) + Number(p.needsMatric) + Number(!p.hasFace);
+  const todo = Number(p.needsGender) + Number(p.needsLevel) + Number(p.needsMatric) + Number(!p.hasFace);
+  // Gender and level are compulsory: the other steps open once both are in
+  const locked = p.needsGender || p.needsLevel;
+  const lockWhy = p.needsGender && p.needsLevel ? "Choose your gender and level first." : p.needsGender ? "Choose your gender first." : "Choose your level first.";
   const initials = p.fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
   let n = 0;
   return (
@@ -130,7 +133,7 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
         <p className="mt-4 text-sm font-semibold">{todo === 1 ? "1 thing to finish" : `${todo} things to finish`}</p>
       ) : (
         <div className="mt-3 space-y-2">
-          {["On your lecturer's list", "Gender chosen", "Matric number added", "Face added"].map((t) => (
+          {["On your lecturer's list", "Gender and level added", "Matric number added", "Face added"].map((t) => (
             <p key={t} className="flex items-center gap-2.5 rounded-xl border bg-card px-3 py-2.5 text-sm"><CheckCircle2 className="h-5 w-5 text-primary" /> {t}</p>
           ))}
           <p className="pt-1 text-center text-sm text-muted-foreground">You're all set. Nothing else to do.</p>
@@ -140,10 +143,12 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
       {/* Gender is compulsory: the other steps open once it's chosen */}
       {p.needsGender && <GenderBox n={++n} id={p.key} onSaved={onRefresh} />}
 
-      {p.needsMatric && (p.needsGender ? <Locked n={++n} title="Add your matric number" /> : <MatricBox n={++n} id={p.key} onSaved={onRefresh} />)}
+      {p.needsLevel && <LevelBox n={++n} id={p.key} onSaved={onRefresh} />}
 
-      {!p.hasFace && p.needsGender && <Locked n={++n} title="Add your face" />}
-      {!p.hasFace && !p.needsGender && (
+      {p.needsMatric && (locked ? <Locked n={++n} title="Add your matric number" why={lockWhy} /> : <MatricBox n={++n} id={p.key} onSaved={onRefresh} />)}
+
+      {!p.hasFace && locked && <Locked n={++n} title="Add your face" why={lockWhy} />}
+      {!p.hasFace && !locked && (
         <div className="mt-3 rounded-2xl border-[1.5px] border-amber-300 bg-amber-50 p-3.5 dark:border-amber-700 dark:bg-amber-900/20">
           <p className="flex items-center gap-2 font-semibold"><Num n={++n} tone="amber" /> Add your face</p>
           <p className="mt-1 text-[13px] text-amber-900 dark:text-amber-200">So your check-ins are matched to you. It takes about 30 seconds: hold still, then turn your head.</p>
@@ -166,18 +171,18 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
   );
 }
 
-function Locked({ n, title }: { n: number; title: string }) {
+function Locked({ n, title, why }: { n: number; title: string; why: string }) {
   return (
     <div className="mt-3 rounded-2xl border border-dashed p-3.5 opacity-70">
       <p className="flex items-center gap-2 font-semibold text-muted-foreground"><Num n={n} tone="grey" /> {title}</p>
-      <p className="mt-1 text-[13px] text-muted-foreground">Choose your gender first.</p>
+      <p className="mt-1 text-[13px] text-muted-foreground">{why}</p>
     </div>
   );
 }
 
 const GENDER_ERROR: Record<string, string> = {
   not_found: "We couldn't find your record. Check your number and try again.",
-  already_set: "Your gender is already on file. Ask your lecturer if it's wrong.",
+  already_set: "It's already on file. Ask your lecturer if it's wrong.",
   not_configured: "This can't be saved right now. Tell your lecturer (server key missing).",
   error: "Couldn't save it. Try again.",
 };
@@ -214,6 +219,43 @@ function GenderBox({ n, id, onSaved }: { n: number; id: string; onSaved: () => P
       <button type="button" onClick={save} disabled={busy || !g}
         className="mt-2 flex h-11 w-full items-center justify-center rounded-full bg-primary text-[15px] font-semibold text-primary-foreground disabled:opacity-50">
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save gender"}
+      </button>
+    </div>
+  );
+}
+
+function LevelBox({ n, id, onSaved }: { n: number; id: string; onSaved: () => Promise<void> }) {
+  const [lv, setLv] = useState<(typeof LEVELS)[number] | "">("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function save() {
+    if (!lv) return setErr("Choose your level.");
+    setErr(null); setBusy(true);
+    try {
+      const r = await setMyLevel({ data: { id, level: lv } });
+      if (!r.ok) { setErr(GENDER_ERROR[r.reason] ?? GENDER_ERROR.error); return; }
+      await onSaved();
+    } catch { setErr("Couldn't reach the server. Check your connection and try again."); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="mt-3 rounded-2xl border-[1.5px] border-violet-300 bg-violet-50 p-3.5 dark:border-violet-800 dark:bg-violet-950/30">
+      <p className="flex items-center gap-2 font-semibold"><Num n={n} tone="violet" /> Choose your level <span className="text-xs font-semibold text-red-700 dark:text-red-400">Required</span></p>
+      <p className="mt-1 text-[13px] text-violet-950 dark:text-violet-200">Your lecturer's list doesn't have it yet. You can only choose once.</p>
+      <div role="radiogroup" aria-label="Level" className="mt-3 grid grid-cols-3 gap-2">
+        {LEVELS.map((v) => (
+          <button key={v} type="button" role="radio" aria-checked={lv === v} onClick={() => { setLv(v); setErr(null); }}
+            className={`h-11 rounded-full border-[1.5px] text-[15px] font-semibold transition ${lv === v ? "border-foreground bg-foreground text-background" : "border-violet-300 bg-background dark:border-violet-700"}`}>
+            {v}
+          </button>
+        ))}
+      </div>
+      {err && <p className="mt-2 text-[13px] font-medium text-red-700 dark:text-red-400" role="alert">{err}</p>}
+      <button type="button" onClick={save} disabled={busy || !lv}
+        className="mt-2 flex h-11 w-full items-center justify-center rounded-full bg-primary text-[15px] font-semibold text-primary-foreground disabled:opacity-50">
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : lv ? `Save ${lv} level` : "Save level"}
       </button>
     </div>
   );

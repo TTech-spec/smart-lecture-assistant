@@ -1790,6 +1790,8 @@ export type ProfileCheckResult = {
   needsMatric: boolean;
   /** No male/female on file yet (e.g. the uploaded list had no gender) */
   needsGender: boolean;
+  /** No level (100, 200…) on file yet */
+  needsLevel: boolean;
   hasFace: boolean;
 };
 
@@ -1811,6 +1813,7 @@ export async function lookupProfileLive(id: string): Promise<ProfileCheckResult 
     department: row.department || "",
     needsMatric: row.needs_matric === true,
     needsGender: row.gender !== "male" && row.gender !== "female",
+    needsLevel: !/\d{3}/.test(String(row.level ?? "")),
     hasFace: row.has_face === undefined ? ((row.descriptor as number[] | null)?.length === 128) : row.has_face === true,
   };
 }
