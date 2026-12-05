@@ -113,7 +113,7 @@ export function ProfileCheck({ onClose }: { onClose: () => void }) {
 }
 
 type Step = "gender" | "level" | "matric" | "face";
-const STEP_TITLE: Record<Step, string> = { gender: "Choose your gender", level: "Choose your level", matric: "Add your matric number", face: "Add your face" };
+const STEP_TITLE: Record<Step, string> = { gender: "Choose your gender", level: "Choose your level", matric: "Add your matric number", face: "Verify your face" };
 
 /**
  * One step per screen. Gender and level can't be skipped; the matric number
@@ -170,10 +170,10 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
         )}
         {step === "face" && (
           <>
-            <p className="mt-1 text-sm text-muted-foreground">So your check-ins are matched to you. It takes about 30 seconds: hold still, then turn your head.</p>
+            <p className="mt-1 text-sm text-muted-foreground">Your lecturer doesn't have a face for you that check-ins can be matched to. Scan your face once: it takes about 30 seconds, hold still, then turn your head.</p>
             <Link to="/face" search={{ id: p.key }} onClick={onClose}
               className="mt-5 flex h-12 w-full items-center justify-center gap-1.5 rounded-full bg-primary text-[15px] font-semibold text-primary-foreground">
-              <ScanFace className="h-4 w-4" /> Add my face now
+              <ScanFace className="h-4 w-4" /> Verify my face now
             </Link>
             <button type="button" onClick={onClose} className="mt-1 h-11 w-full rounded-full text-sm font-medium text-muted-foreground hover:bg-secondary">Later</button>
           </>
@@ -210,7 +210,7 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
       ) : (
         <>
           <div className="mt-3 space-y-2">
-            {[["On your lecturer's list", true], ["Gender and level added", true], ["Matric number added", !later.includes("matric")], ["Face added", true]].map(([t, ok]) => (
+            {[["On your lecturer's list", true], ["Gender and level added", true], ["Matric number added", !later.includes("matric")], ["Face verified", true]].map(([t, ok]) => (
               <p key={t as string} className="flex items-center gap-2.5 rounded-xl border bg-card px-3 py-2.5 text-sm">
                 {ok ? <CheckCircle2 className="h-5 w-5 text-primary" /> : <span className="h-5 w-5 rounded-full border-2 border-dashed border-blue-400" />} {t}{!ok && <span className="ml-auto text-xs text-muted-foreground">Later</span>}
               </p>

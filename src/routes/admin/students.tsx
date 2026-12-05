@@ -3,16 +3,16 @@ import { createFileRoute } from "@tanstack/react-router";
 import { friendlyError } from "@/lib/friendly-error";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, FileUp, IdCard, Images, ToggleLeft, ToggleRight, Loader2, Pencil, RefreshCw, Search, Trash2, Upload, Users, X } from "lucide-react";
+import { ChevronDown, FileUp, IdCard, Images, ScanFace, ToggleLeft, ToggleRight, Loader2, Pencil, RefreshCw, Search, Trash2, Upload, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  defaultSettings, deleteStudent, deleteStudents, fetchSettingsFromSupabase, fetchStudents, importStudents, loadSettings, matricErrorText, saveSettings, saveStudentPhoto, setMatricNumbers, fetchStudentsChangedSince,
+  defaultSettings, deleteStudent, deleteStudents, fetchSettingsFromSupabase, fetchStudents, importStudents, loadSettings, matricErrorText, saveSettings, saveStudentPhoto, setMatricNumbers, fetchStudentsChangedSince, fetchStudentPhotoMap, saveStudentDescriptor,
   type ImportStudent, type MatricProblem, type StudentProfile,
 } from "@/lib/attendance-store";
 import {
-  FIELDS, PHOTO_PROBLEM, cleanId, driveFileId, parseCsv, photoToFace, readTable, type FieldKey,
+  FIELDS, PHOTO_PROBLEM, cleanId, driveFileId, faceFromSavedPhoto, parseCsv, photoToFace, readTable, type FieldKey,
 } from "@/lib/student-import";
 import { fetchDrivePhoto } from "@/lib/drive-server";
 import { setStudentPhoto, useStudentPhoto } from "@/lib/student-photos";
@@ -24,7 +24,7 @@ export const Route = createFileRoute("/admin/students")({
   component: StudentsPage,
 });
 
-type Filter = "all" | "no_matric" | "by_student";
+type Filter = "all" | "no_matric" | "by_student" | "no_face";
 
 const NO_DEPT = "__none__";
 /** "Computer  Science " and "computer science" are the same department. */
@@ -38,7 +38,7 @@ function StudentsPage() {
   const [dept, setDept] = useState("");      // "" = every department
   const [gender, setGender] = useState("");  // "" = everyone
   const [error, setError] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"import" | "matric" | "photos" | null>(null);
+  const [panel, setPanel] = useState<"import" | "matric" | "photos" | "faces" | null>(null);
 
   async function load() {
     setLoading(true);
@@ -80,6 +80,7 @@ function StudentsPage() {
 
   const noMatric = students.filter((s) => s.needsMatric);
   const byStudent = students.filter((s) => s.matricSource === "student");
+  const noFace = students.filter((s) => !s.hasFace);
   // Departments as typed on the list, grouped ignoring case and extra spaces
   const departments = useMemo(() => {
     const m = new Map<string, { label: string; n: number }>();
@@ -100,13 +101,13 @@ function StudentsPage() {
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const base = filter === "no_matric" ? noMatric : filter === "by_student" ? byStudent : students;
+    const base = filter === "no_matric" ? noMatric : filter === "by_student" ? byStudent : filter === "no_face" ? noFace : students;
     return base.filter((st) =>
       (!dept || (dept === NO_DEPT ? !deptKey(st.department) : deptKey(st.department) === dept))
       && (!gender || (st.gender || "") === gender)
       && (!s || st.fullName.toLowerCase().includes(s) || st.matricNumber.toLowerCase().includes(s)
         || (st.utmeRegNo ?? "").toLowerCase().includes(s) || st.department.toLowerCase().includes(s)));
-  }, [students, q, filter, noMatric, byStudent, dept, gender]);
+  }, [students, q, filter, noMatric, byStudent, noFace, dept, gender]);
   const narrowed = Boolean(dept || gender);
   const resets = students.filter((s) => s.status === "reset_requested");
 
@@ -170,6 +171,7 @@ function StudentsPage() {
           </Button>
           <Button variant="outline" className="h-10" onClick={() => setPanel("import")}><Upload className="mr-2 h-4 w-4" /> Upload student list</Button>
           <Button variant="outline" className="h-10" onClick={() => setPanel("photos")} data-tour="students-photos"><Images className="mr-2 h-4 w-4" /> Upload photos</Button>
+          <Button variant="outline" className="h-10" onClick={() => setPanel("faces")} disabled={noFace.length === 0} data-tour="students-check-faces"><ScanFace className="mr-2 h-4 w-4" /> Check faces</Button>
           <Button className="h-10" onClick={() => setPanel("matric")}><FileUp className="mr-2 h-4 w-4" /> Upload matric numbers</Button>
         </div>
       </div>
@@ -177,7 +179,7 @@ function StudentsPage() {
       <ProfileCheckSwitch />
 
       <div className="mt-5 flex flex-wrap items-center gap-2">
-        {([["all", `All (${students.length})`], ["no_matric", `No matric yet (${noMatric.length})`], ["by_student", `Added by student (${byStudent.length})`]] as [Filter, string][]).map(([k, label]) => (
+        {([["all", `All (${students.length})`], ["no_matric", `No matric yet (${noMatric.length})`], ["by_student", `Added by student (${byStudent.length})`], ["no_face", `No face yet (${noFace.length})`]] as [Filter, string][]).map(([k, label]) => (
           <button key={k} type="button" onClick={() => setFilter(k)} aria-pressed={filter === k}
             className={`h-9 rounded-full px-3.5 text-sm ${filter === k ? "bg-foreground font-semibold text-background" : "border bg-card"}`}>{label}</button>
         ))}
@@ -256,6 +258,7 @@ function StudentsPage() {
 
       {panel === "import" && <ImportPanel onClose={() => setPanel(null)} onDone={load} onPhotos={() => setPanel("photos")} />}
       {panel === "photos" && <PhotosPanel students={students} onClose={() => setPanel(null)} onDone={load} />}
+      {panel === "faces" && <FaceCheckPanel students={noFace} onClose={() => setPanel(null)} onDone={load} onShowNeedy={() => { setPanel(null); setFilter("no_face"); }} />}
       {panel === "matric" && <MatricPanel onClose={() => setPanel(null)} onDone={load} />}
     </main>
   );
@@ -388,7 +391,7 @@ function Row({ st, onReset, onChanged, label }: { st: StudentProfile; onReset: (
           <Detail k="Next of kin" v={st.nextOfKin || "—"} />
           <Detail k="Next of kin's number" v={st.nextOfKinPhone || "—"} />
           <div className="sm:col-span-2 flex flex-wrap items-center gap-2"><Tag st={st} />
-            {!st.hasFace ? <span className="text-xs text-amber-700 dark:text-amber-300">{(st.photo ?? shownPhoto) ? "Photo on file, but no face that can be matched yet." : "No face yet."} Ask the student to open <strong>/face</strong> (or Check my profile) and add it.</span>
+            {!st.hasFace ? <span className="text-xs text-amber-700 dark:text-amber-300"><strong>Needs to verify their face.</strong> {(st.photo ?? shownPhoto) ? "The face in their photo couldn't be read." : "No photo or face on file."} They'll be asked at check-in and in Check my profile, or send them to <strong>/face</strong>.</span>
               : st.faceSource === "student" ? <span className="text-xs text-muted-foreground">Face added by the student</span>
               : st.faceSource === "import" ? <span className="text-xs text-muted-foreground">Face from passport photo</span> : null}
           </div>
@@ -895,6 +898,104 @@ function PhotosPanel({ students, onClose, onDone }: { students: StudentProfile[]
                 </details>
               ))}
             </div>
+          )}
+          <Button className="h-11 w-full" onClick={onClose}>Done</Button>
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+// ── Check faces: read faces from photos already saved ──────────────────────
+
+type FaceCheckRow = { name: string; utme: string; problem: string | null };
+const NEEDS_VERIFY = "Face couldn't be read from the photo: they need to verify their face";
+const NO_PHOTO = "No photo on file: they need to verify their face";
+
+function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: StudentProfile[]; onClose: () => void; onDone: () => void; onShowNeedy: () => void }) {
+  const [phase, setPhase] = useState<"intro" | "running" | "done">("intro");
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [results, setResults] = useState<FaceCheckRow[]>([]);
+  const cancelled = useRef(false);
+
+  async function run() {
+    cancelled.current = false;
+    setPhase("running");
+    const out: FaceCheckRow[] = [];
+    setProgress({ done: 0, total: students.length });
+    // Photos come down 30 at a time, then each face is read on this computer
+    for (let i = 0; i < students.length && !cancelled.current; i += 30) {
+      const part = students.slice(i, i + 30);
+      let photos = new Map<string, string | null>();
+      try { photos = await fetchStudentPhotoMap(part.map((s) => s.matricNumber)); }
+      catch (e) {
+        toast.error(friendlyError(e, "Couldn't load the photos. Try again in a minute."));
+        break;
+      }
+      for (const st of part) {
+        if (cancelled.current) break;
+        const photo = photos.get(st.matricNumber) ?? null;
+        const row = { name: st.fullName, utme: st.matricNumber };
+        if (!photo) { out.push({ ...row, problem: NO_PHOTO }); }
+        else {
+          try {
+            const d = await faceFromSavedPhoto(photo);
+            if (d) { await saveStudentDescriptor(st.matricNumber, d); out.push({ ...row, problem: null }); }
+            else out.push({ ...row, problem: NEEDS_VERIFY });
+          } catch (e) {
+            const msg = e instanceof Error ? e.message : "";
+            out.push({ ...row, problem: /fetch|network|failed/i.test(msg) ? "Couldn't save (connection problem). Run Check faces again." : NEEDS_VERIFY });
+          }
+        }
+        setProgress((p) => ({ ...p, done: p.done + 1 }));
+      }
+    }
+    setResults(out); setPhase("done"); onDone();
+  }
+
+  const read = results.filter((r) => !r.problem).length;
+  const needy = results.filter((r) => r.problem);
+  return (
+    <Sheet title="Check faces" onClose={() => { cancelled.current = true; onClose(); }}>
+      {phase === "intro" && (
+        <div className="space-y-4 text-sm">
+          <p><strong>{students.length} student{students.length === 1 ? "" : "s"}</strong> on your list {students.length === 1 ? "has" : "have"} no face that check-ins can be matched to.</p>
+          <p className="text-muted-foreground">This looks at the photo saved for each of them and tries to read the face. Where it can, the face is saved and their check-ins are matched from now on. Where it can't (no photo, blurry, a document instead of a face), they're marked as needing to verify their face themselves.</p>
+          <Button className="h-12 w-full" onClick={run}><ScanFace className="mr-2 h-4 w-4" /> Check {students.length} student{students.length === 1 ? "" : "s"}</Button>
+          <p className="text-xs text-muted-foreground">Keep this page open. About a second per student; nothing is changed for students who already have a face.</p>
+        </div>
+      )}
+      {phase === "running" && (
+        <div className="space-y-3 py-4 text-center text-sm">
+          <Loader2 className="mx-auto h-8 w-8 animate-spin text-primary" />
+          <p className="font-medium">Reading faces… {progress.done} of {progress.total}</p>
+          <div className="h-2 overflow-hidden rounded-full bg-secondary"><div className="h-full bg-primary transition-all" style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} /></div>
+        </div>
+      )}
+      {phase === "done" && (
+        <div className="space-y-4 text-sm">
+          <div className="grid grid-cols-2 gap-2 text-center">
+            <Stat n={read} label="Faces read and saved" tone="ok" />
+            <Stat n={needy.length} label="Need to verify face" tone={needy.length ? "warn" : "plain"} />
+          </div>
+          {needy.length > 0 && (
+            <>
+              <p className="text-xs text-muted-foreground">These students are asked to verify their face when they open Check my profile (switch it on at the top of the Students page) and when they check in. You can also send them the <strong>/face</strong> link.</p>
+              {groupProblems(needy).map(([reason, list]) => (
+                <details key={reason} className="rounded-lg border" open={list.length <= 5}>
+                  <summary className="cursor-pointer list-none px-3 py-2.5">
+                    <span className="flex items-start gap-2">
+                      <span className="mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-amber-100 px-1.5 text-[11px] font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">{list.length}</span>
+                      <span className="font-medium text-amber-800 dark:text-amber-300">{reason}</span>
+                    </span>
+                  </summary>
+                  <ul className="max-h-48 divide-y overflow-y-auto border-t">
+                    {list.map((p) => <li key={p.utme} className="px-3 py-1.5 text-xs"><span className="font-medium">{p.name}</span> <span className="font-mono text-muted-foreground">{p.utme}</span></li>)}
+                  </ul>
+                </details>
+              ))}
+              <Button variant="outline" className="h-11 w-full" onClick={onShowNeedy}>Show them on the list</Button>
+            </>
           )}
           <Button className="h-11 w-full" onClick={onClose}>Done</Button>
         </div>

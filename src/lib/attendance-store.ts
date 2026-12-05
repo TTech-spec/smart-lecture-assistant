@@ -1910,6 +1910,26 @@ export async function saveStudentPhoto(matric: string, face: { descriptor: numbe
   return data && data.length ? "photo" : "nothing";
 }
 
+/** Lecturer only: the saved photo for each of these students (null where there's none). */
+export async function fetchStudentPhotoMap(keys: string[]): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  if (!supabase || !keys.length) return out;
+  const { data, error } = await supabase.from("students").select("matric_number, photo").in("matric_number", keys);
+  if (error) throw new Error(error.message);
+  for (const r of data || []) out.set(r.matric_number as string, (r.photo as string | null) || null);
+  return out;
+}
+
+/** Lecturer only: save a face read from the student's existing photo (the photo stays as it is). */
+export async function saveStudentDescriptor(matric: string, descriptor: number[]): Promise<void> {
+  if (!supabase) throw new Error("Database not configured.");
+  if (descriptor.length !== 128) return;
+  const { error } = await supabase.from("students")
+    .update({ descriptor, face_source: "import", updated_at: new Date().toISOString() })
+    .eq("matric_number", matric);
+  if (error) throw new Error(NEEDS_IMPORT_SQL.test(error.message) ? IMPORT_SQL_MSG : error.message);
+}
+
 /** Lecturer only: remove a registration so the student can register again. */
 export async function deleteStudent(matric: string): Promise<void> {
   if (!supabase) return;

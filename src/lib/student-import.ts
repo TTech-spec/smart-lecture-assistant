@@ -199,3 +199,26 @@ export function readTable(rows: string[][], need: FieldKey[]): { headerIndex: nu
   if (cols.matric < 0 && need.includes("matric")) cols.matric = columnByContent(body, looksLikeMatric, [cols.utme]);
   return { headerIndex, headers, body, cols };
 }
+
+/**
+ * Read the face from a photo already saved on a student (a small face crop or
+ * a link). Drawn larger and with a margin, which helps the detector on tight
+ * crops. Returns null when no clear face is found.
+ */
+export async function faceFromSavedPhoto(src: string): Promise<number[] | null> {
+  await loadFaceApi();
+  const img = new Image();
+  if (/^https?:/i.test(src)) img.crossOrigin = "anonymous";
+  img.src = src;
+  await img.decode();
+  const side = 480, inner = 340;
+  const k = inner / Math.max(img.naturalWidth, img.naturalHeight);
+  const w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+  const c = document.createElement("canvas");
+  c.width = side; c.height = side;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#c8ccd0"; g.fillRect(0, 0, side, side);
+  g.drawImage(img, (side - w) / 2, (side - h) / 2, w, h);
+  const f = await analyseFace(c, { withDescriptor: true });
+  return f && f.descriptor.length === 128 ? Array.from(f.descriptor) : null;
+}

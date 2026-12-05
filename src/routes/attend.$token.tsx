@@ -863,7 +863,7 @@ function AttendTokenPage() {
                   {myCode && <MyCodeRow code={myCode} copied={codeCopied} onCopy={() => copyMyCode(myCode)} />}
                   {profile.hasFace === false && (
                     <p className="border-t border-primary/20 px-4 py-2.5 text-[13px] text-muted-foreground">
-                      No face on file yet. You can still check in. <Link to="/face" search={{ id: profile.matricNumber }} className="font-semibold text-primary">Add your face</Link> so your check-ins are matched to you.
+                      You need to verify your face. You can still check in now. <Link to="/face" search={{ id: profile.matricNumber }} className="font-semibold text-primary">Verify my face</Link> so your check-ins are matched to you.
                     </p>
                   )}
                   <p className="border-t border-primary/20 px-4 py-2 text-[12px] text-muted-foreground">
