@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useStore } from "@/hooks/use-store";
 import {
-  disableLink, fetchAttempts, fetchRoomCode, fetchStudents, isLinkValid, todayKey,
+  disableLink, fetchAttempts, fetchRoomCode, countStudents, isLinkValid, todayKey,
   type AttendanceLink, type CheckInAttempt,
 } from "@/lib/attendance-store";
 import { needsReview } from "@/components/admin/AdminSidebar";
@@ -69,7 +69,7 @@ function OverviewPage() {
   const [attempts, setAttempts] = useState<CheckInAttempt[]>([]);
 
   useEffect(() => {
-    fetchStudents().then((s) => setRegistered(s.length)).catch(() => setRegistered(null));
+    countStudents().then(setRegistered).catch(() => setRegistered(null));
     fetchAttempts({ sinceDays: 7 }).then(setAttempts);
   }, []);
 

@@ -1608,6 +1608,8 @@ export type StudentProfile = {
   /** A face is on file (imported students may not have one yet) */
   hasFace?: boolean;
   faceSource?: "import" | "student" | "registered" | null;
+  /** Last change on the server (for light refreshes) */
+  updatedAt?: string | null;
 };
 
 export type RegisterErrorCode = "invalid" | "matric_taken" | "device_taken" | "face_exists" | "not_configured" | "unknown";
@@ -1681,6 +1683,46 @@ export async function fetchStudents(): Promise<StudentProfile[]> {
     nextOfKinPhone: row.next_of_kin_phone || "", source: row.source === "imported" ? "imported" : "registered",
     matricSource: row.matric_source ?? null, matricAddedAt: row.matric_added_at ?? null,
     hasFace: Array.isArray(row.descriptor) ? row.descriptor.length === 128 : !!row.photo, faceSource: row.face_source ?? null,
+    updatedAt: row.updated_at ?? null,
+  }));
+}
+
+/** Lecturer only: how many students, without downloading them (photos are heavy). */
+export async function countStudents(): Promise<number> {
+  if (!supabase) return 0;
+  const { count, error } = await supabase.from("students").select("matric_number", { count: "exact", head: true });
+  if (error) throw new Error(error.message);
+  return count ?? 0;
+}
+
+/** Lecturer only: only the students changed after `since` (the newest updated_at seen so far). */
+export async function fetchStudentsChangedSince(since: string): Promise<StudentProfile[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.from("students").select("matric_number").gt("updated_at", since).limit(500);
+  if (error) throw new Error(error.message);
+  const keys = (data || []).map((r) => r.matric_number as string);
+  if (!keys.length) return [];
+  // Only now pull the full rows (with photos) for the few that changed
+  const all = await fetchStudentsByKeys(keys);
+  return all;
+}
+
+async function fetchStudentsByKeys(keys: string[]): Promise<StudentProfile[]> {
+  if (!supabase || !keys.length) return [];
+  const { data, error } = await supabase.from("students").select("*").in("matric_number", keys.slice(0, 200));
+  if (error) throw new Error(error.message);
+  return (data || []).map((row) => ({
+    matricNumber: row.matric_number, fullName: row.full_name, department: row.department || "",
+    level: row.level || "", phone: row.phone || "", gender: (row.gender as Gender) || "other",
+    descriptor: [], status: row.status || "active", photo: row.photo, deviceId: row.device_id,
+    createdAt: row.created_at,
+    utmeRegNo: row.utme_reg_no ?? null,
+    needsMatric: !!row.utme_reg_no && row.utme_reg_no === row.matric_number,
+    whatsapp: row.whatsapp || "", hostel: row.hostel || "", nextOfKin: row.next_of_kin || "",
+    nextOfKinPhone: row.next_of_kin_phone || "", source: row.source === "imported" ? "imported" : "registered",
+    matricSource: row.matric_source ?? null, matricAddedAt: row.matric_added_at ?? null,
+    hasFace: Array.isArray(row.descriptor) ? row.descriptor.length === 128 : !!row.photo, faceSource: row.face_source ?? null,
+    updatedAt: row.updated_at ?? null,
   }));
 }
 

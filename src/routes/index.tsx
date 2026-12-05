@@ -245,7 +245,7 @@ function Landing() {
     const pollInterval = setInterval(() => {
       pollActiveTest().then((t) => setActiveTest(t));
       pollSettings();
-    }, 15_000);
+    }, 60_000);
 
     return () => {
       window.removeEventListener("att:tests", syncTests);

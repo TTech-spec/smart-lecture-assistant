@@ -284,7 +284,7 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
     // shows up here without needing a page refresh.
     const poll = () => { fetchDashboardPreferences(); };
     poll();
-    const timer = setInterval(poll, 15_000);
+    const timer = setInterval(poll, 60_000);
 
     return () => {
       window.removeEventListener("att:theme", syncTheme);

@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  defaultSettings, deleteStudent, deleteStudents, fetchSettingsFromSupabase, fetchStudents, importStudents, loadSettings, matricErrorText, saveSettings, saveStudentPhoto, setMatricNumbers,
+  defaultSettings, deleteStudent, deleteStudents, fetchSettingsFromSupabase, fetchStudents, importStudents, loadSettings, matricErrorText, saveSettings, saveStudentPhoto, setMatricNumbers, fetchStudentsChangedSince,
   type ImportStudent, type MatricProblem, type StudentProfile,
 } from "@/lib/attendance-store";
 import {
@@ -53,12 +53,26 @@ function StudentsPage() {
   }
   useEffect(() => { load(); }, []);
   // Stay live: faces and matric numbers students add show up without a reload
+  // Only rows changed since the last look are downloaded (photos make the full list heavy)
+  const latest = useRef(students);
+  latest.current = students;
   useEffect(() => {
     const quiet = async () => {
       if (document.visibilityState !== "visible") return;
-      try { setStudents(await fetchStudents()); } catch { /* the next try will catch up */ }
+      const since = latest.current.reduce((m, s) => (s.updatedAt && s.updatedAt > m ? s.updatedAt : m), "");
+      if (!since) return;
+      try {
+        const changed = await fetchStudentsChangedSince(since);
+        if (!changed.length) return;
+        const byKey = new Map(changed.map((c) => [c.matricNumber, c]));
+        setStudents((now) => {
+          const kept = now.map((s) => byKey.get(s.matricNumber) ?? s);
+          const fresh = changed.filter((c) => !now.some((s) => s.matricNumber === c.matricNumber));
+          return [...fresh, ...kept];
+        });
+      } catch { /* the next try will catch up */ }
     };
-    const t = setInterval(quiet, 30_000);
+    const t = setInterval(quiet, 60_000);
     document.addEventListener("visibilitychange", quiet);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", quiet); };
   }, []);
