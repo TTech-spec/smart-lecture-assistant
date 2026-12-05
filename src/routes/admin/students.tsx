@@ -24,11 +24,17 @@ export const Route = createFileRoute("/admin/students")({
 
 type Filter = "all" | "no_matric" | "by_student";
 
+const NO_DEPT = "__none__";
+/** "Computer  Science " and "computer science" are the same department. */
+const deptKey = (d: string | null | undefined) => (d ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+
 function StudentsPage() {
   const [students, setStudents] = useState<StudentProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [dept, setDept] = useState("");      // "" = every department
+  const [gender, setGender] = useState("");  // "" = everyone
   const [error, setError] = useState<string | null>(null);
   const [panel, setPanel] = useState<"import" | "matric" | null>(null);
 
@@ -48,12 +54,34 @@ function StudentsPage() {
 
   const noMatric = students.filter((s) => s.needsMatric);
   const byStudent = students.filter((s) => s.matricSource === "student");
+  // Departments as typed on the list, grouped ignoring case and extra spaces
+  const departments = useMemo(() => {
+    const m = new Map<string, { label: string; n: number }>();
+    for (const st of students) {
+      const k = deptKey(st.department);
+      if (!k) continue;
+      const e = m.get(k);
+      if (e) e.n++; else m.set(k, { label: st.department.trim().replace(/\s+/g, " "), n: 1 });
+    }
+    return [...m.entries()].map(([key, v]) => ({ key, ...v })).sort((a, b) => a.label.localeCompare(b.label));
+  }, [students]);
+  const noDept = students.filter((st) => !deptKey(st.department)).length;
+  const genderCount = (g: string) => students.filter((st) => (st.gender || "") === g).length;
+  // A department that's gone after a refresh or removal shouldn't leave the list stuck on "No matches"
+  useEffect(() => {
+    if (dept && dept !== NO_DEPT && !departments.some((d) => d.key === dept)) setDept("");
+  }, [departments, dept]);
+
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
     const base = filter === "no_matric" ? noMatric : filter === "by_student" ? byStudent : students;
-    return base.filter((st) => !s || st.fullName.toLowerCase().includes(s) || st.matricNumber.toLowerCase().includes(s)
-      || (st.utmeRegNo ?? "").toLowerCase().includes(s) || st.department.toLowerCase().includes(s));
-  }, [students, q, filter, noMatric, byStudent]);
+    return base.filter((st) =>
+      (!dept || (dept === NO_DEPT ? !deptKey(st.department) : deptKey(st.department) === dept))
+      && (!gender || (st.gender || "") === gender)
+      && (!s || st.fullName.toLowerCase().includes(s) || st.matricNumber.toLowerCase().includes(s)
+        || (st.utmeRegNo ?? "").toLowerCase().includes(s) || st.department.toLowerCase().includes(s)));
+  }, [students, q, filter, noMatric, byStudent, dept, gender]);
+  const narrowed = Boolean(dept || gender);
   const resets = students.filter((s) => s.status === "reset_requested");
 
   async function reset(st: StudentProfile) {
@@ -101,6 +129,41 @@ function StudentsPage() {
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           </Button>
         </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <label className="relative w-[calc(50%-0.25rem)] min-w-0 sm:w-auto">
+          <span className="sr-only">Department</span>
+          <select value={dept} onChange={(e) => setDept(e.target.value)}
+            className={`h-10 w-full appearance-none truncate rounded-full border bg-card pl-3.5 pr-9 text-sm sm:w-60 ${dept ? "border-foreground font-semibold" : ""}`}>
+            <option value="">All depts</option>
+            {departments.map((d) => <option key={d.key} value={d.key}>{d.label} ({d.n})</option>)}
+            {noDept > 0 && <option value={NO_DEPT}>No department ({noDept})</option>}
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        </label>
+        <label className="relative w-[calc(50%-0.25rem)] min-w-0 sm:w-auto">
+          <span className="sr-only">Gender</span>
+          <select value={gender} onChange={(e) => setGender(e.target.value)}
+            className={`h-10 w-full appearance-none rounded-full border bg-card pl-3.5 pr-9 text-sm sm:w-44 ${gender ? "border-foreground font-semibold" : ""}`}>
+            <option value="">All genders</option>
+            <option value="male">Male ({genderCount("male")})</option>
+            <option value="female">Female ({genderCount("female")})</option>
+            {genderCount("other") > 0 && <option value="other">Other ({genderCount("other")})</option>}
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        </label>
+        {narrowed && (
+          <div className="flex w-full items-center gap-1 sm:w-auto">
+            <span className="text-sm text-muted-foreground">
+              {filtered.filter((s) => s.status !== "reset_requested").length} of {students.length} shown
+            </span>
+            <button type="button" onClick={() => { setDept(""); setGender(""); }}
+              className="inline-flex h-9 items-center gap-1 rounded-full px-3 text-sm font-medium text-primary hover:bg-secondary">
+              <X className="h-3.5 w-3.5" /> Clear
+            </button>
+          </div>
+        )}
       </div>
 
       {resets.length > 0 && (
