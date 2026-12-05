@@ -6,12 +6,22 @@ import { Input } from "@/components/ui/input";
 import { FaceScan, type FaceScanResult } from "@/components/FaceScan";
 import { addMyFace, fetchStudentProfile, getDeviceId, type StudentProfile } from "@/lib/attendance-store";
 import { preloadFaceModels } from "@/lib/face";
+import { getMyFaceStatus, reverifyMyFace } from "@/lib/profile-server";
 
 export const Route = createFileRoute("/face")({
   validateSearch: (s: Record<string, unknown>) => ({ id: typeof s.id === "string" ? s.id : "" }),
   head: () => ({ meta: [{ title: "Add your face — Attendly" }] }),
   component: AddFacePage,
 });
+
+const REDO_ERROR: Record<string, string> = {
+  not_found: "We can't find that number on your lecturer's list.",
+  verified: "Your face is already verified, so you're all set. Just check in.",
+  wrong_phone: "Your record is linked to another phone. Use that phone, or ask your lecturer to reset it.",
+  face_exists: "This face is already saved for another student. Ask your lecturer if this is a mistake.",
+  not_configured: "We couldn't save your face just now. Try again later.",
+  error: "We couldn't save your face. Try again.",
+};
 
 /**
  * For students the lecturer already uploaded: no registration form, just
@@ -25,6 +35,8 @@ function AddFacePage() {
   const [step, setStep] = useState<"number" | "scan" | "saving" | "done">("number");
   const [error, setError] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
+  // The face on file came from a photo the lecturer uploaded: replace it with a live scan
+  const [redo, setRedo] = useState(false);
 
   async function find(e: React.FormEvent) {
     e.preventDefault();
@@ -34,7 +46,13 @@ function AddFacePage() {
     const p = await fetchStudentProfile(id).catch(() => null);
     setFinding(false);
     if (!p) return setError("We can't find that number on your lecturer's list. Check it, or register instead.");
-    if (p.hasFace) return setError("Your face is already on file, so you're all set. Just check in.");
+    let again = false;
+    if (p.hasFace) {
+      const st = await getMyFaceStatus({ data: { id: p.matricNumber } }).catch(() => null);
+      again = !!st?.ok && st.face === "import";
+      if (!again) return setError("Your face is already on file, so you're all set. Just check in.");
+    }
+    setRedo(again);
     preloadFaceModels();
     setStudent(p);
   }
@@ -43,13 +61,18 @@ function AddFacePage() {
     if (!student) return;
     setStep("saving");
     try {
-      await addMyFace(student.matricNumber, deviceId, r.descriptor, r.photo);
+      if (redo) {
+        const res = await reverifyMyFace({ data: { id: student.matricNumber, device: deviceId, descriptor: r.descriptor, photo: r.photo } });
+        if (!res.ok) throw new Error(REDO_ERROR[res.reason]);
+      } else {
+        await addMyFace(student.matricNumber, deviceId, r.descriptor, r.photo);
+      }
       setStep("done");
     } catch (e) {
       setError(e instanceof Error ? e.message : "We couldn't save your face. Try again.");
       setStep("number");
     }
-  }, [student, deviceId]);
+  }, [student, deviceId, redo]);
 
   return (
     <div className="min-h-[100svh] bg-background">
@@ -79,7 +102,9 @@ function AddFacePage() {
               <p className="text-sm text-muted-foreground">{student.department || "—"}{student.level ? ` · ${student.level} Level` : ""}</p>
               <p className="mt-1 font-mono text-xs text-muted-foreground">{student.matricNumber}</p>
             </div>
-            <p className="mt-4 text-sm text-muted-foreground">Your details are already on your lecturer's list. You only need to add your face, on the phone you'll check in with.</p>
+            <p className="mt-4 text-sm text-muted-foreground">{redo
+              ? "Your face was taken from a photo your lecturer uploaded. Verify it with a live scan, on the phone you'll check in with, so your check-ins match you."
+              : "Your details are already on your lecturer's list. You only need to add your face, on the phone you'll check in with."}</p>
             {error && <p className="mt-3 text-sm font-medium text-red-700 dark:text-red-400">{error}</p>}
             <Button className="mt-6 h-[52px] w-full rounded-full text-base" onClick={() => { setError(null); setStep("scan"); }}>Yes, scan my face</Button>
             <Button variant="ghost" className="mt-2 h-12 w-full rounded-full" onClick={() => { setStudent(null); setError(null); }}>That's not me</Button>

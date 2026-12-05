@@ -47,7 +47,7 @@ import {
 import { CheckInErrorScreen } from "@/components/CheckInErrorScreen";
 import { RoomProofSheet } from "@/components/RoomProofSheet";
 import { QrCode } from "@/components/QrCode";
-import { uploadCheckinPhoto, withTimeout } from "@/lib/checkin-photos";
+import { uploadCheckinPhoto, withTimeout, shrinkInlinePhoto } from "@/lib/checkin-photos";
 import { analyseFace, faceDistance, FACE_MATCH_THRESHOLD, preloadFaceModels } from "@/lib/face";
 import { StampedSelfie, type GpsStats } from "@/components/StampedSelfie";
 import type { StampInfo } from "@/lib/photo-stamp";
@@ -416,7 +416,7 @@ function AttendTokenPage() {
       faceDescriptor: selfieDescRef.current,
       gps: getSamplerStats(),
       customFields: {
-        photo: stored?.photo ?? photo.dataUrl,
+        photo: stored?.photo ?? await shrinkInlinePhoto(photo.dataUrl),
         ...(stored ? { photoThumb: stored.photoThumb } : {}),
         photoAddress: photo.info.address,
         photoTemperatureC: photo.info.temperatureC != null ? String(photo.info.temperatureC) : "",

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2, Loader2, ScanFace, SearchX, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { LEVELS, setMyGender, setMyLevel } from "@/lib/profile-server";
+import { getMyFaceStatus, LEVELS, setMyGender, setMyLevel } from "@/lib/profile-server";
 import { addMyMatric, fetchSettingsFromSupabase, getDeviceId, lookupProfileLive, type ProfileCheckResult } from "@/lib/attendance-store";
 
 type View =
@@ -41,7 +41,7 @@ export function ProfileCheck({ onClose }: { onClose: () => void }) {
       // The lecturer may have switched it off since the page loaded
       const s = await fetchSettingsFromSupabase();
       if (s && !s.profileCheckEnabled) { setView({ kind: "off" }); return; }
-      const p = await lookupProfileLive(n);
+      const p = await lookupWithFace(n);
       setView(p ? { kind: "found", p } : { kind: "missing", id: n });
     } catch {
       setErr("Couldn't reach the server. Check your connection and try again.");
@@ -104,12 +104,22 @@ export function ProfileCheck({ onClose }: { onClose: () => void }) {
 
         {view.kind === "found" && (
           <Found p={view.p} onAgain={again} onClose={onClose}
-            onRefresh={async () => { const p = await lookupProfileLive(view.p.key).catch(() => null); if (p) setView({ kind: "found", p }); }} />
+            onRefresh={async () => { const p = await lookupWithFace(view.p.key).catch(() => null); if (p) setView({ kind: "found", p }); }} />
         )}
       </div>
     </div>,
     document.body,
   );
+}
+
+/** The profile, plus whether the face on file came from an uploaded photo (then it must be verified live). */
+async function lookupWithFace(id: string): Promise<ProfileCheckResult | null> {
+  const p = await lookupProfileLive(id);
+  if (p?.hasFace) {
+    const s = await getMyFaceStatus({ data: { id: p.key } }).catch(() => null);
+    if (s?.ok && s.face === "import") p.faceFromUpload = true;
+  }
+  return p;
 }
 
 type Step = "gender" | "level" | "matric" | "face";
@@ -124,7 +134,7 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
     ...(p.needsGender ? ["gender" as const] : []),
     ...(p.needsLevel ? ["level" as const] : []),
     ...(p.needsMatric ? ["matric" as const] : []),
-    ...(!p.hasFace ? ["face" as const] : []),
+    ...(!p.hasFace || p.faceFromUpload ? ["face" as const] : []),
   ];
   const [total] = useState(needed.length);          // steps when the check started
   const [started, setStarted] = useState(false);
@@ -170,7 +180,9 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
         )}
         {step === "face" && (
           <>
-            <p className="mt-1 text-sm text-muted-foreground">Your lecturer doesn't have a face for you that check-ins can be matched to. Scan your face once: it takes about 30 seconds, hold still, then turn your head.</p>
+            <p className="mt-1 text-sm text-muted-foreground">{p.faceFromUpload
+              ? "Your face was taken from a photo your lecturer uploaded, which may not be clear enough. Verify it with a live scan so your check-ins match you."
+              : "Your lecturer doesn't have a face for you that check-ins can be matched to."} Scan your face once: it takes about 30 seconds, hold still, then turn your head.</p>
             <Link to="/face" search={{ id: p.key }} onClick={onClose}
               className="mt-5 flex h-12 w-full items-center justify-center gap-1.5 rounded-full bg-primary text-[15px] font-semibold text-primary-foreground">
               <ScanFace className="h-4 w-4" /> Verify my face now

@@ -1843,6 +1843,8 @@ export type ProfileCheckResult = {
   /** No level (100, 200…) on file yet */
   needsLevel: boolean;
   hasFace: boolean;
+  /** The face on file was read from a photo the lecturer uploaded: verify it with a live scan */
+  faceFromUpload?: boolean;
 };
 
 /**

@@ -97,3 +97,23 @@ async function uploadToSupabase(img: HTMLImageElement): Promise<{ photo: string;
 export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
   return Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms))]);
 }
+
+/**
+ * When the upload fails the photo is kept inside the attendance record, so
+ * make it small (640 px wide) to keep the records page quick to load.
+ */
+export async function shrinkInlinePhoto(dataUrl: string): Promise<string> {
+  if (!dataUrl.startsWith("data:image")) return dataUrl;
+  try {
+    const img = await loadImage(dataUrl);
+    const scale = Math.min(1, 640 / img.naturalWidth);
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * scale);
+    c.height = Math.round(img.naturalHeight * scale);
+    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+    const small = c.toDataURL("image/jpeg", 0.6);
+    return small.length < dataUrl.length ? small : dataUrl;
+  } catch {
+    return dataUrl;
+  }
+}
