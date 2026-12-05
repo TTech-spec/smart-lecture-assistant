@@ -1680,7 +1680,7 @@ export async function fetchStudents(): Promise<StudentProfile[]> {
     whatsapp: row.whatsapp || "", hostel: row.hostel || "", nextOfKin: row.next_of_kin || "",
     nextOfKinPhone: row.next_of_kin_phone || "", source: row.source === "imported" ? "imported" : "registered",
     matricSource: row.matric_source ?? null, matricAddedAt: row.matric_added_at ?? null,
-    hasFace: !!row.photo, faceSource: row.face_source ?? null,
+    hasFace: Array.isArray(row.descriptor) ? row.descriptor.length === 128 : !!row.photo, faceSource: row.face_source ?? null,
   }));
 }
 
@@ -1717,8 +1717,10 @@ export async function importStudents(rows: ImportStudent[]): Promise<{ added: nu
     };
     const old = existing.get(r.utme);
     if (old) {
-      // Keep a face already on file unless this upload brought a new one
-      const face = r.descriptor.length === 128 ? { descriptor: r.descriptor, photo: r.photo, face_source: "import" } : {};
+      // Keep a face already on file unless this upload brought a new one;
+      // a photo with no readable face is only added where there's no photo yet
+      const face = r.descriptor.length === 128 ? { descriptor: r.descriptor, photo: r.photo, face_source: "import" }
+        : r.photo && !old.photo ? { photo: r.photo } : {};
       const { error } = await supabase.from("students").update({ ...details, ...face }).eq("matric_number", old.matric_number);
       if (error) throw new Error(NEEDS_IMPORT_SQL.test(error.message) ? IMPORT_SQL_MSG : error.message);
       updated++;

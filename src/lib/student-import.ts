@@ -116,15 +116,19 @@ async function toCanvas(bytes: Uint8Array, contentType: string, name: string): P
   return c;
 }
 
-export type FaceResult = { descriptor: number[]; photo: string };
+/** `descriptor` is empty when no face could be read: the photo is still kept so the lecturer sees it. */
+export type FaceResult = { descriptor: number[]; photo: string; noFace?: boolean };
 
-/** A passport file → small face photo + fingerprint. Throws a short reason. */
+/** A passport file → small face photo + fingerprint. Throws a short reason if it isn't a picture at all. */
 export async function photoToFace(bytes: Uint8Array, contentType: string, name: string): Promise<FaceResult> {
   await loadFaceApi();
   const c = await toCanvas(bytes, contentType, name);
   const f = await analyseFace(c, { withDescriptor: true });
-  if (!f || f.descriptor.length !== 128) throw new Error("no_face");
-  return { descriptor: Array.from(f.descriptor), photo: cropFacePhoto(c, f.box) };
+  if (f && f.descriptor.length === 128) return { descriptor: Array.from(f.descriptor), photo: cropFacePhoto(c, f.box) };
+  // No readable face: keep the picture (top-centre, where a passport face sits) without a fingerprint
+  const side = Math.min(c.width, c.height);
+  const box = { x: (c.width - side) / 2 / c.width, y: 0.05, w: side / c.width, h: Math.min(0.9, side / c.height) };
+  return { descriptor: [], photo: cropFacePhoto(c, { x: box.x + box.w * 0.15, y: box.y, w: box.w * 0.7, h: box.h * 0.7 }), noFace: true };
 }
 
 export const PHOTO_PROBLEM: Record<string, string> = {
@@ -134,8 +138,9 @@ export const PHOTO_PROBLEM: Record<string, string> = {
   too_big: "Photo file is too big",
   iphone_heic: "iPhone HEIC photo — ask for a JPG",
   not_a_photo: "File isn't a photo or PDF",
-  no_face: "No clear face found in the photo",
+  no_face: "Photo saved, but no clear face in it. Ask them to add their face (Check my profile or /face)",
   not_signed_in: "Sign in again",
+  server_setup: "The server can't reach your database to download photos",
   error: "Couldn't download the photo",
 };
 

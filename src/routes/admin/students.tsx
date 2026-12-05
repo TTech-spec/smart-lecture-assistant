@@ -337,7 +337,7 @@ function Row({ st, onReset, onChanged, label }: { st: StudentProfile; onReset: (
           <Detail k="Next of kin" v={st.nextOfKin || "—"} />
           <Detail k="Next of kin's number" v={st.nextOfKinPhone || "—"} />
           <div className="sm:col-span-2 flex flex-wrap items-center gap-2"><Tag st={st} />
-            {!st.photo ? <span className="text-xs text-amber-700 dark:text-amber-300">No face yet. Ask the student to open <strong>/face</strong> and add it (no registration needed).</span>
+            {!st.hasFace ? <span className="text-xs text-amber-700 dark:text-amber-300">{st.photo ? "Photo on file, but no face that can be matched yet." : "No face yet."} Ask the student to open <strong>/face</strong> (or Check my profile) and add it.</span>
               : st.faceSource === "student" ? <span className="text-xs text-muted-foreground">Face added by the student</span>
               : st.faceSource === "import" ? <span className="text-xs text-muted-foreground">Face from passport photo</span> : null}
           </div>
@@ -450,7 +450,7 @@ function ImportPanel({ onClose, onDone }: { onClose: () => void; onDone: () => v
         let descriptor: number[] = [], photo: string | null = null, problem: string | null = null;
         const link = get(r, "photo");
         const id = link ? driveFileId(link.split(/[,\s]+/)[0]) : null;
-        if (!id) problem = PHOTO_PROBLEM.no_link;
+        if (!id) problem = cols.photo < 0 ? NO_PHOTO_COLUMN : link ? NOT_A_DRIVE_LINK : PHOTO_PROBLEM.no_link;
         else {
           try {
             const d = await fetchDrivePhoto({ data: { accessToken: token, fileId: id } });
@@ -459,6 +459,7 @@ function ImportPanel({ onClose, onDone }: { onClose: () => void; onDone: () => v
               const bytes = Uint8Array.from(atob(d.base64), (c) => c.charCodeAt(0));
               const face = await photoToFace(bytes, d.contentType, d.name);
               descriptor = face.descriptor; photo = face.photo;
+              if (face.noFace) problem = PHOTO_PROBLEM.no_face;
             }
           } catch (e) {
             problem = PHOTO_PROBLEM[e instanceof Error ? e.message : ""] ?? PHOTO_PROBLEM.error;
@@ -526,6 +527,11 @@ function ImportPanel({ onClose, onDone }: { onClose: () => void; onDone: () => v
             </div>
           )}
           {missing.length > 0 && <p className="text-amber-700 dark:text-amber-300">Choose a column for: {missing.join(", ")}.</p>}
+          {cols.photo < 0 && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
+              <strong>No photo column chosen</strong>, so no pictures will be added. If your file has a column of Google Drive photo links, pick it under "Passport photo (Drive link)" above.
+            </p>
+          )}
           <div className="flex gap-2">
             <Button variant="ghost" className="h-11" onClick={() => setPhase("pick")}>Back</Button>
             <Button className="h-11 flex-1" disabled={missing.length > 0 || usable.length === 0} onClick={run}>Import {usable.length} students</Button>
@@ -551,9 +557,24 @@ function ImportPanel({ onClose, onDone }: { onClose: () => void; onDone: () => v
             <div>
               <p className="font-semibold">{problems.length} need attention</p>
               <p className="text-xs text-muted-foreground">They're on your list and can check in; their check-ins just can't be face-matched until this is fixed. Fix the photo and upload the list again, or ask them to register in the app.</p>
-              <ul className="mt-2 max-h-64 divide-y overflow-y-auto rounded-lg border">
-                {problems.map((p) => <li key={p.utme} className="px-3 py-2"><span className="font-medium">{p.name}</span> <span className="font-mono text-xs text-muted-foreground">{p.utme}</span><br /><span className="text-xs text-amber-700 dark:text-amber-300">{p.problem}</span></li>)}
-              </ul>
+              <div className="mt-2 space-y-2">
+                {groupProblems(problems).map(([reason, list]) => (
+                  <details key={reason} className="rounded-lg border" open={list.length <= 5}>
+                    <summary className="cursor-pointer list-none px-3 py-2.5">
+                      <span className="flex items-start gap-2">
+                        <span className="mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-amber-100 px-1.5 text-[11px] font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">{list.length}</span>
+                        <span>
+                          <span className="block font-medium text-amber-800 dark:text-amber-300">{reason}</span>
+                          {PHOTO_FIX[reason] && <span className="mt-0.5 block text-xs text-muted-foreground">{PHOTO_FIX[reason]}</span>}
+                        </span>
+                      </span>
+                    </summary>
+                    <ul className="max-h-48 divide-y overflow-y-auto border-t">
+                      {list.map((p) => <li key={p.utme} className="px-3 py-1.5 text-xs"><span className="font-medium">{p.name}</span> <span className="font-mono text-muted-foreground">{p.utme}</span></li>)}
+                    </ul>
+                  </details>
+                ))}
+              </div>
             </div>
           )}
           <p className="text-xs text-muted-foreground">Remember to set the Drive photo folder back to <strong>Restricted</strong>.</p>
@@ -562,6 +583,28 @@ function ImportPanel({ onClose, onDone }: { onClose: () => void; onDone: () => v
       )}
     </Sheet>
   );
+}
+
+const NO_PHOTO_COLUMN = "No photo column chosen";
+const NOT_A_DRIVE_LINK = "The photo cell isn't a Google Drive link";
+/** What the lecturer can do about each kind of photo problem. */
+const PHOTO_FIX: Record<string, string> = {
+  [NO_PHOTO_COLUMN]: "Upload the list again and, on the column screen, set \"Passport photo (Drive link)\" to the column with the photo links.",
+  [NOT_A_DRIVE_LINK]: "The photo column must hold links like https://drive.google.com/open?id=… (what Google Forms puts there).",
+  [PHOTO_PROBLEM.no_link]: "These rows have an empty photo cell: the student didn't upload one.",
+  [PHOTO_PROBLEM.not_shared]: "In Google Drive, right-click the form's \"(File responses)\" photo folder → Share → General access → Anyone with the link (Viewer). Then upload the list again; students already added are updated, not doubled.",
+  [PHOTO_PROBLEM.not_found]: "The file was deleted or moved in Drive. Ask the student to send the photo again.",
+  [PHOTO_PROBLEM.too_big]: "Photos must be under 12 MB.",
+  [PHOTO_PROBLEM.not_a_photo]: "The uploaded file isn't a picture or PDF.",
+  [PHOTO_PROBLEM.no_face]: "The photo shows on your Students page; the student adds their face once so check-ins can be matched.",
+  [PHOTO_PROBLEM.server_setup]: "In Vercel → Settings → Environment Variables, check VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are set for Production, then redeploy.",
+  [PHOTO_PROBLEM.not_signed_in]: "Your sign-in ran out. Sign out, sign in again and upload the list again.",
+  [PHOTO_PROBLEM.error]: "Google didn't send the file. Try the upload again in a few minutes.",
+};
+function groupProblems(rows: RowResult[]): [string, RowResult[]][] {
+  const m = new Map<string, RowResult[]>();
+  for (const r of rows) { const k = r.problem ?? ""; m.set(k, [...(m.get(k) ?? []), r]); }
+  return [...m.entries()].sort((a, b) => b[1].length - a[1].length);
 }
 
 function MatricPanel({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
