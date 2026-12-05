@@ -1821,6 +1821,19 @@ export async function addMyMatric(id: string, matric: string, deviceId: string):
   return m;
 }
 
+/** Lecturer only: remove many students at once (their attendance records are kept). */
+export async function deleteStudents(matrics: string[]): Promise<number> {
+  if (!supabase || matrics.length === 0) return 0;
+  let done = 0;
+  for (let i = 0; i < matrics.length; i += 200) {
+    const part = matrics.slice(i, i + 200);
+    const { error } = await supabase.from("students").delete().in("matric_number", part);
+    if (error) throw new Error(error.message);
+    done += part.length;
+  }
+  return done;
+}
+
 /** Lecturer only: remove a registration so the student can register again. */
 export async function deleteStudent(matric: string): Promise<void> {
   if (!supabase) return;

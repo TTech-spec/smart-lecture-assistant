@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  defaultSettings, deleteStudent, fetchSettingsFromSupabase, fetchStudents, importStudents, loadSettings, matricErrorText, saveSettings, setMatricNumbers,
+  defaultSettings, deleteStudent, deleteStudents, fetchSettingsFromSupabase, fetchStudents, importStudents, loadSettings, matricErrorText, saveSettings, setMatricNumbers,
   type ImportStudent, type MatricProblem, type StudentProfile,
 } from "@/lib/attendance-store";
 import {
@@ -94,6 +94,33 @@ function StudentsPage() {
   const narrowed = Boolean(dept || gender);
   const resets = students.filter((s) => s.status === "reset_requested");
 
+  // With a search, filter or tab on, Clear removes only the students shown
+  const scoped = Boolean(q.trim() || dept || gender || filter !== "all");
+  const toClear = scoped ? filtered : students;
+  const [clearing, setClearing] = useState(false);
+  async function clearList() {
+    const n = toClear.length;
+    if (!n) return;
+    const what = scoped ? `the ${n} student${n === 1 ? "" : "s"} shown` : `all ${n} student${n === 1 ? "" : "s"} on your list`;
+    const ok = await askConfirm(
+      `Remove ${what}? Their attendance records are kept, but their details, photos and faces are deleted. This can't be undone; you can upload the list again.`,
+      { okText: `Remove ${n} student${n === 1 ? "" : "s"}` },
+    );
+    if (!ok) return;
+    setClearing(true);
+    try {
+      const gone = new Set(toClear.map((s) => s.matricNumber));
+      await deleteStudents([...gone]);
+      setStudents((all) => all.filter((s) => !gone.has(s.matricNumber)));
+      toast.success(`${n} student${n === 1 ? "" : "s"} removed.`);
+    } catch (e) {
+      toast.error(friendlyError(e, "Couldn't clear the list."));
+      load();
+    } finally {
+      setClearing(false);
+    }
+  }
+
   async function reset(st: StudentProfile) {
     const imported = st.source === "imported";
     const ok = await askConfirm(imported
@@ -120,6 +147,11 @@ function StudentsPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button variant="outline" className="h-10 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+            onClick={clearList} disabled={clearing || toClear.length === 0} data-tour="students-clear">
+            {clearing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
+            {scoped ? `Clear ${toClear.length} shown` : "Clear list"}
+          </Button>
           <Button variant="outline" className="h-10" onClick={() => setPanel("import")}><Upload className="mr-2 h-4 w-4" /> Upload student list</Button>
           <Button className="h-10" onClick={() => setPanel("matric")}><FileUp className="mr-2 h-4 w-4" /> Upload matric numbers</Button>
         </div>
@@ -172,7 +204,7 @@ function StudentsPage() {
             </span>
             <button type="button" onClick={() => { setDept(""); setGender(""); }}
               className="inline-flex h-9 items-center gap-1 rounded-full px-3 text-sm font-medium text-primary hover:bg-secondary">
-              <X className="h-3.5 w-3.5" /> Clear
+              <X className="h-3.5 w-3.5" /> Clear filters
             </button>
           </div>
         )}
