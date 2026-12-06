@@ -24,7 +24,7 @@ export const Route = createFileRoute("/admin/students")({
   component: StudentsPage,
 });
 
-type Filter = "all" | "no_matric" | "by_student" | "no_face";
+type Filter = "all" | "no_matric" | "by_student" | "no_face" | "mismatch";
 
 const NO_DEPT = "__none__";
 /** "Computer  Science " and "computer science" are the same department. */
@@ -82,6 +82,7 @@ function StudentsPage() {
   const byStudent = students.filter((s) => s.matricSource === "student");
   const noFace = students.filter((s) => !s.hasFace);
   // Check faces: no face yet, or a face read from a photo the lecturer uploaded
+  const mismatch = students.filter((s) => s.faceSource === "mismatch");
   const toCheck = students.filter((s) => !s.hasFace || s.faceSource === "import");
   // Departments as typed on the list, grouped ignoring case and extra spaces
   const departments = useMemo(() => {
@@ -103,13 +104,13 @@ function StudentsPage() {
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const base = filter === "no_matric" ? noMatric : filter === "by_student" ? byStudent : filter === "no_face" ? noFace : students;
+    const base = filter === "no_matric" ? noMatric : filter === "by_student" ? byStudent : filter === "no_face" ? noFace : filter === "mismatch" ? mismatch : students;
     return base.filter((st) =>
       (!dept || (dept === NO_DEPT ? !deptKey(st.department) : deptKey(st.department) === dept))
       && (!gender || (st.gender || "") === gender)
       && (!s || st.fullName.toLowerCase().includes(s) || st.matricNumber.toLowerCase().includes(s)
         || (st.utmeRegNo ?? "").toLowerCase().includes(s) || st.department.toLowerCase().includes(s)));
-  }, [students, q, filter, noMatric, byStudent, noFace, dept, gender]);
+  }, [students, q, filter, noMatric, byStudent, noFace, mismatch, dept, gender]);
   const narrowed = Boolean(dept || gender);
   const resets = students.filter((s) => s.status === "reset_requested");
 
@@ -181,7 +182,7 @@ function StudentsPage() {
       <ProfileCheckSwitch />
 
       <div className="mt-5 flex flex-wrap items-center gap-2">
-        {([["all", `All (${students.length})`], ["no_matric", `No matric yet (${noMatric.length})`], ["by_student", `Added by student (${byStudent.length})`], ["no_face", `No face yet (${noFace.length})`]] as [Filter, string][]).map(([k, label]) => (
+        {([["all", `All (${students.length})`], ["no_matric", `No matric yet (${noMatric.length})`], ["by_student", `Added by student (${byStudent.length})`], ["no_face", `No face yet (${noFace.length})`], ...(mismatch.length ? [["mismatch", `Face didn't match (${mismatch.length})`]] : [])] as [Filter, string][]).map(([k, label]) => (
           <button key={k} type="button" onClick={() => setFilter(k)} aria-pressed={filter === k}
             className={`h-9 rounded-full px-3.5 text-sm ${filter === k ? "bg-foreground font-semibold text-background" : "border bg-card"}`}>{label}</button>
         ))}
@@ -394,6 +395,7 @@ function Row({ st, onReset, onChanged, label }: { st: StudentProfile; onReset: (
           <Detail k="Next of kin's number" v={st.nextOfKinPhone || "—"} />
           <div className="sm:col-span-2 flex flex-wrap items-center gap-2"><Tag st={st} />
             {!st.hasFace ? <span className="text-xs text-amber-700 dark:text-amber-300"><strong>Needs to verify their face.</strong> {(st.photo ?? shownPhoto) ? "The face in their photo couldn't be read." : "No photo or face on file."} They'll be asked at check-in and in Check my profile, or send them to <strong>/face</strong>.</span>
+              : st.faceSource === "mismatch" ? <span className="text-xs text-amber-700 dark:text-amber-300"><strong>Live scan didn't match the picture on file.</strong> They've been asked to scan again. If the picture on file is wrong or unclear, <button type="button" className="font-semibold underline" onClick={async () => { try { await clearUploadedFace(st.matricNumber); toast.success("Old face cleared. They can now scan afresh."); onChanged(); } catch (e) { toast.error(friendlyError(e, "Couldn't clear it.")); } }}>clear the old face</button> so they can scan afresh.</span>
               : st.faceSource === "student" ? <span className="text-xs text-muted-foreground">Face added by the student</span>
               : st.faceSource === "import" ? <span className="text-xs text-muted-foreground">Face from passport photo</span> : null}
           </div>

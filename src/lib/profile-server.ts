@@ -56,68 +56,73 @@ export const setMyLevel = createServerFn({ method: "POST" })
     return e2 ? { ok: false, reason: "error" } : { ok: true };
   });
 
+type FaceState = "none" | "confirm" | "verified";
+// A face the student scanned live themselves ("student") or already confirmed
+// ("registered") is settled. Anything else on file (read from an uploaded
+// photo, an older registration, or a scan that didn't match) must be
+// confirmed with a live scan.
+const settled = (source: unknown) => source === "student" || source === "registered";
+const hasFace = (d: unknown) => Array.isArray(d) && d.length === 128;
+
 /**
- * Where the student's saved face came from: "none" (no face yet), "import"
- * (read from a photo the lecturer uploaded, so it must be verified with a live
- * scan) or "verified" (the student scanned it themselves).
+ * Does this student still need to confirm their face? "none" = no face on
+ * file, "confirm" = there's a face that a live scan must be compared with,
+ * "verified" = done.
  */
 export const getMyFaceStatus = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ id: z.string().trim().min(5).max(40) }).parse(d))
-  .handler(async ({ data }): Promise<{ ok: true; face: "none" | "import" | "verified" } | { ok: false; reason: "not_found" | "not_configured" | "error" }> => {
+  .handler(async ({ data }): Promise<{ ok: true; face: FaceState; fromUpload: boolean } | { ok: false; reason: "not_found" | "not_configured" | "error" }> => {
     let admin;
     try { admin = adminClient(); } catch { return { ok: false, reason: "not_configured" }; }
     const key = data.id.toUpperCase().replace(/\s+/g, "");
     if (!/^[A-Z0-9/.-]+$/.test(key)) return { ok: false, reason: "not_found" };
-    const { data: rows, error } = await admin.from("students").select("descriptor, face_source")
+    const { data: rows, error } = await admin.from("students").select("descriptor, face_source, source")
       .or(`matric_number.eq.${key},utme_reg_no.eq.${key}`).limit(1);
     if (error) return { ok: false, reason: "error" };
     const st = rows?.[0];
     if (!st) return { ok: false, reason: "not_found" };
-    const has = Array.isArray(st.descriptor) && st.descriptor.length === 128;
-    return { ok: true, face: !has ? "none" : st.face_source === "import" ? "import" : "verified" };
+    return { ok: true, face: !hasFace(st.descriptor) ? "none" : settled(st.face_source) ? "verified" : "confirm", fromUpload: st.face_source === "import" || st.source === "imported" };
   });
 
-const MATCH = 0.45; // same threshold as add_my_face / register_student
+const MATCH = 0.55; // same as FACE_MATCH_THRESHOLD used at check-in
 function dist(a: number[], b: number[]) { let s = 0; for (let i = 0; i < 128; i++) { const d = a[i] - b[i]; s += d * d; } return Math.sqrt(s); }
 
 /**
- * Replace a face read from an uploaded photo with the student's own live
- * scan. Same rules as adding a face: their phone, and a face that isn't
- * already saved for someone else.
+ * Compare a live scan with the face on file. If they match, the student is
+ * confirmed (a face read from an uploaded photo is replaced by the clearer
+ * live one). If they don't, nothing is replaced: the record is marked so the
+ * lecturer can see it, and the student is asked to scan again.
  */
-export const reverifyMyFace = createServerFn({ method: "POST" })
+export const confirmMyFace = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({
     id: z.string().trim().min(5).max(40),
     device: z.string().trim().min(1).max(80),
     descriptor: z.array(z.number().finite()).length(128),
     photo: z.string().max(200000).regex(/^data:image\/(jpeg|png|webp);base64,/),
   }).parse(d))
-  .handler(async ({ data }): Promise<{ ok: true; fullName: string; matricNumber: string } | { ok: false; reason: "not_found" | "verified" | "wrong_phone" | "face_exists" | "not_configured" | "error" }> => {
+  .handler(async ({ data }): Promise<{ ok: true; fullName: string; matricNumber: string } | { ok: false; reason: "not_found" | "no_face" | "no_match" | "not_configured" | "error" }> => {
     let admin;
     try { admin = adminClient(); } catch { return { ok: false, reason: "not_configured" }; }
     const key = data.id.toUpperCase().replace(/\s+/g, "");
     if (!/^[A-Z0-9/.-]+$/.test(key)) return { ok: false, reason: "not_found" };
-    const { data: rows, error } = await admin.from("students").select("matric_number, full_name, descriptor, face_source, device_id")
+    const { data: rows, error } = await admin.from("students").select("matric_number, full_name, descriptor, face_source, device_id, source")
       .or(`matric_number.eq.${key},utme_reg_no.eq.${key}`).limit(1);
     if (error) return { ok: false, reason: "error" };
     const st = rows?.[0];
     if (!st) return { ok: false, reason: "not_found" };
-    const has = Array.isArray(st.descriptor) && st.descriptor.length === 128;
-    if (has && st.face_source !== "import") return { ok: false, reason: "verified" };
-    if (st.device_id && st.device_id !== data.device) return { ok: false, reason: "wrong_phone" };
-    // Is this face already saved for another student? (only id + face, a page at a time)
-    for (let from = 0; ; from += 1000) {
-      const { data: page, error: e } = await admin.from("students").select("matric_number, descriptor")
-        .neq("matric_number", st.matric_number).range(from, from + 999);
-      if (e) return { ok: false, reason: "error" };
-      for (const o of page || []) {
-        if (Array.isArray(o.descriptor) && o.descriptor.length === 128 && dist(o.descriptor as number[], data.descriptor) < MATCH) return { ok: false, reason: "face_exists" };
-      }
-      if (!page || page.length < 1000) break;
+    if (!hasFace(st.descriptor)) return { ok: false, reason: "no_face" };
+    const done = { ok: true as const, fullName: st.full_name || "", matricNumber: st.matric_number };
+    if (settled(st.face_source)) return done;
+    const now = new Date().toISOString();
+    if (dist(st.descriptor as number[], data.descriptor) > MATCH) {
+      if (st.face_source !== "mismatch") await admin.from("students").update({ face_source: "mismatch", updated_at: now }).eq("matric_number", st.matric_number);
+      return { ok: false, reason: "no_match" };
     }
-    const { error: e2 } = await admin.from("students").update({
-      descriptor: data.descriptor, photo: data.photo, device_id: data.device,
-      face_source: "student", status: "active", updated_at: new Date().toISOString(),
-    }).eq("matric_number", st.matric_number);
-    return e2 ? { ok: false, reason: "error" } : { ok: true, fullName: st.full_name || "", matricNumber: st.matric_number };
+    // Same person. A face from an uploaded photo is swapped for the live scan;
+    // a registered student's own face stays as it is.
+    const fromUpload = st.face_source === "import" || st.source === "imported";
+    const { error: e2 } = await admin.from("students").update(fromUpload
+      ? { descriptor: data.descriptor, photo: data.photo, device_id: st.device_id || data.device, face_source: "student", status: "active", updated_at: now }
+      : { face_source: "registered", updated_at: now }).eq("matric_number", st.matric_number);
+    return e2 ? { ok: false, reason: "error" } : done;
   });

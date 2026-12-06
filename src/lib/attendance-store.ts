@@ -1607,7 +1607,7 @@ export type StudentProfile = {
   matricAddedAt?: string | null;
   /** A face is on file (imported students may not have one yet) */
   hasFace?: boolean;
-  faceSource?: "import" | "student" | "registered" | null;
+  faceSource?: "import" | "student" | "registered" | "mismatch" | null;
   /** Last change on the server (for light refreshes) */
   updatedAt?: string | null;
 };
@@ -1843,7 +1843,7 @@ export type ProfileCheckResult = {
   /** No level (100, 200…) on file yet */
   needsLevel: boolean;
   hasFace: boolean;
-  /** The face on file was read from a photo the lecturer uploaded: verify it with a live scan */
+  /** There's a face on file that hasn't been confirmed yet: a live scan is compared with it */
   faceFromUpload?: boolean;
 };
 
@@ -1941,7 +1941,7 @@ export async function clearUploadedFace(matric: string): Promise<void> {
   if (!supabase) throw new Error("Database not configured.");
   const { error } = await supabase.from("students")
     .update({ descriptor: [], face_source: null, updated_at: new Date().toISOString() })
-    .eq("matric_number", matric).eq("face_source", "import");
+    .eq("matric_number", matric).in("face_source", ["import", "mismatch"]);
   if (error) throw new Error(error.message);
 }
 

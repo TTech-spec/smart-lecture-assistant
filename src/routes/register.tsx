@@ -1,3 +1,4 @@
+import { confirmMyFace } from "@/lib/profile-server";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { studentError } from "@/lib/friendly-error";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -101,6 +102,8 @@ function RegisterPage() {
         descriptor: r.descriptor,
         photo: r.photo,
       });
+      // A fresh registration is a live scan already: mark it confirmed
+      void confirmMyFace({ data: { id: form.matricNumber.trim().toUpperCase(), device: deviceId, descriptor: r.descriptor, photo: r.photo } }).catch(() => null);
       setSavedName(form.fullName.trim().split(" ")[0]);
       setStep(3);
     } catch (err) {

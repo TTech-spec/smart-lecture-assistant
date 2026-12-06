@@ -117,7 +117,7 @@ async function lookupWithFace(id: string): Promise<ProfileCheckResult | null> {
   const p = await lookupProfileLive(id);
   if (p?.hasFace) {
     const s = await getMyFaceStatus({ data: { id: p.key } }).catch(() => null);
-    if (s?.ok && s.face === "import") p.faceFromUpload = true;
+    if (s?.ok && s.face === "confirm") p.faceFromUpload = true;
   }
   return p;
 }
@@ -181,8 +181,8 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
         {step === "face" && (
           <>
             <p className="mt-1 text-sm text-muted-foreground">{p.faceFromUpload
-              ? "Your face was taken from a photo your lecturer uploaded, which may not be clear enough. Verify it with a live scan so your check-ins match you."
-              : "Your lecturer doesn't have a face for you that check-ins can be matched to."} Scan your face once: it takes about 30 seconds, hold still, then turn your head.</p>
+              ? "We need to confirm it's really you. Scan your face and we'll compare it with the picture on file. It takes about 30 seconds: hold still, then turn your head."
+              : "Your lecturer doesn't have a face for you that check-ins can be matched to. Scan your face once: it takes about 30 seconds, hold still, then turn your head."}</p>
             <Link to="/face" search={{ id: p.key }} onClick={onClose}
               className="mt-5 flex h-12 w-full items-center justify-center gap-1.5 rounded-full bg-primary text-[15px] font-semibold text-primary-foreground">
               <ScanFace className="h-4 w-4" /> Verify my face now

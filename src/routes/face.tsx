@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { FaceScan, type FaceScanResult } from "@/components/FaceScan";
 import { addMyFace, fetchStudentProfile, getDeviceId, type StudentProfile } from "@/lib/attendance-store";
 import { preloadFaceModels } from "@/lib/face";
-import { getMyFaceStatus, reverifyMyFace } from "@/lib/profile-server";
+import { confirmMyFace, getMyFaceStatus } from "@/lib/profile-server";
 
 export const Route = createFileRoute("/face")({
   validateSearch: (s: Record<string, unknown>) => ({ id: typeof s.id === "string" ? s.id : "" }),
@@ -16,11 +16,10 @@ export const Route = createFileRoute("/face")({
 
 const REDO_ERROR: Record<string, string> = {
   not_found: "We can't find that number on your lecturer's list.",
-  verified: "Your face is already verified, so you're all set. Just check in.",
-  wrong_phone: "Your record is linked to another phone. Use that phone, or ask your lecturer to reset it.",
-  face_exists: "This face is already saved for another student. Ask your lecturer if this is a mistake.",
-  not_configured: "We couldn't save your face just now. Try again later.",
-  error: "We couldn't save your face. Try again.",
+  no_face: "There's no face on file to compare with. Go back and try again.",
+  no_match: "Your face didn't match the picture on file. Scan again in good light, facing the camera, with nothing covering your face.",
+  not_configured: "We couldn't check your face just now. Try again later.",
+  error: "We couldn't check your face. Try again.",
 };
 
 /**
@@ -35,8 +34,9 @@ function AddFacePage() {
   const [step, setStep] = useState<"number" | "scan" | "saving" | "done">("number");
   const [error, setError] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
-  // The face on file came from a photo the lecturer uploaded: replace it with a live scan
+  // There's a face on file that isn't confirmed yet: the live scan is compared with it
   const [redo, setRedo] = useState(false);
+  const [misses, setMisses] = useState(0);
 
   async function find(e: React.FormEvent) {
     e.preventDefault();
@@ -49,7 +49,7 @@ function AddFacePage() {
     let again = false;
     if (p.hasFace) {
       const st = await getMyFaceStatus({ data: { id: p.matricNumber } }).catch(() => null);
-      again = !!st?.ok && st.face === "import";
+      again = !!st?.ok && st.face === "confirm";
       if (!again) return setError("Your face is already on file, so you're all set. Just check in.");
     }
     setRedo(again);
@@ -62,8 +62,12 @@ function AddFacePage() {
     setStep("saving");
     try {
       if (redo) {
-        const res = await reverifyMyFace({ data: { id: student.matricNumber, device: deviceId, descriptor: r.descriptor, photo: r.photo } });
-        if (!res.ok) throw new Error(REDO_ERROR[res.reason]);
+        const res = await confirmMyFace({ data: { id: student.matricNumber, device: deviceId, descriptor: r.descriptor, photo: r.photo } });
+        if (!res.ok) {
+          const n = res.reason === "no_match" ? misses + 1 : misses;
+          setMisses(n);
+          throw new Error(REDO_ERROR[res.reason] + (res.reason === "no_match" && n >= 3 ? " If it keeps failing, tell your lecturer: they can clear the old picture so you can scan afresh." : ""));
+        }
       } else {
         await addMyFace(student.matricNumber, deviceId, r.descriptor, r.photo);
       }
@@ -72,7 +76,7 @@ function AddFacePage() {
       setError(e instanceof Error ? e.message : "We couldn't save your face. Try again.");
       setStep("number");
     }
-  }, [student, deviceId, redo]);
+  }, [student, deviceId, redo, misses]);
 
   return (
     <div className="min-h-[100svh] bg-background">
@@ -82,7 +86,7 @@ function AddFacePage() {
         {step === "done" ? (
           <div className="mt-16 flex flex-col items-center text-center">
             <span className="flex h-20 w-20 items-center justify-center rounded-full bg-primary text-primary-foreground"><CheckCircle2 className="h-10 w-10" /></span>
-            <h1 className="mt-5 text-[28px] font-bold leading-8">Face added{student ? `, ${student.fullName.split(" ")[0]}` : ""}</h1>
+            <h1 className="mt-5 text-[28px] font-bold leading-8">{redo ? "Face confirmed" : "Face added"}{student ? `, ${student.fullName.split(" ")[0]}` : ""}</h1>
             <p className="mt-2 text-base text-muted-foreground">Your check-ins will now be matched to your face. Nothing else to do.</p>
             <Button asChild className="mt-8 h-[52px] w-full rounded-full text-base"><Link to="/">Done</Link></Button>
           </div>
@@ -103,10 +107,10 @@ function AddFacePage() {
               <p className="mt-1 font-mono text-xs text-muted-foreground">{student.matricNumber}</p>
             </div>
             <p className="mt-4 text-sm text-muted-foreground">{redo
-              ? "Your face was taken from a photo your lecturer uploaded. Verify it with a live scan, on the phone you'll check in with, so your check-ins match you."
+              ? "We need to confirm it's really you. Scan your face and we'll compare it with the picture on file."
               : "Your details are already on your lecturer's list. You only need to add your face, on the phone you'll check in with."}</p>
             {error && <p className="mt-3 text-sm font-medium text-red-700 dark:text-red-400">{error}</p>}
-            <Button className="mt-6 h-[52px] w-full rounded-full text-base" onClick={() => { setError(null); setStep("scan"); }}>Yes, scan my face</Button>
+            <Button className="mt-6 h-[52px] w-full rounded-full text-base" onClick={() => { setError(null); setStep("scan"); }}>{misses > 0 ? "Scan again" : "Yes, scan my face"}</Button>
             <Button variant="ghost" className="mt-2 h-12 w-full rounded-full" onClick={() => { setStudent(null); setError(null); }}>That's not me</Button>
           </div>
         ) : (
