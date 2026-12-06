@@ -48,7 +48,8 @@ import { CheckInErrorScreen } from "@/components/CheckInErrorScreen";
 import { RoomProofSheet } from "@/components/RoomProofSheet";
 import { QrCode } from "@/components/QrCode";
 import { uploadCheckinPhoto, withTimeout, shrinkInlinePhoto } from "@/lib/checkin-photos";
-import { analyseFace, faceDistance, FACE_MATCH_THRESHOLD, preloadFaceModels } from "@/lib/face";
+import { analyseFace, faceDistance, FACE_MATCH_THRESHOLD, frameJpeg, preloadFaceModels } from "@/lib/face";
+import { attachServerFace, checkServerFace } from "@/lib/face-server";
 import { StampedSelfie, type GpsStats } from "@/components/StampedSelfie";
 import type { StampInfo } from "@/lib/photo-stamp";
 
@@ -146,7 +147,8 @@ function AttendTokenPage() {
   const [helpState, setHelpState] = useState<"waiting" | "declined" | "expired" | "failed">("waiting");
   const [helpBusy, setHelpBusy] = useState(false);
   // Face comparison of the selfie against the registered face
-  const [face, setFace] = useState<{ state: "checking" | "match" | "mismatch" | "noface"; distance?: number } | null>(null);
+  // server: the face server's verdict, when it answered (it overrides the phone's for display)
+  const [face, setFace] = useState<{ state: "checking" | "match" | "mismatch" | "noface"; distance?: number; server?: boolean } | null>(null);
   const [roomCode, setRoomCode] = useState("");
   // Set when the student scanned the projector QR: the code is filled in for them
   const [roomPass, setRoomPass] = useState<string | null>(null);
@@ -280,9 +282,13 @@ function AttendTokenPage() {
   // here, and sent to the server so one face can't check in under two names
   const selfieDescRef = useRef<number[] | null>(null);
   const selfieJobRef = useRef<Promise<unknown> | null>(null);
+  // The selfie as a full-frame JPEG for the face server (sent again after the check-in is saved)
+  const serverImageRef = useRef<string | null>(null);
   useEffect(() => {
     selfieDescRef.current = null;
+    serverImageRef.current = null;
     if (!photo) { setFace(null); return; }
+    try { serverImageRef.current = frameJpeg(photo.frame); } catch { /* phone reader only */ }
     const hasFace = !!profile && profile.descriptor.length === 128;
     let cancelled = false;
     if (hasFace) setFace({ state: "checking" }); else setFace(null);
@@ -293,9 +299,19 @@ function AttendTokenPage() {
         selfieDescRef.current = Array.from(f.descriptor);
         if (!hasFace) return;
         const d = faceDistance(f.descriptor, profile!.descriptor);
-        setFace({ state: d <= FACE_MATCH_THRESHOLD ? "match" : "mismatch", distance: d });
+        setFace((cur) => cur?.server ? { ...cur, distance: d } : { state: d <= FACE_MATCH_THRESHOLD ? "match" : "mismatch", distance: d });
       })
-      .catch(() => { if (!cancelled && hasFace) setFace({ state: "noface" }); });
+      .catch(() => { if (!cancelled && hasFace) setFace((cur) => cur?.server ? cur : { state: "noface" }); });
+    // Second opinion from our face server. If it's asleep or slow, the phone's answer stands.
+    const img = serverImageRef.current;
+    if (hasFace && img) {
+      checkServerFace({ data: { id: profile!.matricNumber, image: img } })
+        .then((s) => {
+          if (cancelled || (s.status !== "match" && s.status !== "mismatch")) return;
+          setFace((cur) => ({ state: s.status as "match" | "mismatch", distance: cur?.distance, server: true }));
+        })
+        .catch(() => null);
+    }
     return () => { cancelled = true; };
   }, [photo, profile]);
 
@@ -426,7 +442,10 @@ function AttendTokenPage() {
     };
     lastInputRef.current = input;
     setBusyNote(null);
-    return submitAttendance(input);
+    const saved = await submitAttendance(input);
+    // Face server: check the saved selfie and note the result on the record (background, never blocks)
+    if (serverImageRef.current) void attachServerFace({ data: { recordId: saved.id, image: serverImageRef.current } }).catch(() => null);
+    return saved;
   }
 
   /**
