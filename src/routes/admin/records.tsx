@@ -30,6 +30,7 @@ import { VoiceAssistant } from "@/components/VoiceAssistant";
 import { AskAiChat, type AiRow } from "@/components/AskAiChat";
 import { checkStatus, serverFaceMark, StatusPill } from "@/components/admin/ui";
 import { supabase } from "@/lib/supabase";
+import { FaceServerStatus } from "@/components/admin/FaceServerStatus";
 
 export const Route = createFileRoute("/admin/records")({
   head: () => ({ meta: [{ title: "Attendance records — Attendly" }] }),
@@ -827,6 +828,7 @@ function RecordsPage() {
         )}
       </div>
 
+      <FaceServerStatus />
       <FaceServerSummary records={shown} />
 
       {/* ── List ── */}
