@@ -106,8 +106,8 @@ export function FaceScan({ onDone }: { onDone: (r: FaceScanResult) => void }) {
           try {
             f = await analyseFace(v, { withDescriptor: current === "hold" && capturing, strong: true });
           } catch (err) {
-            // A fingerprint failure on this phone's GPU: fall back to the slower CPU path
-            if (current === "hold" && capturing && ++descriptorErrors === 3) await switchToCpuBackend();
+            // The reader keeps failing on this phone's GPU (at any step): fall back to the slower CPU path
+            if (++descriptorErrors === 3) await switchToCpuBackend();
             console.warn("Face scan frame failed:", err);
           }
           setFaceSeen(Boolean(f));

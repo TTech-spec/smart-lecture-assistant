@@ -70,6 +70,12 @@ export function loadStrongModels(): Promise<boolean> {
   }
   return strongPromise;
 }
+/**
+ * Off: on real phones the scan got stuck on "Looking for face" after the
+ * stronger finder was added (its 6 MB of weights are too much for some phone
+ * GPUs). Nothing below is downloaded or run while this is false.
+ */
+const STRONG_READER = false;
 let strongReady = false;
 let strongTrouble = 0;   // bad tries in a row with the stronger finder
 let strongOff = false;   // this phone can't run it: use the fast reader
@@ -86,7 +92,7 @@ export async function switchToCpuBackend(): Promise<void> {
 export function preloadFaceModels(opts: { strong?: boolean } = {}): void {
   if (typeof window === "undefined") return;
   loadFaceApi().catch(() => { /* retried when the scan starts */ });
-  if (opts.strong) loadStrongModels().then(() => { strongReady = true; }, () => { /* fast reader is used instead */ });
+  if (opts.strong && STRONG_READER) loadStrongModels().then(() => { strongReady = true; }, () => { /* fast reader is used instead */ });
 }
 
 export type FaceFrame = {
