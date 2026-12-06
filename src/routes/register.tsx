@@ -114,6 +114,7 @@ function RegisterPage() {
         deviceId,
         descriptor: r.descriptor,
         photo: r.photo,
+        serverPhoto: r.serverPhoto,
       });
       // A fresh registration is a live scan already: mark it confirmed
       void confirmMyFace({ data: { id: form.matricNumber.trim().toUpperCase(), device: deviceId, descriptor: r.descriptor, photo: r.photo } })
@@ -128,7 +129,7 @@ function RegisterPage() {
         const onList = await lookupProfileLive(m).catch(() => null);
         if (onList && !onList.hasFace) {
           try {
-            const done = await addMyFace(m, deviceId, r.descriptor, r.photo);
+            const done = await addMyFace(m, deviceId, r.descriptor, r.photo, r.serverPhoto);
             enrollOnServer(m, r);
             setSavedName((done.fullName || onList.fullName).split(" ")[0]);
             setStep(3);

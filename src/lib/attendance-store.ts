@@ -1634,12 +1634,16 @@ export class RegisterError extends Error {
 export async function registerStudent(input: {
   fullName: string; matricNumber: string; department: string; level: string;
   phone: string; gender: Gender; deviceId: string; descriptor: number[]; photo: string;
+  /** The scan's full frame: only used if the face must be looked at again by the face server */
+  serverPhoto?: string;
 }): Promise<void> {
   if (!supabase) throw new RegisterError("not_configured", "Database not configured.");
   // The lecturer may have closed registration while this student was filling in the form
   const live = await fetchSettingsFromSupabase();
   if (live?.registrationEnabled === false) throw new RegisterError("closed", "Registration is closed.");
-  const { error } = await supabase.rpc("register_student", { p: input });
+  const { serverPhoto: _frame, ...forDb } = input; // the big frame never goes to the database
+  void _frame;
+  const { error } = await supabase.rpc("register_student", { p: forDb });
   if (error) {
     const m = error.message.match(/(invalid|matric_taken|device_taken|face_exists)(?::([^\s"]+))?/);
     if (m && m[1] === "face_exists") {
@@ -1648,7 +1652,8 @@ export async function registerStudent(input: {
       const again = await registerAfterFaceClash({ data: input }).catch(() => null);
       if (again?.ok) { try { localStorage.setItem("att.student.matric", input.matricNumber.toUpperCase()); } catch { /* ignore */ } return; }
       if (again && again.reason === "on_list") throw new RegisterError("on_list", again.name, again.hint);
-      if (again && again.reason === "face_exists") throw new RegisterError("face_exists", error.message, again.hint, "F1");
+      // F2: our face server also says it's the same person. F1: only the phone reader says so (face server couldn't check).
+      if (again && again.reason === "face_exists") throw new RegisterError("face_exists", error.message, again.hint, again.byServer ? "F2" : "F1");
       if (again && (again.reason === "matric_taken" || again.reason === "device_taken" || again.reason === "closed")) throw new RegisterError(again.reason, error.message);
     }
     // F0: the second look could not run on the server, so this is the database's wider check
@@ -1838,12 +1843,12 @@ export const FACE_ERROR: Record<string, string> = {
 };
 
 /** Student on the lecturer's list: add their face without registering. */
-export async function addMyFace(id: string, deviceId: string, descriptor: number[], photo: string): Promise<{ matricNumber: string; fullName: string }> {
+export async function addMyFace(id: string, deviceId: string, descriptor: number[], photo: string, serverPhoto?: string): Promise<{ matricNumber: string; fullName: string }> {
   if (!supabase) throw new Error("Database not configured.");
   const { data, error } = await supabase.rpc("add_my_face", { p_id: id.trim(), p_device: deviceId, p_descriptor: descriptor, p_photo: photo });
   if (error && error.message.includes("face_exists")) {
     // Same second look as registration: uploaded passport photos don't count as a clash
-    const again = await addFaceAfterClash({ data: { id: id.trim(), device: deviceId, descriptor, photo } }).catch(() => null);
+    const again = await addFaceAfterClash({ data: { id: id.trim(), device: deviceId, descriptor, photo, serverPhoto } }).catch(() => null);
     if (again?.ok) {
       try { localStorage.setItem("att.student.matric", again.matricNumber); } catch { /* ignore */ }
       return { matricNumber: again.matricNumber, fullName: again.fullName };

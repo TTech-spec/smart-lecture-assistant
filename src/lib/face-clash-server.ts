@@ -9,11 +9,18 @@
  *    names agree)                                   → a real duplicate, refused
  *  - it matches an uploaded photo with the same name → they're already on the list
  *  - it only matches other people's uploaded photos  → not a real clash, saved
+ * Third look (face server): the phone's face reader often puts two different
+ * students close together. When the scan's full photo came along, our face
+ * server (a stronger reader) compares the new face with each student it
+ * supposedly clashes with. Only if the face server also says "same person"
+ * is it refused (code F2). If the face server can't be reached or can't read
+ * a photo, the phone reader's verdict stands (code F1), as before.
  * Done with the service role key (no SQL to run).
  */
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { adminClient } from "./payments-adapters.server";
+import { callFace } from "./face-call.server";
 
 const SAME_FACE = 0.45; // same limit the database uses
 // In a big class, different students often land under SAME_FACE of each other
@@ -37,11 +44,45 @@ const scannedLive = (r: Row) => r.source !== "imported" || r.face_source === "st
 
 type Clash =
   | { kind: "none" }
-  | { kind: "live"; hint: string }                                   // really another student's own face
+  | { kind: "live"; hint: string; byServer: boolean }                // really another student's own face
   | { kind: "on_list"; key: string; name: string; hint: string };    // their own uploaded photo
 
-async function findClash(admin: ReturnType<typeof adminClient>, descriptor: number[], fullName: string, except?: string): Promise<Clash | "error"> {
-  let live: { d: number; r: Row } | null = null;
+// Face server (SFace): cosine similarity, higher = more alike. Different people
+// sit well below this; the same person scanned twice sits well above.
+const SERVER_SAME = 0.4;
+type Embed = { ok: true; embedding: number[] } | { ok: false; code: string };
+const isEmb = (v: unknown): v is number[] => Array.isArray(v) && v.length === 128;
+function cosine(a: number[], b: number[]) { let d = 0, x = 0, y = 0; for (let i = 0; i < 128; i++) { d += a[i] * b[i]; x += a[i] * a[i]; y += b[i] * b[i]; } return x && y ? d / Math.sqrt(x * y) : 0; }
+
+/**
+ * Ask the face server whether the new scan really is one of these students.
+ * Returns the student it matches, "none" if it matches nobody, or "unsure"
+ * when the server couldn't settle it (asleep, or a stored photo it can't read).
+ */
+async function serverLook(admin: ReturnType<typeof adminClient>, serverPhoto: string | undefined, suspects: Row[]): Promise<Row | "none" | "unsure"> {
+  if (!serverPhoto || !suspects.length) return "unsure";
+  const mine = await callFace<Embed>("/embed", { image: serverPhoto });
+  if (!mine.ok) return "unsure";
+  const { data, error } = await admin.from("students").select("matric_number, photo, face_embedding_sface")
+    .in("matric_number", suspects.map((s) => s.matric_number));
+  if (error) return "unsure"; // also when the new column isn't there yet
+  let unsure = false;
+  for (const s of suspects) {
+    const row = (data || []).find((r) => r.matric_number === s.matric_number);
+    let theirs: number[] | null = row && isEmb(row.face_embedding_sface) ? row.face_embedding_sface : null;
+    if (!theirs && row && typeof row.photo === "string" && row.photo.startsWith("data:image/")) {
+      // A saved photo is a small crop: ask for the looser "photo on file" rules
+      const e = await callFace<Embed>("/embed", { image: row.photo, relaxed: true });
+      if (e.ok) theirs = e.embedding;
+    }
+    if (!theirs) { unsure = true; continue; }
+    if (cosine(mine.embedding, theirs) >= SERVER_SAME) return s;
+  }
+  return unsure ? "unsure" : "none";
+}
+
+async function findClash(admin: ReturnType<typeof adminClient>, descriptor: number[], fullName: string, except?: string, serverPhoto?: string): Promise<Clash | "error"> {
+  const lives: { d: number; r: Row }[] = [];
   let mine: { d: number; r: Row } | null = null;
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin.from("students").select("matric_number, full_name, descriptor, face_source, source, utme_reg_no").range(from, from + 999);
@@ -50,22 +91,34 @@ async function findClash(admin: ReturnType<typeof adminClient>, descriptor: numb
       if (r.matric_number === except || !Array.isArray(r.descriptor) || r.descriptor.length !== 128) continue;
       const d = dist(r.descriptor, descriptor);
       if (d >= SAME_FACE) continue;
-      if (scannedLive(r)) { if ((d < SURELY_SAME || sameName(r.full_name || "", fullName)) && (!live || d < live.d)) live = { d, r }; }
+      if (scannedLive(r)) { if (d < SURELY_SAME || sameName(r.full_name || "", fullName)) lives.push({ d, r }); }
       else if (sameName(r.full_name || "", fullName)) { if (!mine || d < mine.d) mine = { d, r }; }
       // an uploaded photo under a different name: not counted
     }
     if (!data || data.length < 1000) break;
   }
-  if (live) return { kind: "live", hint: mask(live.r.matric_number) };
+  if (lives.length) {
+    lives.sort((a, b) => a.d - b.d);
+    // The phone reader thinks these are the same person. Let the face server decide.
+    const look = await serverLook(admin, serverPhoto, lives.slice(0, 5).map((l) => l.r));
+    if (look === "unsure") return { kind: "live", hint: mask(lives[0].r.matric_number), byServer: false };
+    if (look !== "none") return { kind: "live", hint: mask(look.matric_number), byServer: true };
+    // "none": the face server says it's a different person → not a clash
+  }
   if (mine) return { kind: "on_list", key: mine.r.utme_reg_no || mine.r.matric_number, name: mine.r.full_name || "", hint: mask(mine.r.utme_reg_no || mine.r.matric_number) };
   return { kind: "none" };
 }
 
-const Face = { descriptor: z.array(z.number().finite()).length(128), photo: z.string().max(200000).regex(/^data:image\/(jpeg|png|webp);base64,/) };
+const Face = {
+  descriptor: z.array(z.number().finite()).length(128),
+  photo: z.string().max(200000).regex(/^data:image\/(jpeg|png|webp);base64,/),
+  /** The scan's full frame, for the face server's look (optional) */
+  serverPhoto: z.string().max(1_500_000).regex(/^data:image\/(jpeg|png|webp);base64,/).optional(),
+};
 
 export type RegisterClashResult =
   | { ok: true }
-  | { ok: false; reason: "face_exists"; hint: string }
+  | { ok: false; reason: "face_exists"; hint: string; byServer?: boolean }
   | { ok: false; reason: "on_list"; hint: string; name: string }
   | { ok: false; reason: "matric_taken" | "device_taken" | "closed" | "not_configured" | "error" };
 
@@ -91,9 +144,9 @@ export const registerAfterFaceClash = createServerFn({ method: "POST" })
     const { data: dev, error: e2 } = await admin.from("students").select("matric_number").eq("device_id", data.deviceId).limit(1);
     if (e2) return { ok: false, reason: "error" };
     if (dev?.length) return { ok: false, reason: "device_taken" };
-    const clash = await findClash(admin, data.descriptor, data.fullName);
+    const clash = await findClash(admin, data.descriptor, data.fullName, undefined, data.serverPhoto);
     if (clash === "error") return { ok: false, reason: "error" };
-    if (clash.kind === "live") return { ok: false, reason: "face_exists", hint: clash.hint };
+    if (clash.kind === "live") return { ok: false, reason: "face_exists", hint: clash.hint, byServer: clash.byServer };
     if (clash.kind === "on_list") return { ok: false, reason: "on_list", hint: clash.hint, name: clash.name };
     const { error } = await admin.from("students").insert({
       matric_number: matric, full_name: data.fullName, department: data.department, level: data.level,
@@ -118,7 +171,7 @@ export const addFaceAfterClash = createServerFn({ method: "POST" })
     if (!st) return { ok: false, reason: "not_found" };
     if (Array.isArray(st.descriptor) && st.descriptor.length === 128) return { ok: false, reason: "has_face" };
     if (st.device_id && st.device_id !== data.device) return { ok: false, reason: "wrong_phone" };
-    const clash = await findClash(admin, data.descriptor, st.full_name || "", st.matric_number);
+    const clash = await findClash(admin, data.descriptor, st.full_name || "", st.matric_number, data.serverPhoto);
     if (clash === "error") return { ok: false, reason: "error" };
     if (clash.kind === "live") return { ok: false, reason: "face_exists" };
     const { error: e2 } = await admin.from("students").update({

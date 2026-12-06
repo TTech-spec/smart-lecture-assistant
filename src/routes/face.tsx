@@ -72,7 +72,7 @@ function AddFacePage() {
           throw new Error(REDO_ERROR[res.reason] + (res.reason === "no_match" && n >= 3 ? " If it keeps failing, tell your lecturer: they can clear the old picture so you can scan afresh." : ""));
         }
       } else {
-        await addMyFace(student.matricNumber, deviceId, r.descriptor, r.photo);
+        await addMyFace(student.matricNumber, deviceId, r.descriptor, r.photo, r.serverPhoto);
       }
       // Face server's reading of the same scan, in the background
       if (r.serverPhoto) void enrollServerFace({ data: { id: student.matricNumber, device: deviceId, image: r.serverPhoto } }).catch(() => null);
