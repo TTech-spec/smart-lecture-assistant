@@ -1,7 +1,11 @@
 import { CameraHelp } from "@/components/CameraHelp";
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { analyseFace, cropFacePhoto, loadFaceApi, switchToCpuBackend } from "@/lib/face";
+import { analyseFace, cropFacePhoto, lastFrameLight, loadFaceApi, switchToCpuBackend } from "@/lib/face";
+
+// Average light, 0..255. Below these the picture is too dark to trust.
+const DARK_ROOM = 40;   // the whole camera picture
+const DARK_FACE = 32;   // the face itself
 import { startLiveness, updateLiveness, type LivenessFrame, type LivenessState } from "@/lib/liveness";
 
 export type FaceScanResult = { descriptor: number[]; photo: string };
@@ -95,7 +99,7 @@ export function FaceScan({ onDone }: { onDone: (r: FaceScanResult) => void }) {
             if (missedFrames >= 4) {
               stillFrames = 0;
               capturing = false;
-              setHint("No face found — move closer, into the light");
+              setHint(lastFrameLight() < DARK_ROOM ? "It's too dark here. Move to a brighter place" : "No face found — move closer, into the light");
             }
           } else if (f.box.w < 0.15) {
             missedFrames = 0;
@@ -106,7 +110,15 @@ export function FaceScan({ onDone }: { onDone: (r: FaceScanResult) => void }) {
             const moved = lastBox ? Math.hypot(f.box.x - lastBox.x, f.box.y - lastBox.y) : 0;
             lastBox = { x: f.box.x, y: f.box.y };
 
-            if (current === "hold") {
+            // Too dark to read the face properly: say so and don't take the picture yet.
+            // Limits are low on purpose, so darker skin in normal light is never held up.
+            const room = lastFrameLight();
+            const tooDark = room < DARK_ROOM || f.faceLight < DARK_FACE;
+            const backlit = !tooDark && f.faceLight < 55 && room > f.faceLight * 2.2;
+            if (current === "hold" && !capturing && (tooDark || backlit) && Date.now() - holdStartedAt < 30_000) {
+              stillFrames = 0;
+              setHint(backlit ? "The light is behind you. Turn to face the light" : "Your face is too dark. Move to a brighter place or face a light");
+            } else if (current === "hold") {
               steadyReadings.push({ mouthOpen: f.mouthOpen, jawDrop: f.jawDrop, yaw: f.yaw });
               if (steadyReadings.length > 8) steadyReadings.shift();
               if (!capturing) {

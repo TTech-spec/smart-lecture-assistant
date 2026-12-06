@@ -67,6 +67,8 @@ export type FaceFrame = {
   box: { x: number; y: number; w: number; h: number };
   /** How sure the detector is that this is a face, 0..1 */
   score: number;
+  /** Average light (0..255) on the face itself, before any brightening */
+  faceLight: number;
 };
 
 /**
@@ -75,6 +77,24 @@ export type FaceFrame = {
  * frames, which makes detection faster.
  */
 let workCanvas: HTMLCanvasElement | null = null;
+let lastLight = 128;
+/** Average light (0..255) of the last frame looked at: low = a dark room. */
+export function lastFrameLight(): number { return lastLight; }
+
+/** Average light of one area of the camera frame (area given as 0..1 of the frame). */
+function areaLight(source: HTMLVideoElement | HTMLCanvasElement, box: { x: number; y: number; w: number; h: number }): number {
+  const sw = source instanceof HTMLVideoElement ? source.videoWidth : source.width;
+  const sh = source instanceof HTMLVideoElement ? source.videoHeight : source.height;
+  const c = document.createElement("canvas");
+  c.width = 16; c.height = 16;
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  // The middle of the face box: skin, not hair or background
+  g.drawImage(source, (box.x + box.w * 0.2) * sw, (box.y + box.h * 0.2) * sh, Math.max(1, box.w * 0.6 * sw), Math.max(1, box.h * 0.6 * sh), 0, 0, 16, 16);
+  const d = g.getImageData(0, 0, 16, 16).data;
+  let sum = 0;
+  for (let i = 0; i < d.length; i += 4) sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  return sum / (d.length / 4);
+}
 let probeCanvas: HTMLCanvasElement | null = null;
 function prepareFrame(source: HTMLVideoElement | HTMLCanvasElement): HTMLCanvasElement {
   const sw = source instanceof HTMLVideoElement ? source.videoWidth : source.width;
@@ -91,6 +111,7 @@ function prepareFrame(source: HTMLVideoElement | HTMLCanvasElement): HTMLCanvasE
   let sum = 0;
   for (let i = 0; i < px.length; i += 4) sum += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
   const mean = sum / (px.length / 4);
+  lastLight = mean;
 
   workCanvas ??= document.createElement("canvas");
   workCanvas.width = w; workCanvas.height = h;
@@ -148,14 +169,18 @@ export async function analyseFace(
   const w = frame.width;
   const h = frame.height;
   const b = res.detection.box;
+  const box = { x: b.x / w, y: b.y / h, w: b.width / w, h: b.height / h };
+  let faceLight = 128;
+  try { faceLight = areaLight(source, box); } catch { /* keep the neutral value */ }
   return {
     descriptor: "descriptor" in res ? (res as { descriptor: Float32Array }).descriptor : new Float32Array(0),
     eyeOpenness,
     mouthOpen,
     jawDrop,
     yaw,
-    box: { x: b.x / w, y: b.y / h, w: b.width / w, h: b.height / h },
+    box,
     score: res.detection.score,
+    faceLight,
   };
 }
 
