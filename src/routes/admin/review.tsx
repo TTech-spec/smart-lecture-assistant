@@ -154,6 +154,17 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
   const flags = String(cf.flags ?? "");
   const faceDist = cf.faceDistance != null && cf.faceDistance !== "" ? Number(cf.faceDistance) : null;
   const matchPct = faceDist != null ? Math.max(0, Math.round((1 - faceDist / 1.2) * 100)) : null;
+  // Our own face server's reading (written on the record after the check-in)
+  const serverFace = typeof cf.serverFace === "string" ? cf.serverFace : null;
+  const serverScore = cf.serverFaceScore != null ? Number(cf.serverFaceScore) : null;
+  const SERVER_FACE: Record<string, string> = {
+    match: `Matches${serverScore != null ? ` (score ${serverScore.toFixed(2)})` : ""}`,
+    mismatch: `Doesn't match${serverScore != null ? ` (score ${serverScore.toFixed(2)})` : ""}`,
+    enrolled: "First check-in: face saved",
+    not_enrolled: "No server face yet",
+    noface: "No face found in selfie",
+    face_exists: "Looks like another student's face",
+  };
   const LOC_REASONS: Record<string, string> = {
     gps_too_still: "GPS never moved while the camera was open (common with fake-GPS apps)",
     gps_round: "Coordinates look typed in (too few decimals)",
@@ -174,6 +185,7 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
     { label: "Location", ok: Boolean(cf.serverChecked) && locReasons.length === 0 && !locFar, value: locReasons.length ? `Suspicious · ${r.distanceMeters ?? 0} m away` : locFar ? `Unconfirmed · ${r.distanceMeters ?? 0} m away` : locCode ? `Room code · ${r.distanceMeters ?? 0} m away` : r.distanceMeters ? `${r.distanceMeters} m away` : "No location" },
     { label: "Phone", ok: !flags.includes("different_phone"), value: flags.includes("different_phone") ? "Different phone" : "Registered phone" },
     { label: "Face", ok: !flags.includes("face_mismatch") && !flags.includes("no_face_check"), value: flags.includes("no_face_check") ? "Not checked" : matchPct != null ? `${matchPct}% match` : "—" },
+    ...(serverFace ? [{ label: "Face server", ok: serverFace === "match" || serverFace === "enrolled", value: SERVER_FACE[serverFace] ?? serverFace }] : []),
   ];
   const edits = (Array.isArray(cf.edits) ? cf.edits : []) as { at: string; from: Record<string, string>; to: Record<string, string> }[];
   const hint = locReasons.length

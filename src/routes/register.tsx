@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FaceScan, type FaceScanResult } from "@/components/FaceScan";
+import { enrollServerFace } from "@/lib/face-server";
 import { preloadFaceModels } from "@/lib/face";
 import { APP_VERSION } from "@/lib/version";
 import {
@@ -115,7 +116,9 @@ function RegisterPage() {
         photo: r.photo,
       });
       // A fresh registration is a live scan already: mark it confirmed
-      void confirmMyFace({ data: { id: form.matricNumber.trim().toUpperCase(), device: deviceId, descriptor: r.descriptor, photo: r.photo } }).catch(() => null);
+      void confirmMyFace({ data: { id: form.matricNumber.trim().toUpperCase(), device: deviceId, descriptor: r.descriptor, photo: r.photo } })
+        .catch(() => null)
+        .then(() => enrollOnServer(form.matricNumber.trim().toUpperCase(), r));
       setSavedName(form.fullName.trim().split(" ")[0]);
       setStep(3);
     } catch (err) {
@@ -126,6 +129,7 @@ function RegisterPage() {
         if (onList && !onList.hasFace) {
           try {
             const done = await addMyFace(m, deviceId, r.descriptor, r.photo);
+            enrollOnServer(m, r);
             setSavedName((done.fullName || onList.fullName).split(" ")[0]);
             setStep(3);
             return;
@@ -140,6 +144,11 @@ function RegisterPage() {
       setSaving(false);
     }
   }, [form, deviceId]);
+
+  /** Also save the face server's reading of this scan (in the background; never blocks). */
+  function enrollOnServer(id: string, r: FaceScanResult) {
+    if (r.serverPhoto) void enrollServerFace({ data: { id, device: deviceId, image: r.serverPhoto } }).catch(() => null);
+  }
 
   if (closed && step !== 3) {
     return (

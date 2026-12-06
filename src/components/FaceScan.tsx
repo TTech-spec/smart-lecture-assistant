@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { CameraHelp } from "@/components/CameraHelp";
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { analyseFace, cropFacePhoto, faceDistance, lastFrameLight, loadFaceApi, preloadFaceModels, switchToCpuBackend } from "@/lib/face";
+import { analyseFace, cropFacePhoto, faceDistance, frameJpeg, lastFrameLight, loadFaceApi, preloadFaceModels, switchToCpuBackend } from "@/lib/face";
 
 // Average light, 0..255. Below these the picture is too dark to trust.
 const DARK_ROOM = 40;   // the whole camera picture
@@ -22,7 +22,8 @@ function averageReading(r: Float32Array[]): Float32Array {
 }
 import { startLiveness, updateLiveness, type LivenessFrame, type LivenessState } from "@/lib/liveness";
 
-export type FaceScanResult = { descriptor: number[]; photo: string };
+/** serverPhoto: the whole steady frame, for the face server (larger than the saved crop). */
+export type FaceScanResult = { descriptor: number[]; photo: string; serverPhoto?: string };
 
 type Step = "hold" | "mouth" | "turn" | "done";
 
@@ -210,7 +211,9 @@ export function FaceScan({ onDone }: { onDone: (r: FaceScanResult) => void }) {
       const save = (box?: { x: number; y: number; w: number; h: number }) => {
         const photo = cropFacePhoto(baselineSource!, box ?? { x: 0.25, y: 0.15, w: 0.5, h: 0.6 });
         stop();
-        onDone({ descriptor: Array.from(baselineDescriptor!), photo });
+        let serverPhoto: string | undefined;
+        try { serverPhoto = frameJpeg(baselineSource!); } catch { /* the phone result is enough */ }
+        onDone({ descriptor: Array.from(baselineDescriptor!), photo, serverPhoto });
       };
       // If re-detecting fails, still save with a centred crop — never hang here
       analyseFace(baselineSource).then((f) => save(f?.box), () => save());

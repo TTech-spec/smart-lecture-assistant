@@ -242,6 +242,17 @@ export async function analyseFace(
   };
 }
 
+/** A full camera frame as a JPEG (longest side ≤ maxSide) for the face server. */
+export function frameJpeg(source: HTMLVideoElement | HTMLCanvasElement, maxSide = 640): string {
+  const w = source instanceof HTMLVideoElement ? source.videoWidth : source.width;
+  const h = source instanceof HTMLVideoElement ? source.videoHeight : source.height;
+  const k = Math.min(1, maxSide / Math.max(w, h || 1));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  c.getContext("2d")!.drawImage(source, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.85);
+}
+
 /** Euclidean distance between two descriptors; < 0.5 is the same person. */
 export function faceDistance(a: ArrayLike<number>, b: ArrayLike<number>): number {
   if (a.length !== b.length || a.length === 0) return 9;

@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FaceScan, type FaceScanResult } from "@/components/FaceScan";
+import { enrollServerFace } from "@/lib/face-server";
 import { addMyFace, fetchStudentProfile, getDeviceId, type StudentProfile } from "@/lib/attendance-store";
 import { preloadFaceModels } from "@/lib/face";
 import { confirmMyFace, getMyFaceStatus } from "@/lib/profile-server";
@@ -73,6 +74,8 @@ function AddFacePage() {
       } else {
         await addMyFace(student.matricNumber, deviceId, r.descriptor, r.photo);
       }
+      // Face server's reading of the same scan, in the background
+      if (r.serverPhoto) void enrollServerFace({ data: { id: student.matricNumber, device: deviceId, image: r.serverPhoto } }).catch(() => null);
       setStep("done");
     } catch (e) {
       setError(e instanceof Error ? e.message : "We couldn't save your face. Try again.");
