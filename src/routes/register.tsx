@@ -378,10 +378,16 @@ function describeFailure(e: RegisterError) {
         body: "Each phone can hold only one student. If this phone belongs to you and the registration isn't yours, ask your lecturer to reset it.",
         action: "Go back",
       };
+    case "on_list":
+      return {
+        title: "You're already on your lecturer's list",
+        body: `Your face matches ${e.message || "a student"} on the list${e.hint ? ` (${e.hint})` : ""}. You don't need to register again. Go to the home page, open Check my profile and enter your UTME reg number to verify your face and add your matric number.`,
+        action: "Go back",
+      };
     case "face_exists":
       return {
         title: "This face is already registered",
-        body: `Your face matches a student who is already registered${e.hint ? ` (${e.hint})` : ""}. One face can be linked to one matric number only.`,
+        body: `Your face matches a student who has already scanned their face${e.hint ? ` (${e.hint})` : ""}. One face can be linked to one matric number only. If this is a mistake, tell your lecturer.`,
         action: "Go back",
       };
     case "not_configured":

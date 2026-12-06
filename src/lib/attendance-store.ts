@@ -1,3 +1,4 @@
+import { addFaceAfterClash, registerAfterFaceClash } from "./face-clash-server";
 import { supabase } from "./supabase";
 
 // Fire-and-forget wrapper — keeps the UI fast, never throws
@@ -1612,7 +1613,7 @@ export type StudentProfile = {
   updatedAt?: string | null;
 };
 
-export type RegisterErrorCode = "invalid" | "matric_taken" | "device_taken" | "face_exists" | "not_configured" | "unknown";
+export type RegisterErrorCode = "invalid" | "matric_taken" | "device_taken" | "face_exists" | "on_list" | "not_configured" | "unknown";
 
 export class RegisterError extends Error {
   code: RegisterErrorCode;
@@ -1632,6 +1633,15 @@ export async function registerStudent(input: {
   const { error } = await supabase.rpc("register_student", { p: input });
   if (error) {
     const m = error.message.match(/(invalid|matric_taken|device_taken|face_exists)(?::([^\s"]+))?/);
+    if (m && m[1] === "face_exists") {
+      // The database counts uploaded passport photos too. Look again: only a
+      // face another student scanned live is a real clash.
+      const again = await registerAfterFaceClash({ data: input }).catch(() => null);
+      if (again?.ok) { try { localStorage.setItem("att.student.matric", input.matricNumber.toUpperCase()); } catch { /* ignore */ } return; }
+      if (again && again.reason === "on_list") throw new RegisterError("on_list", again.name, again.hint);
+      if (again && again.reason === "face_exists") throw new RegisterError("face_exists", error.message, again.hint);
+      if (again && (again.reason === "matric_taken" || again.reason === "device_taken")) throw new RegisterError(again.reason, error.message);
+    }
     if (m) throw new RegisterError(m[1] as RegisterErrorCode, error.message, m[2]);
     if (/does not exist|schema cache/i.test(error.message)) {
       throw new RegisterError("not_configured", "Registration isn't switched on yet. Please let your lecturer know.");
@@ -1813,7 +1823,7 @@ export const FACE_ERROR: Record<string, string> = {
   not_found: "We can't find that number on your lecturer's list.",
   has_face: "Your face is already on file. If it needs changing, ask your lecturer.",
   wrong_phone: "Use the phone you check in with. Changed phones? Ask your lecturer.",
-  face_exists: "This face is already linked to another student. Ask your lecturer.",
+  face_exists: "This face matches another student who already scanned their face. If that's a mistake, tell your lecturer.",
   invalid: "The face scan didn't come through. Try again.",
 };
 
@@ -1821,6 +1831,15 @@ export const FACE_ERROR: Record<string, string> = {
 export async function addMyFace(id: string, deviceId: string, descriptor: number[], photo: string): Promise<{ matricNumber: string; fullName: string }> {
   if (!supabase) throw new Error("Database not configured.");
   const { data, error } = await supabase.rpc("add_my_face", { p_id: id.trim(), p_device: deviceId, p_descriptor: descriptor, p_photo: photo });
+  if (error && error.message.includes("face_exists")) {
+    // Same second look as registration: uploaded passport photos don't count as a clash
+    const again = await addFaceAfterClash({ data: { id: id.trim(), device: deviceId, descriptor, photo } }).catch(() => null);
+    if (again?.ok) {
+      try { localStorage.setItem("att.student.matric", again.matricNumber); } catch { /* ignore */ }
+      return { matricNumber: again.matricNumber, fullName: again.fullName };
+    }
+    if (again && again.reason !== "face_exists" && FACE_ERROR[again.reason]) throw new Error(FACE_ERROR[again.reason]);
+  }
   if (error) {
     const k = Object.keys(FACE_ERROR).find((x) => error.message.includes(x));
     throw new Error(k ? FACE_ERROR[k] : /does not exist|schema cache/i.test(error.message) ? "This isn't switched on yet. Let your lecturer know." : "We couldn't save your face. Check your internet and try again.");
