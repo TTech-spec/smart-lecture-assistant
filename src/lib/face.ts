@@ -71,6 +71,8 @@ export function loadStrongModels(): Promise<boolean> {
   return strongPromise;
 }
 let strongReady = false;
+let strongTrouble = 0;   // bad tries in a row with the stronger finder
+let strongOff = false;   // this phone can't run it: use the fast reader
 
 /** Switch TensorFlow to the CPU backend (slower, but works where the GPU path fails). */
 export async function switchToCpuBackend(): Promise<void> {
@@ -179,11 +181,19 @@ export async function analyseFace(
   // Fast size first; larger ones only when nothing was found.
   const sizes = opts.inputSize ? [opts.inputSize] : [224, 320, 416];
   let res = null;
-  if (strong) {
+  if (strong && !strongOff) {
     // The reading that gets saved: stronger finder and the full landmark model.
-    // No face here means no reading, even if the fast finder would accept it.
-    res = await api.detectSingleFace(frame, new api.SsdMobilenetv1Options({ minConfidence: 0.5 })).withFaceLandmarks().withFaceDescriptor();
-  } else {
+    // On some phones it finds nothing, fails, or takes far too long. The scan
+    // must never get stuck on it: after two bad tries it is switched off for
+    // this visit and the fast reader (below) carries on.
+    const t0 = performance.now();
+    try {
+      res = await api.detectSingleFace(frame, new api.SsdMobilenetv1Options({ minConfidence: 0.5 })).withFaceLandmarks().withFaceDescriptor();
+    } catch { res = null; }
+    if (!res || performance.now() - t0 > 3500) { if (++strongTrouble >= 2) strongOff = true; }
+    else strongTrouble = 0;
+  }
+  if (!res) {
     for (const size of sizes) {
       res = await run(size);
       if (res) break;
