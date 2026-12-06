@@ -17,6 +17,7 @@ import { Route as FaceRouteImport } from './routes/face'
 import { Route as MaterialsRouteImport } from './routes/materials'
 import { Route as MeRouteImport } from './routes/me'
 import { Route as RegisterRouteImport } from './routes/register'
+import { Route as ReportRouteImport } from './routes/report'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as TestRouteImport } from './routes/test'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
@@ -27,6 +28,7 @@ import { Route as AdminManageRouteImport } from './routes/admin/manage'
 import { Route as AdminMaterialsRouteImport } from './routes/admin/materials'
 import { Route as AdminProjectorRouteImport } from './routes/admin/projector'
 import { Route as AdminRecordsRouteImport } from './routes/admin/records'
+import { Route as AdminReportsRouteImport } from './routes/admin/reports'
 import { Route as AdminReviewRouteImport } from './routes/admin/review'
 import { Route as AdminStudentsRouteImport } from './routes/admin/students'
 import { Route as AttendTokenRouteImport } from './routes/attend.$token'
@@ -70,6 +72,11 @@ const MeRoute = MeRouteImport.update({
 const RegisterRoute = RegisterRouteImport.update({
   id: '/register',
   path: '/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReportRoute = ReportRouteImport.update({
+  id: '/report',
+  path: '/report',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
@@ -122,6 +129,11 @@ const AdminRecordsRoute = AdminRecordsRouteImport.update({
   path: '/records',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminReportsRoute = AdminReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminReviewRoute = AdminReviewRouteImport.update({
   id: '/review',
   path: '/review',
@@ -152,6 +164,7 @@ export interface FileRoutesByFullPath {
   '/materials': typeof MaterialsRoute
   '/me': typeof MeRoute
   '/register': typeof RegisterRoute
+  '/report': typeof ReportRoute
   '/reset-password': typeof ResetPasswordRoute
   '/test': typeof TestRoute
   '/admin/developer': typeof AdminDeveloperRoute
@@ -161,6 +174,7 @@ export interface FileRoutesByFullPath {
   '/admin/materials': typeof AdminMaterialsRoute
   '/admin/projector': typeof AdminProjectorRoute
   '/admin/records': typeof AdminRecordsRoute
+  '/admin/reports': typeof AdminReportsRoute
   '/admin/review': typeof AdminReviewRoute
   '/admin/students': typeof AdminStudentsRoute
   '/attend/$token': typeof AttendTokenRoute
@@ -175,6 +189,7 @@ export interface FileRoutesByTo {
   '/materials': typeof MaterialsRoute
   '/me': typeof MeRoute
   '/register': typeof RegisterRoute
+  '/report': typeof ReportRoute
   '/reset-password': typeof ResetPasswordRoute
   '/test': typeof TestRoute
   '/admin/developer': typeof AdminDeveloperRoute
@@ -184,6 +199,7 @@ export interface FileRoutesByTo {
   '/admin/materials': typeof AdminMaterialsRoute
   '/admin/projector': typeof AdminProjectorRoute
   '/admin/records': typeof AdminRecordsRoute
+  '/admin/reports': typeof AdminReportsRoute
   '/admin/review': typeof AdminReviewRoute
   '/admin/students': typeof AdminStudentsRoute
   '/attend/$token': typeof AttendTokenRoute
@@ -200,6 +216,7 @@ export interface FileRoutesById {
   '/materials': typeof MaterialsRoute
   '/me': typeof MeRoute
   '/register': typeof RegisterRoute
+  '/report': typeof ReportRoute
   '/reset-password': typeof ResetPasswordRoute
   '/test': typeof TestRoute
   '/admin/developer': typeof AdminDeveloperRoute
@@ -209,6 +226,7 @@ export interface FileRoutesById {
   '/admin/materials': typeof AdminMaterialsRoute
   '/admin/projector': typeof AdminProjectorRoute
   '/admin/records': typeof AdminRecordsRoute
+  '/admin/reports': typeof AdminReportsRoute
   '/admin/review': typeof AdminReviewRoute
   '/admin/students': typeof AdminStudentsRoute
   '/attend/$token': typeof AttendTokenRoute
@@ -226,6 +244,7 @@ export interface FileRouteTypes {
     | '/materials'
     | '/me'
     | '/register'
+    | '/report'
     | '/reset-password'
     | '/test'
     | '/admin/developer'
@@ -235,6 +254,7 @@ export interface FileRouteTypes {
     | '/admin/materials'
     | '/admin/projector'
     | '/admin/records'
+    | '/admin/reports'
     | '/admin/review'
     | '/admin/students'
     | '/attend/$token'
@@ -249,6 +269,7 @@ export interface FileRouteTypes {
     | '/materials'
     | '/me'
     | '/register'
+    | '/report'
     | '/reset-password'
     | '/test'
     | '/admin/developer'
@@ -258,6 +279,7 @@ export interface FileRouteTypes {
     | '/admin/materials'
     | '/admin/projector'
     | '/admin/records'
+    | '/admin/reports'
     | '/admin/review'
     | '/admin/students'
     | '/attend/$token'
@@ -273,6 +295,7 @@ export interface FileRouteTypes {
     | '/materials'
     | '/me'
     | '/register'
+    | '/report'
     | '/reset-password'
     | '/test'
     | '/admin/developer'
@@ -282,6 +305,7 @@ export interface FileRouteTypes {
     | '/admin/materials'
     | '/admin/projector'
     | '/admin/records'
+    | '/admin/reports'
     | '/admin/review'
     | '/admin/students'
     | '/attend/$token'
@@ -298,6 +322,7 @@ export interface RootRouteChildren {
   MaterialsRoute: typeof MaterialsRoute
   MeRoute: typeof MeRoute
   RegisterRoute: typeof RegisterRoute
+  ReportRoute: typeof ReportRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   TestRoute: typeof TestRoute
   AttendTokenRoute: typeof AttendTokenRoute
@@ -360,6 +385,13 @@ declare module '@tanstack/react-router' {
       path: '/register'
       fullPath: '/register'
       preLoaderRoute: typeof RegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/report': {
+      id: '/report'
+      path: '/report'
+      fullPath: '/report'
+      preLoaderRoute: typeof ReportRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reset-password': {
@@ -432,6 +464,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminRecordsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/reports': {
+      id: '/admin/reports'
+      path: '/reports'
+      fullPath: '/admin/reports'
+      preLoaderRoute: typeof AdminReportsRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/review': {
       id: '/admin/review'
       path: '/review'
@@ -471,6 +510,7 @@ interface AdminRouteChildren {
   AdminMaterialsRoute: typeof AdminMaterialsRoute
   AdminProjectorRoute: typeof AdminProjectorRoute
   AdminRecordsRoute: typeof AdminRecordsRoute
+  AdminReportsRoute: typeof AdminReportsRoute
   AdminReviewRoute: typeof AdminReviewRoute
   AdminStudentsRoute: typeof AdminStudentsRoute
   AdminIndexRoute: typeof AdminIndexRoute
@@ -484,6 +524,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminMaterialsRoute: AdminMaterialsRoute,
   AdminProjectorRoute: AdminProjectorRoute,
   AdminRecordsRoute: AdminRecordsRoute,
+  AdminReportsRoute: AdminReportsRoute,
   AdminReviewRoute: AdminReviewRoute,
   AdminStudentsRoute: AdminStudentsRoute,
   AdminIndexRoute: AdminIndexRoute,
@@ -500,6 +541,7 @@ const rootRouteChildren: RootRouteChildren = {
   MaterialsRoute: MaterialsRoute,
   MeRoute: MeRoute,
   RegisterRoute: RegisterRoute,
+  ReportRoute: ReportRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   TestRoute: TestRoute,
   AttendTokenRoute: AttendTokenRoute,

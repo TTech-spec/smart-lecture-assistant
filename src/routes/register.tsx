@@ -163,6 +163,8 @@ function RegisterPage() {
         <div className="flex-grow" />
         <Button className="h-[52px] w-full rounded-full bg-foreground text-base font-semibold text-background hover:bg-foreground/85" onClick={() => setFailure(null)}>{v.action}</Button>
         <Button asChild variant="ghost" className="mt-2 h-12 w-full rounded-full text-base"><Link to="/">Back to home</Link></Button>
+        <Link to="/report" search={{ topic: failure.code === "face_exists" || failure.code === "on_list" ? "face" : "register", code: failure.ref ?? failure.code, from: "Register" }}
+          className="mt-1 text-center text-sm font-medium text-primary underline-offset-4 hover:underline">Think this is wrong? Report it</Link>
       </Shell>
     );
   }

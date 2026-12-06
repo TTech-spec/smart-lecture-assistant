@@ -185,6 +185,7 @@ function AttendancePage() {
           <p className="mt-6 text-center text-[13px] text-muted-foreground">
             Not registered yet? <Link to="/register" className="font-medium text-primary underline-offset-4 hover:underline">Register once</Link>
             <span className="mx-1.5">·</span><Link to="/app" className="font-medium text-primary underline-offset-4 hover:underline">Get the app</Link>
+            <span className="mx-1.5">·</span><Link to="/report" search={{ topic: "checkin", from: "Sign attendance" }} className="font-medium text-primary underline-offset-4 hover:underline">Report a problem</Link>
           </p>
           <p className="mt-6 text-center text-[11px] text-muted-foreground/70 lg:hidden">Version {APP_VERSION}</p>
         </main>

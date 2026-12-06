@@ -1,8 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle, BookOpen, ClipboardList, Download, LayoutGrid, Link2, LogOut, MonitorPlay,
+  AlertTriangle, BookOpen, ClipboardList, Download, LayoutGrid, Link2, LogOut, MessageSquareWarning, MonitorPlay,
   Settings2, SlidersHorizontal, Users, KeyRound } from "lucide-react";
+import { countReports } from "@/lib/reports-server";
 import { supabase } from "@/lib/supabase";
 import { isLinkValid, type AttendanceLink, type AttendanceRecord } from "@/lib/attendance-store";
 
@@ -47,6 +48,24 @@ export function AdminSidebar({
   );
   const reviewCount = useMemo(() => records.filter(needsReview).length, [records]);
 
+  // New student reports: checked now and every 2 minutes; the Reports page updates it straight away
+  const [newReports, setNewReports] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const check = async () => {
+      const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
+      const t = data.session?.access_token;
+      if (!t || document.visibilityState !== "visible") return;
+      const r = await countReports({ data: { accessToken: t } }).catch(() => null);
+      if (alive && r?.ok) setNewReports(r.counts.new);
+    };
+    check();
+    const timer = setInterval(check, 120_000);
+    const fromPage = (e: Event) => setNewReports(Number((e as CustomEvent).detail) || 0);
+    window.addEventListener("att:reports", fromPage);
+    return () => { alive = false; clearInterval(timer); window.removeEventListener("att:reports", fromPage); };
+  }, []);
+
   const attendance: Item[] = [
     { to: "/admin", label: "Overview", icon: <LayoutGrid className="h-[17px] w-[17px]" />, exact: true },
     {
@@ -59,6 +78,10 @@ export function AdminSidebar({
     {
       to: "/admin/review", label: "To review", icon: <AlertTriangle className="h-[17px] w-[17px]" />,
       badge: reviewCount > 0 ? <span className="ml-auto rounded-full bg-amber-400/20 px-1.5 py-px text-[11px] font-bold text-amber-300">{reviewCount}</span> : null,
+    },
+    {
+      to: "/admin/reports", label: "Reports", icon: <MessageSquareWarning className="h-[17px] w-[17px]" />,
+      badge: newReports > 0 ? <span className="ml-auto rounded-full bg-amber-400/20 px-1.5 py-px text-[11px] font-bold text-amber-300">{newReports}</span> : null,
     },
   ];
   const teaching: Item[] = [

@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { CameraHelp } from "@/components/CameraHelp";
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
@@ -246,6 +247,7 @@ export function FaceScan({ onDone }: { onDone: (r: FaceScanResult) => void }) {
             className="mt-4 h-12 w-full rounded-full bg-primary text-base font-semibold text-primary-foreground">
             Start again
           </button>
+          <Link to="/report" search={{ topic: "face", from: "Face scan (stuck)" }} className="mt-3 block text-center text-sm font-medium text-primary underline-offset-4 hover:underline">Still not working? Report it</Link>
         </div>
       )}
       <div className={`relative overflow-hidden rounded-2xl bg-[#283349] ${stuck ? "hidden" : ""}`} style={{ aspectRatio: "3 / 4" }}>
