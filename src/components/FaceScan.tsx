@@ -1,11 +1,24 @@
 import { CameraHelp } from "@/components/CameraHelp";
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { analyseFace, cropFacePhoto, lastFrameLight, loadFaceApi, switchToCpuBackend } from "@/lib/face";
+import { analyseFace, cropFacePhoto, faceDistance, lastFrameLight, loadFaceApi, switchToCpuBackend } from "@/lib/face";
 
 // Average light, 0..255. Below these the picture is too dark to trust.
 const DARK_ROOM = 40;   // the whole camera picture
 const DARK_FACE = 32;   // the face itself
+const MIN_SCORE = 0.5;    // how sure the detector must be that it's a face
+const READINGS = 3;       // separate frames that must agree before the face is accepted
+const AGREE = 0.3;        // furthest apart two of those readings may be
+
+function readingsAgree(r: Float32Array[]): boolean {
+  for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) if (faceDistance(r[i], r[j]) > AGREE) return false;
+  return true;
+}
+function averageReading(r: Float32Array[]): Float32Array {
+  const out = new Float32Array(128);
+  for (const d of r) for (let i = 0; i < 128; i++) out[i] += d[i] / r.length;
+  return out;
+}
 import { startLiveness, updateLiveness, type LivenessFrame, type LivenessState } from "@/lib/liveness";
 
 export type FaceScanResult = { descriptor: number[]; photo: string };
@@ -43,6 +56,7 @@ export function FaceScan({ onDone }: { onDone: (r: FaceScanResult) => void }) {
     const steadyReadings: LivenessFrame[] = [];
     let live: LivenessState | null = null;
     let baselineDescriptor: Float32Array | null = null;
+    const readings: Float32Array[] = [];   // face readings from separate frames
     let baselineSource: HTMLCanvasElement | null = null;
     let lastBox: { x: number; y: number } | null = null;
     let current: Step = "hold";
@@ -98,7 +112,7 @@ export function FaceScan({ onDone }: { onDone: (r: FaceScanResult) => void }) {
             missedFrames++;
             if (missedFrames >= 4) {
               stillFrames = 0;
-              capturing = false;
+              capturing = false; readings.length = 0;
               setHint(lastFrameLight() < DARK_ROOM ? "It's too dark here. Move to a brighter place" : "No face found — move closer, into the light");
             }
           } else if (f.box.w < 0.15) {
@@ -115,8 +129,9 @@ export function FaceScan({ onDone }: { onDone: (r: FaceScanResult) => void }) {
             const room = lastFrameLight();
             const tooDark = room < DARK_ROOM || f.faceLight < DARK_FACE;
             const backlit = !tooDark && f.faceLight < 55 && room > f.faceLight * 2.2;
-            if (current === "hold" && !capturing && (tooDark || backlit) && Date.now() - holdStartedAt < 30_000) {
-              stillFrames = 0;
+            if (current === "hold" && (tooDark || backlit)) {
+              // Never take a dark picture: wait, with the message showing, until the light is better.
+              stillFrames = 0; capturing = false; readings.length = 0; holdStartedAt = Date.now();
               setHint(backlit ? "The light is behind you. Turn to face the light" : "Your face is too dark. Move to a brighter place or face a light");
             } else if (current === "hold") {
               steadyReadings.push({ mouthOpen: f.mouthOpen, jawDrop: f.jawDrop, yaw: f.yaw });
@@ -134,8 +149,21 @@ export function FaceScan({ onDone }: { onDone: (r: FaceScanResult) => void }) {
                 setStuck(true);
                 return;
               }
+              // One reading isn't trusted: take three, and they must agree with each
+              // other. A dark, blurry or half-hidden face gives readings that differ.
               if (capturing && f.descriptor.length === 128) {
-                baselineDescriptor = f.descriptor;
+                if (f.score < MIN_SCORE) { setHint("We can't see your face clearly. Face the camera, remove anything covering it"); }
+                else {
+                  readings.push(f.descriptor);
+                  if (readings.length > READINGS) readings.shift();
+                  if (readings.length === READINGS && !readingsAgree(readings)) {
+                    readings.shift();
+                    setHint("Not clear enough yet. Hold still, in good light");
+                  }
+                }
+              }
+              if (capturing && readings.length === READINGS && readingsAgree(readings)) {
+                baselineDescriptor = averageReading(readings);
                 const c = document.createElement("canvas");
                 c.width = v.videoWidth; c.height = v.videoHeight;
                 c.getContext("2d")!.drawImage(v, 0, 0);

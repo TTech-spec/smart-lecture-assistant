@@ -1964,6 +1964,20 @@ export async function clearUploadedFace(matric: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
+/**
+ * Lecturer only: remove the saved face reading for these students (photo and
+ * details stay) so they scan their face again on their phone.
+ */
+export async function clearFaces(matrics: string[]): Promise<void> {
+  if (!supabase || !matrics.length) return;
+  for (let i = 0; i < matrics.length; i += 100) {
+    const { error } = await supabase.from("students")
+      .update({ descriptor: [], face_source: null, updated_at: new Date().toISOString() })
+      .in("matric_number", matrics.slice(i, i + 100));
+    if (error) throw new Error(error.message);
+  }
+}
+
 /** Lecturer only: remove a registration so the student can register again. */
 export async function deleteStudent(matric: string): Promise<void> {
   if (!supabase) return;

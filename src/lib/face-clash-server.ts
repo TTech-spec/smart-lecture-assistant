@@ -5,7 +5,8 @@
  * faces read from passport photos the lecturer uploaded. Those are weak
  * evidence (small, sometimes unclear), and a student who is already on the
  * list matches their own uploaded photo. Here the clash is looked at again:
- *  - it matches a face a student scanned live      → a real duplicate, refused
+ *  - it clearly matches a face a student scanned live (or matches and the
+ *    names agree)                                   → a real duplicate, refused
  *  - it matches an uploaded photo with the same name → they're already on the list
  *  - it only matches other people's uploaded photos  → not a real clash, saved
  * Done with the service role key (no SQL to run).
@@ -15,6 +16,10 @@ import { z } from "zod";
 import { adminClient } from "./payments-adapters.server";
 
 const SAME_FACE = 0.45; // same limit the database uses
+// Two clear scans of one person are well under this. Between this and SAME_FACE
+// it's only called the same person when the names agree too: strangers who
+// scanned in poor light can land in that range.
+const SURELY_SAME = 0.36;
 function dist(a: number[], b: number[]) { let s = 0; for (let i = 0; i < 128; i++) { const d = a[i] - b[i]; s += d * d; } return Math.sqrt(s); }
 const words = (n: string) => n.toUpperCase().split(/[^A-Z]+/).filter((w) => w.length >= 3);
 const sameName = (a: string, b: string) => { const x = new Set(words(a)); return words(b).some((w) => x.has(w)); };
@@ -39,7 +44,7 @@ async function findClash(admin: ReturnType<typeof adminClient>, descriptor: numb
       if (r.matric_number === except || !Array.isArray(r.descriptor) || r.descriptor.length !== 128) continue;
       const d = dist(r.descriptor, descriptor);
       if (d >= SAME_FACE) continue;
-      if (scannedLive(r)) { if (!live || d < live.d) live = { d, r }; }
+      if (scannedLive(r)) { if ((d < SURELY_SAME || sameName(r.full_name || "", fullName)) && (!live || d < live.d)) live = { d, r }; }
       else if (sameName(r.full_name || "", fullName)) { if (!mine || d < mine.d) mine = { d, r }; }
       // an uploaded photo under a different name: not counted
     }
@@ -105,7 +110,7 @@ export const addFaceAfterClash = createServerFn({ method: "POST" })
     if (!st) return { ok: false, reason: "not_found" };
     if (Array.isArray(st.descriptor) && st.descriptor.length === 128) return { ok: false, reason: "has_face" };
     if (st.device_id && st.device_id !== data.device) return { ok: false, reason: "wrong_phone" };
-    const clash = await findClash(admin, data.descriptor, "", st.matric_number);   // "" = no uploaded photo counts as theirs
+    const clash = await findClash(admin, data.descriptor, st.full_name || "", st.matric_number);
     if (clash === "error") return { ok: false, reason: "error" };
     if (clash.kind === "live") return { ok: false, reason: "face_exists" };
     const { error: e2 } = await admin.from("students").update({

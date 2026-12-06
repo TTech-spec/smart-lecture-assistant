@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  defaultSettings, deleteStudent, deleteStudents, fetchSettingsFromSupabase, fetchStudents, importStudents, loadSettings, matricErrorText, saveSettings, saveStudentPhoto, setMatricNumbers, fetchStudentsChangedSince, fetchStudentPhotoMap, saveStudentDescriptor, clearUploadedFace,
+  defaultSettings, deleteStudent, deleteStudents, fetchSettingsFromSupabase, fetchStudents, importStudents, loadSettings, matricErrorText, saveSettings, saveStudentPhoto, setMatricNumbers, fetchStudentsChangedSince, fetchStudentPhotoMap, saveStudentDescriptor, clearUploadedFace, clearFaces,
   type ImportStudent, type MatricProblem, type StudentProfile,
 } from "@/lib/attendance-store";
 import {
@@ -83,7 +83,7 @@ function StudentsPage() {
   const noFace = students.filter((s) => !s.hasFace);
   // Check faces: no face yet, or a face read from a photo the lecturer uploaded
   const mismatch = students.filter((s) => s.faceSource === "mismatch");
-  const toCheck = students.filter((s) => !s.hasFace || s.faceSource === "import");
+  const toCheck = students;
   // Departments as typed on the list, grouped ignoring case and extra spaces
   const departments = useMemo(() => {
     const m = new Map<string, { label: string; n: number }>();
@@ -912,7 +912,7 @@ function PhotosPanel({ students, onClose, onDone }: { students: StudentProfile[]
 
 // ── Check faces: read faces from photos already saved ──────────────────────
 
-type FaceCheckRow = { name: string; utme: string; problem: string | null };
+type FaceCheckRow = { name: string; utme: string; problem: string | null; ownScan?: boolean };
 const NEEDS_VERIFY = "No clear face in the photo: they need to verify their face";
 const NO_PHOTO = "No photo on file: they need to verify their face";
 const ISSUE_TEXT: Record<PhotoIssue, string> = {
@@ -920,6 +920,13 @@ const ISSUE_TEXT: Record<PhotoIssue, string> = {
   dark: "Photo is too dark to confirm the face: they need to verify their face",
   blurry: "Photo is blurry or too small to confirm the face: they need to verify their face",
   unsure: "Face in the photo can't be confirmed: they need to verify their face",
+};
+
+const OWN_SCAN_TEXT: Record<PhotoIssue, string> = {
+  noface: "Their own face scan shows no clear face",
+  dark: "Their own face scan is too dark",
+  blurry: "Their own face scan is blurry",
+  unsure: "Their own face scan can't be confirmed",
 };
 
 function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: StudentProfile[]; onClose: () => void; onDone: () => void; onShowNeedy: () => void }) {
@@ -954,6 +961,9 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
               // Clear photo: save the face if there wasn't one; an existing one is left as it is
               if (!st.hasFace) await saveStudentDescriptor(st.matricNumber, chk.descriptor);
               out.push({ ...row, problem: null });
+            } else if (st.hasFace && st.faceSource !== "import" && st.faceSource !== "mismatch") {
+              // The student's own scan looks unclear: listed for the lecturer to decide, nothing changed yet
+              out.push({ ...row, problem: OWN_SCAN_TEXT[chk.issue ?? "noface"], ownScan: true });
             } else {
               // Not clear enough: a face read from it earlier can't be trusted either
               if (st.hasFace) await clearUploadedFace(st.matricNumber);
@@ -971,15 +981,28 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
   }
 
   const read = results.filter((r) => !r.problem).length;
-  const needy = results.filter((r) => r.problem);
+  const needy = results.filter((r) => r.problem && !r.ownScan);
+  const ownBad = results.filter((r) => r.ownScan);
+  const [clearing, setClearing] = useState(false);
+  const [cleared, setCleared] = useState(false);
+  async function clearOwn() {
+    setClearing(true);
+    try { await clearFaces(ownBad.map((r) => r.utme)); setCleared(true); toast.success(`${ownBad.length} face${ownBad.length === 1 ? "" : "s"} cleared. Those students will be asked to scan again.`); onDone(); }
+    catch (e) { toast.error(friendlyError(e, "Couldn't clear them. Try again.")); }
+    finally { setClearing(false); }
+  }
   return (
     <Sheet title="Check faces" onClose={() => { cancelled.current = true; onClose(); }}>
       {phase === "intro" && (
         <div className="space-y-4 text-sm">
-          <p><strong>{students.length} student{students.length === 1 ? "" : "s"}</strong> to check: {students.filter((x) => !x.hasFace).length} with no face yet and {students.filter((x) => x.hasFace).length} whose face came from a photo you uploaded.</p>
-          <p className="text-muted-foreground">This looks at each saved photo. If the face is clear, it's kept (or saved, if there wasn't one). If the photo is dark, blurry, too small or has no clear face, the face can't be confirmed: any face read from it is removed and the student is marked as needing to verify their face themselves. Photos are never deleted, and faces students scanned themselves aren't touched.</p>
+          <p>This checks the face picture saved for <strong>all {students.length} student{students.length === 1 ? "" : "s"}</strong> on your list.</p>
+          <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
+            <li><strong className="text-foreground">Clear picture:</strong> the face is kept (or saved, if there wasn't one).</li>
+            <li><strong className="text-foreground">Unclear picture you uploaded</strong> (dark, blurry, no clear face): the face read from it is removed and the student must verify their face.</li>
+            <li><strong className="text-foreground">Unclear scan the student did themselves:</strong> listed for you at the end. Nothing is changed unless you choose to clear them.</li>
+          </ul>
           <Button className="h-12 w-full" onClick={run}><ScanFace className="mr-2 h-4 w-4" /> Check {students.length} student{students.length === 1 ? "" : "s"}</Button>
-          <p className="text-xs text-muted-foreground">Keep this page open. About two seconds per student.</p>
+          <p className="text-xs text-muted-foreground">Keep this page open. About two seconds per student. Photos are never deleted.</p>
         </div>
       )}
       {phase === "running" && (
@@ -1013,6 +1036,23 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
               ))}
               <Button variant="outline" className="h-11 w-full" onClick={onShowNeedy}>Show them on the list</Button>
             </>
+          )}
+          {ownBad.length > 0 && (
+            <div className="rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-900 dark:bg-red-950/30">
+              <p className="font-semibold text-red-800 dark:text-red-300">{ownBad.length} student{ownBad.length === 1 ? "" : "s"} scanned {ownBad.length === 1 ? "a face" : "faces"} that {ownBad.length === 1 ? "isn't" : "aren't"} clear</p>
+              <p className="mt-1 text-xs text-muted-foreground">Unclear scans cause wrong matches: other students get told their face is already registered. Clear them and these students scan again on their phone (in Check my profile, at check-in, or with the /face link). Their details and attendance stay.</p>
+              <div className="mt-2 space-y-2">
+                {groupProblems(ownBad).map(([reason, list]) => (
+                  <details key={reason} className="rounded-lg border bg-card">
+                    <summary className="cursor-pointer list-none px-3 py-2 text-xs font-medium">{list.length} · {reason}</summary>
+                    <ul className="max-h-40 divide-y overflow-y-auto border-t">
+                      {list.map((p) => <li key={p.utme} className="px-3 py-1.5 text-xs"><span className="font-medium">{p.name}</span> <span className="font-mono text-muted-foreground">{p.utme}</span></li>)}
+                    </ul>
+                  </details>
+                ))}
+              </div>
+              <Button variant="destructive" className="mt-3 h-11 w-full" disabled={clearing || cleared} onClick={clearOwn}>{clearing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}{cleared ? "Cleared" : `Clear ${ownBad.length === 1 ? "this face" : `these ${ownBad.length} faces`} so they scan again`}</Button>
+            </div>
           )}
           <Button className="h-11 w-full" onClick={onClose}>Done</Button>
         </div>
