@@ -127,3 +127,32 @@ export function PinBanners({ records, attempts }: {
     </div>
   );
 }
+
+/** When the face server went live: check-ins before this never had a server check. */
+const FACE_SERVER_SINCE = Date.parse("2026-12-06T19:32:00Z");
+
+/**
+ * Our face server's verdict on one check-in, for the Records page. Null for
+ * check-ins from before the face server existed.
+ */
+export function serverFaceMark(r: { submittedAt: string; customFields?: Record<string, unknown> }): { label: string; short: string; tone: "green" | "amber" | "grey" } | null {
+  const at = Date.parse(r.submittedAt);
+  if (!Number.isFinite(at) || at < FACE_SERVER_SINCE) return null;
+  const cf = r.customFields ?? {};
+  const v = typeof cf.serverFace === "string" ? cf.serverFace : null;
+  const score = cf.serverFaceScore != null && Number.isFinite(Number(cf.serverFaceScore)) ? Number(cf.serverFaceScore).toFixed(2) : null;
+  switch (v) {
+    case "match": return { label: `Matches${score ? ` (score ${score})` : ""}`, short: "Server ✓", tone: "green" };
+    case "enrolled": return { label: "First check-in: face saved on the server", short: "Server: face saved", tone: "green" };
+    case "mismatch": return { label: `Doesn't match${score ? ` (score ${score})` : ""}`, short: "Server ✗", tone: "amber" };
+    case "face_exists": return { label: "Looks like another student's face", short: "Server: other student", tone: "amber" };
+    case "noface": return { label: "No face found in the selfie", short: "Server: no face", tone: "amber" };
+    case "not_enrolled": return { label: "No server face for this student yet (saved on a later matched check-in)", short: "Server: no face yet", tone: "grey" };
+    case "unavailable": return { label: "The face server didn't answer (asleep, slow or not connected)", short: "Server: no answer", tone: "grey" };
+    case null:
+      return Date.now() - at < 2 * 60_000
+        ? { label: "Checking…", short: "Server: checking", tone: "grey" }
+        : { label: "No answer from the face server", short: "Server: no answer", tone: "grey" };
+    default: return { label: v, short: `Server: ${v}`, tone: "grey" };
+  }
+}

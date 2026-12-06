@@ -28,7 +28,7 @@ import { markTheoryAnswer } from "@/lib/ai-server";
 import { useStore } from "@/hooks/use-store";
 import { VoiceAssistant } from "@/components/VoiceAssistant";
 import { AskAiChat, type AiRow } from "@/components/AskAiChat";
-import { checkStatus } from "@/components/admin/ui";
+import { checkStatus, serverFaceMark, StatusPill } from "@/components/admin/ui";
 import { supabase } from "@/lib/supabase";
 
 export const Route = createFileRoute("/admin/records")({
@@ -827,6 +827,8 @@ function RecordsPage() {
         )}
       </div>
 
+      <FaceServerSummary records={shown} />
+
       {/* ── List ── */}
       <div className="mt-4 overflow-hidden rounded-3xl bg-card shadow-soft">
         <div className="hidden grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1fr)_auto] gap-4 px-5 pb-2 pt-4 text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground md:grid">
@@ -843,6 +845,7 @@ function RecordsPage() {
             {shown.map((r) => {
               const s = statusOf(r);
               const st = checkStatus(r.customFields);
+              const sf = serverFaceMark(r);
               const byType = testResultMap.get(r.matricNumber.toLowerCase()) ?? {};
               return (
                 <li key={r.id}>
@@ -862,6 +865,7 @@ function RecordsPage() {
                             </span>
                           )}
                           <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold md:hidden ${pillClass(s)}`}>{st.label}</span>
+                          {sf && <span className="md:hidden" title={`Face server: ${sf.label}`}><StatusPill tone={sf.tone}>{sf.short}</StatusPill></span>}
                         </span>
                       </span>
                     </span>
@@ -872,6 +876,7 @@ function RecordsPage() {
                     <span className="hidden md:block">
                       <span className={`inline-flex rounded-full px-2.5 py-1 text-[12px] font-semibold ${pillClass(s)}`}>{st.label}</span>
                       {r.distanceMeters ? <span className="ml-2 text-[12px] text-muted-foreground tabular-nums">{r.distanceMeters} m</span> : null}
+                      {sf && <span className="mt-1 block" title={`Face server: ${sf.label}`}><StatusPill tone={sf.tone}>{sf.short}</StatusPill></span>}
                     </span>
                     <span className="hidden gap-1 md:flex">
                       {TEST_TYPES.map((t) => {
@@ -916,6 +921,15 @@ function RecordsPage() {
               <img src={selected.customFields.photo} alt={`Check-in photo of ${selected.fullName}`} className="w-full rounded-2xl object-cover" />
             )}
             <span className={`inline-flex w-fit rounded-full px-3 py-1 text-[13px] font-semibold ${pillClass(statusOf(selected))}`}>{checkStatus(selected.customFields).label}</span>
+            {(() => {
+              const sf = serverFaceMark(selected);
+              return sf && (
+                <div className="rounded-2xl border px-4 py-3 text-sm">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">Face server</p>
+                  <p className={`mt-0.5 font-medium ${sf.tone === "green" ? "text-[#0b6b4f] dark:text-emerald-300" : sf.tone === "amber" ? "text-amber-700 dark:text-amber-300" : ""}`}>{sf.label}</p>
+                </div>
+              );
+            })()}
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-2xl bg-secondary/50 p-4 text-sm">
               {([
                 ["Course", selected.courseCode || "—"],
@@ -1027,5 +1041,20 @@ function SideSheet({ title, subtitle, onClose, children }: { title: string; subt
         {children}
       </motion.aside>
     </motion.div>
+  );
+}
+
+/** "Is the face server connected?" in one line: how many recent check-ins it answered. */
+function FaceServerSummary({ records }: { records: AttendanceRecord[] }) {
+  const marks = records.map((r) => serverFaceMark(r)).filter((m): m is NonNullable<typeof m> => !!m && m.short !== "Server: checking");
+  if (!marks.length) return null;
+  const answered = marks.filter((m) => m.short !== "Server: no answer").length;
+  const tone = answered === 0 ? "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+    : "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200";
+  return (
+    <p className={`mt-4 rounded-2xl border px-4 py-2.5 text-sm ${tone}`}>
+      <strong>Face server:</strong> answered {answered} of {marks.length} check-in{marks.length === 1 ? "" : "s"} shown.
+      {answered === 0 ? " It isn't answering: check the Space is running and FACE_SERVER_URL / FACE_SERVER_KEY are set in Vercel." : answered < marks.length ? " The rest got no answer in time (the server may have been asleep)." : " It's connected."}
+    </p>
   );
 }

@@ -175,7 +175,7 @@ export const attachServerFace = createServerFn({ method: "POST" })
         }
       }
     }
-    if (result === "unavailable") return { ok: false, result };
+    // "unavailable" is written too, so the Records page can show the server didn't answer
     const { error: e2 } = await admin.from("attendance_records")
       .update({ custom_fields: { ...cf, serverFace: result, ...(score != null ? { serverFaceScore: score } : {}) } })
       .eq("id", rec.id);
