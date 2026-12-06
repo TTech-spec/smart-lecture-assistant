@@ -44,7 +44,7 @@ function RegisterPage() {
   const departments = settings.departments || [];
 
   // Download and warm up the face scanner while the student types their details
-  useEffect(() => { preloadFaceModels(); }, []);
+  useEffect(() => { preloadFaceModels({ strong: true }); }, []);
 
   const update = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
 

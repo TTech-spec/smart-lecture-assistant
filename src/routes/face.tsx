@@ -35,7 +35,7 @@ function AddFacePage() {
   const [error, setError] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
   // Start loading the face reader as soon as the page opens, while they type their number
-  useEffect(() => { preloadFaceModels(); }, []);
+  useEffect(() => { preloadFaceModels({ strong: true }); }, []);
   // There's a face on file that isn't confirmed yet: the live scan is compared with it
   const [redo, setRedo] = useState(false);
   const [misses, setMisses] = useState(0);
@@ -55,7 +55,7 @@ function AddFacePage() {
       if (!again) return setError("Your face is already on file, so you're all set. Just check in.");
     }
     setRedo(again);
-    preloadFaceModels();
+    preloadFaceModels({ strong: true });
     setStudent(p);
   }
 

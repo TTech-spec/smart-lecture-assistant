@@ -1,7 +1,7 @@
 import { CameraHelp } from "@/components/CameraHelp";
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { analyseFace, cropFacePhoto, faceDistance, lastFrameLight, loadFaceApi, switchToCpuBackend } from "@/lib/face";
+import { analyseFace, cropFacePhoto, faceDistance, lastFrameLight, loadFaceApi, preloadFaceModels, switchToCpuBackend } from "@/lib/face";
 
 // Average light, 0..255. Below these the picture is too dark to trust.
 const DARK_ROOM = 40;   // the whole camera picture
@@ -72,6 +72,7 @@ export function FaceScan({ onDone }: { onDone: (r: FaceScanResult) => void }) {
       try {
         // Camera and face reader start together, so neither waits for the other
         const ready = loadFaceApi();
+        preloadFaceModels({ strong: true }); // stronger reader for the saved face; fast one is used until it arrives
         ready.catch(() => { /* handled below */ });
         const stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false,
@@ -103,7 +104,7 @@ export function FaceScan({ onDone }: { onDone: (r: FaceScanResult) => void }) {
         try {
           let f: Awaited<ReturnType<typeof analyseFace>> = null;
           try {
-            f = await analyseFace(v, { withDescriptor: current === "hold" && capturing });
+            f = await analyseFace(v, { withDescriptor: current === "hold" && capturing, strong: true });
           } catch (err) {
             // A fingerprint failure on this phone's GPU: fall back to the slower CPU path
             if (current === "hold" && capturing && ++descriptorErrors === 3) await switchToCpuBackend();

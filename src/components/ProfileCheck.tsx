@@ -140,7 +140,7 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
   const [total] = useState(needed.length);          // steps when the check started
   // A face scan is coming: load the face reader now so it's ready when they get there
   const faceComing = needed.includes("face");
-  useEffect(() => { if (faceComing) preloadFaceModels(); }, [faceComing]);
+  useEffect(() => { if (faceComing) preloadFaceModels({ strong: true }); }, [faceComing]);
   const [started, setStarted] = useState(false);
   const [later, setLater] = useState<Step[]>([]);    // only the matric number can wait
   const left = needed.filter((s) => !later.includes(s));

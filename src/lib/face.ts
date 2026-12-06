@@ -1,6 +1,6 @@
 /**
  * Face detection, matching and liveness, all on the student's phone.
- * Models (~6 MB) are served from /models and cached by the browser.
+ * Models (~6 MB, plus ~6 MB for the stronger finder) are served from /models and cached by the browser.
  */
 import type * as FaceApi from "@vladmandic/face-api";
 
@@ -41,6 +41,37 @@ export function loadFaceApi(): Promise<Api> {
   return apiPromise;
 }
 
+/**
+ * The stronger face finder (about 6 MB more). Used when a face is saved or
+ * confirmed, where getting it right matters more than speed. Check-in in class
+ * keeps the fast one. Both feed the same face-reading network, so a face saved
+ * with one still matches a scan made with the other.
+ */
+let strongPromise: Promise<boolean> | null = null;
+export function loadStrongModels(): Promise<boolean> {
+  if (!strongPromise) {
+    strongPromise = (async () => {
+      const api = await loadFaceApi();
+      await Promise.all([
+        api.nets.ssdMobilenetv1.loadFromUri("/models"),
+        api.nets.faceLandmark68Net.loadFromUri("/models"),
+      ]);
+      try {
+        const c = document.createElement("canvas");
+        c.width = 160; c.height = 160;
+        const ctx = c.getContext("2d")!;
+        ctx.fillStyle = "#888"; ctx.fillRect(0, 0, 160, 160);
+        await api.detectSingleFace(c, new api.SsdMobilenetv1Options({ minConfidence: 0.5 })).withFaceLandmarks();
+      } catch { /* warm-up is best effort */ }
+      return true;
+    })();
+    // Couldn't download: the scan carries on with the fast reader, and tries again next time
+    strongPromise.catch(() => { strongPromise = null; });
+  }
+  return strongPromise;
+}
+let strongReady = false;
+
 /** Switch TensorFlow to the CPU backend (slower, but works where the GPU path fails). */
 export async function switchToCpuBackend(): Promise<void> {
   const api = await loadFaceApi();
@@ -50,9 +81,10 @@ export async function switchToCpuBackend(): Promise<void> {
 }
 
 /** Start downloading + warming up the face models early (no-op if already done). */
-export function preloadFaceModels(): void {
+export function preloadFaceModels(opts: { strong?: boolean } = {}): void {
   if (typeof window === "undefined") return;
   loadFaceApi().catch(() => { /* retried when the scan starts */ });
+  if (opts.strong) loadStrongModels().then(() => { strongReady = true; }, () => { /* fast reader is used instead */ });
 }
 
 export type FaceFrame = {
@@ -130,9 +162,10 @@ function prepareFrame(source: HTMLVideoElement | HTMLCanvasElement): HTMLCanvasE
 /** Detect the single largest face; returns null when none is found. */
 export async function analyseFace(
   source: HTMLVideoElement | HTMLCanvasElement,
-  opts: { withDescriptor?: boolean; inputSize?: number } = {},
+  opts: { withDescriptor?: boolean; inputSize?: number; strong?: boolean } = {},
 ): Promise<FaceFrame | null> {
   const api = await loadFaceApi();
+  const strong = Boolean(opts.strong && opts.withDescriptor && strongReady);
   // Small input = fast enough for live checks; the descriptor frame uses a
   // larger one for accuracy. A lower threshold copes with dim lecture halls.
   const frame = prepareFrame(source);
@@ -146,9 +179,15 @@ export async function analyseFace(
   // Fast size first; larger ones only when nothing was found.
   const sizes = opts.inputSize ? [opts.inputSize] : [224, 320, 416];
   let res = null;
-  for (const size of sizes) {
-    res = await run(size);
-    if (res) break;
+  if (strong) {
+    // The reading that gets saved: stronger finder and the full landmark model.
+    // No face here means no reading, even if the fast finder would accept it.
+    res = await api.detectSingleFace(frame, new api.SsdMobilenetv1Options({ minConfidence: 0.5 })).withFaceLandmarks().withFaceDescriptor();
+  } else {
+    for (const size of sizes) {
+      res = await run(size);
+      if (res) break;
+    }
   }
   if (!res) return null;
 
