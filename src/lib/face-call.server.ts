@@ -11,12 +11,13 @@ const TOTAL_MS = 8000;
 export type FaceFail = { ok: false; code: string };
 
 function servers(): { url: string; key: string }[] {
-  const key = process.env.FACE_SERVER_KEY || "";
+  // trim: a space or new line pasted into Vercel would otherwise break the call
+  const key = (process.env.FACE_SERVER_KEY || "").trim();
   const list = [
     { url: process.env.FACE_SERVER_URL || "", key },
-    { url: process.env.FACE_SERVER_URL_2 || "", key: process.env.FACE_SERVER_KEY_2 || key },
+    { url: process.env.FACE_SERVER_URL_2 || "", key: (process.env.FACE_SERVER_KEY_2 || "").trim() || key },
   ];
-  return list.map((s) => ({ url: s.url.replace(/\/+$/, ""), key: s.key })).filter((s) => s.url && s.key);
+  return list.map((s) => ({ url: s.url.trim().replace(/\/+$/, ""), key: s.key })).filter((s) => s.url && s.key);
 }
 
 async function callOne<T>(s: { url: string; key: string }, path: string, body: unknown, ms: number): Promise<T | FaceFail> {
@@ -65,5 +66,14 @@ export async function pingFaceServers(): Promise<Response> {
     const r = await callOne<{ ok: true }>(s, "/compare", { a: v, b: v }, 9_000);
     return { server: i + 1, awake: r.ok };
   }));
-  return new Response(JSON.stringify({ ok: true, servers: results }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  // Says which settings the running app can see (never their values), to help set it up
+  const seen = (v: string | undefined) => (v === undefined ? "missing" : v.trim() === "" ? "empty" : "set");
+  const url = process.env.FACE_SERVER_URL?.trim() ?? "";
+  const settings = {
+    FACE_SERVER_URL: seen(process.env.FACE_SERVER_URL),
+    FACE_SERVER_KEY: seen(process.env.FACE_SERVER_KEY),
+    url_looks_right: url ? /^https:\/\/[a-z0-9-]+\.hf\.space\/?$/i.test(url) : null,
+    url_host: url ? url.replace(/^https?:\/\//, "").split("/")[0] : null,
+  };
+  return new Response(JSON.stringify({ ok: true, servers: results, settings }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
 }
