@@ -3,13 +3,13 @@ import { createFileRoute } from "@tanstack/react-router";
 import { friendlyError } from "@/lib/friendly-error";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, FileUp, IdCard, Images, ScanFace, ToggleLeft, ToggleRight, Loader2, Pencil, RefreshCw, Search, Trash2, Upload, Users, X } from "lucide-react";
+import { ChevronDown, FileUp, IdCard, Images, ScanFace, ToggleLeft, ToggleRight, UserPlus, Loader2, Pencil, RefreshCw, Search, Trash2, Upload, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   defaultSettings, deleteStudent, deleteStudents, fetchSettingsFromSupabase, fetchStudents, importStudents, loadSettings, matricErrorText, saveSettings, saveStudentPhoto, setMatricNumbers, fetchStudentsChangedSince, fetchStudentPhotoMap, saveStudentDescriptor, clearUploadedFace, clearFaces,
-  type ImportStudent, type MatricProblem, type StudentProfile,
+  type AdminSettings, type ImportStudent, type MatricProblem, type StudentProfile,
 } from "@/lib/attendance-store";
 import {
   FIELDS, PHOTO_PROBLEM, cleanId, driveFileId, checkSavedPhoto, parseCsv, photoToFace, readTable, type FieldKey, type PhotoIssue,
@@ -179,7 +179,10 @@ function StudentsPage() {
         </div>
       </div>
 
-      <ProfileCheckSwitch />
+      <div className="mt-5 grid gap-3 lg:grid-cols-2">
+        <SettingSwitch setting="registrationEnabled" />
+        <SettingSwitch setting="profileCheckEnabled" />
+      </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-2">
         {([["all", `All (${students.length})`], ["no_matric", `No matric yet (${noMatric.length})`], ["by_student", `Added by student (${byStudent.length})`], ["no_face", `No face yet (${noFace.length})`], ...(mismatch.length ? [["mismatch", `Face didn't match (${mismatch.length})`]] : [])] as [Filter, string][]).map(([k, label]) => (
@@ -267,41 +270,65 @@ function StudentsPage() {
   );
 }
 
+type SwitchKey = "profileCheckEnabled" | "registrationEnabled";
+/** Missing setting: Check my profile starts off, registration starts on (as before). */
+const readSwitch = (s: Partial<AdminSettings> | null | undefined, key: SwitchKey) =>
+  key === "registrationEnabled" ? s?.registrationEnabled !== false : s?.profileCheckEnabled === true;
+
+const SWITCH_TEXT: Record<SwitchKey, { title: string; on: string; off: string; toastOn: string; toastOff: string; icon: typeof IdCard; tour: string }> = {
+  profileCheckEnabled: {
+    title: "Check my profile", icon: IdCard, tour: "students-profile-check-toggle",
+    on: "Active: students can check their name and department on the home page, and add a missing matric number or face.",
+    off: "Inactive: the button is hidden from the home page.",
+    toastOn: "Check my profile is active. Students now see the button on the home page.",
+    toastOff: "Check my profile is inactive. The button is hidden from the home page.",
+  },
+  registrationEnabled: {
+    title: "Registration", icon: UserPlus, tour: "students-registration-toggle",
+    on: "Active: new students can register in the app and scan their face.",
+    off: "Inactive: the Register buttons are hidden, and anyone who opens the register link is told registration is closed. Students already registered can still check in.",
+    toastOn: "Registration is active. New students can register.",
+    toastOff: "Registration is inactive. New students can't register until you turn it back on.",
+  },
+};
+
 /**
- * On/off for the home page's "Check my profile" button. Same setting as the
- * card in Tests & settings: read live from the database, saved back there.
+ * Active / Inactive switch for one student-facing setting. Read live from the
+ * database (same setting as Tests & settings) and saved back there.
  */
-function ProfileCheckSwitch() {
+function SettingSwitch({ setting }: { setting: SwitchKey }) {
   const [on, setOn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  const t = SWITCH_TEXT[setting];
 
   useEffect(() => {
     let alive = true;
     const read = async () => {
       const remote = await fetchSettingsFromSupabase();
-      if (alive) setOn(remote ? remote.profileCheckEnabled === true : loadSettings().profileCheckEnabled === true);
+      if (alive) setOn(readSwitch(remote ?? loadSettings(), setting));
     };
     read();
     const again = () => { if (document.visibilityState === "visible") read(); };
-    // A change made on this device (here or in Tests & settings) is already the newest value;
+    // A change made on this device is already the newest value;
     // re-reading the database at that moment could return the old one before the save lands
-    const local = () => { if (alive) setOn(loadSettings().profileCheckEnabled === true); };
+    const local = () => { if (alive) setOn(readSwitch(loadSettings(), setting)); };
     window.addEventListener("att:settings", local);
     document.addEventListener("visibilitychange", again);
     return () => { alive = false; window.removeEventListener("att:settings", local); document.removeEventListener("visibilitychange", again); };
-  }, []);
+  }, [setting]);
 
   async function flip() {
     if (on === null || busy) return;
+    const next = !on;
+    if (setting === "registrationEnabled" && !next && !(await askConfirm("Close registration? New students won't be able to register until you turn it back on. Students already registered can still check in.", { okText: "Close registration" }))) return;
     setBusy(true);
     try {
       // Start from the database copy so no other setting is overwritten with an old value
       const remote = await fetchSettingsFromSupabase();
       const base = { ...defaultSettings, ...loadSettings(), ...(remote ?? {}) };
-      const next = !on;
-      saveSettings({ ...base, profileCheckEnabled: next });
+      saveSettings({ ...base, [setting]: next });
       setOn(next);
-      toast.success(next ? "Check my profile is on. Students now see the button on the home page." : "Check my profile is off. The button is hidden from the home page.");
+      toast.success(next ? t.toastOn : t.toastOff);
     } catch (e) {
       toast.error(friendlyError(e, "Couldn't change it. Try again."));
     } finally {
@@ -309,20 +336,18 @@ function ProfileCheckSwitch() {
     }
   }
 
+  const Icon = t.icon;
   return (
-    <div className="mt-5 flex flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3">
-      <IdCard className="h-5 w-5 shrink-0 text-primary" />
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3">
+      <Icon className="h-5 w-5 shrink-0 text-primary" />
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold">Check my profile</p>
-        <p className="text-xs text-muted-foreground">
-          {on ? "On: students can check their name and department on the home page, and add a missing matric number or face."
-            : "Off: the button is hidden from the home page."}
-        </p>
+        <p className="text-sm font-semibold">{t.title}</p>
+        <p className="text-xs text-muted-foreground">{on === null ? "Checking…" : on ? t.on : t.off}</p>
       </div>
-      <button type="button" onClick={flip} disabled={on === null || busy} aria-pressed={Boolean(on)} data-tour="students-profile-check-toggle"
-        className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition disabled:opacity-60 ${on ? "bg-[#e7f8f1] text-[#0b6b4f] dark:bg-emerald-900/30 dark:text-emerald-300" : "bg-secondary text-muted-foreground"}`}>
+      <button type="button" onClick={flip} disabled={on === null || busy} aria-pressed={Boolean(on)} data-tour={t.tour}
+        className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition disabled:opacity-60 ${on ? "bg-[#e7f8f1] text-[#0b6b4f] dark:bg-emerald-900/30 dark:text-emerald-300" : "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300"}`}>
         {on === null || busy ? <Loader2 className="h-4 w-4 animate-spin" /> : on ? <ToggleRight className="h-5 w-5" /> : <ToggleLeft className="h-5 w-5" />}
-        {on === null ? "Checking…" : on ? "Active" : "Off"}
+        {on === null ? "Checking…" : on ? "Active" : "Inactive"}
       </button>
     </div>
   );

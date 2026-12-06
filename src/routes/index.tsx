@@ -203,6 +203,7 @@ function Landing() {
   const [codeOpen, setCodeOpen] = useState(false);
   // "Check my profile": taken only from the live database value, never from this phone's saved settings
   const [profileOn, setProfileOn] = useState(false);
+  const [registerOn, setRegisterOn] = useState(true);
   const [profileOpen, setProfileOpen] = useState(false);
   const [codeName, setCodeName] = useState("");
   const [codeMatric, setCodeMatric] = useState("");
@@ -229,6 +230,7 @@ function Landing() {
     const pollSettings = async () => {
       const remote = await fetchSettingsFromSupabase();
       if (remote) setProfileOn(remote.profileCheckEnabled === true);
+      if (remote) setRegisterOn(remote.registrationEnabled !== false);
       if (remote) {
         setSettings((current) => {
           const remoteStr = JSON.stringify(remote);
@@ -339,7 +341,7 @@ function Landing() {
             {[["how", "How it works"], ["features", "Features"]].map(([id, label]) => (
               <button key={id} onClick={() => scrollTo(id)} className="px-2 py-2 text-left text-sm hover:opacity-60">{label}</button>
             ))}
-            <Link to="/register" className="px-2 py-2 text-sm hover:opacity-60">Register</Link>
+            {registerOn && <Link to="/register" className="px-2 py-2 text-sm hover:opacity-60">Register</Link>}
             <Link to="/me" className="px-2 py-2 text-sm hover:opacity-60">My attendance</Link>
             {profileOn && (
               <button type="button" onClick={() => { setMenuOpen(false); setProfileOpen(true); }} className="px-2 py-2 text-left text-sm hover:opacity-60">Check my profile</button>
@@ -371,7 +373,7 @@ function Landing() {
               <Button asChild size="lg" className="rounded-full bg-foreground text-background hover:bg-foreground/85">
                 <Link to="/attendance">Sign my attendance <ArrowRight className="ml-1 h-4 w-4" /></Link>
               </Button>
-              <Button asChild size="lg" variant="outline" className="rounded-full"><Link to="/register"><UserPlus className="mr-1 h-4 w-4" /> Register once</Link></Button>
+              {registerOn && <Button asChild size="lg" variant="outline" className="rounded-full"><Link to="/register"><UserPlus className="mr-1 h-4 w-4" /> Register once</Link></Button>}
               {profileOn && (
                 <Button size="lg" variant="outline" onClick={() => setProfileOpen(true)}
                   className="rounded-full border-2 border-primary bg-accent font-semibold text-[#075c40] hover:bg-accent/80 dark:text-primary min-[420px]:col-span-2 sm:col-span-1">

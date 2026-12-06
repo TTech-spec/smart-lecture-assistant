@@ -13,7 +13,7 @@ import { FaceScan, type FaceScanResult } from "@/components/FaceScan";
 import { preloadFaceModels } from "@/lib/face";
 import { APP_VERSION } from "@/lib/version";
 import {
-  addMyFace, getDeviceId, getRegisteredMatric, loadSettings, lookupProfileLive, registerStudent, RegisterError, type Gender,
+  addMyFace, getDeviceId, fetchSettingsFromSupabase, getRegisteredMatric, loadSettings, lookupProfileLive, registerStudent, RegisterError, type Gender,
 } from "@/lib/attendance-store";
 
 export const Route = createFileRoute("/register")({
@@ -43,8 +43,20 @@ function RegisterPage() {
   const already = useMemo(() => getRegisteredMatric(), []);
   const departments = settings.departments || [];
 
+  // Registration can be switched off by the lecturer (Students page). Read live,
+  // so a phone that opened the page earlier still sees the change.
+  const [closed, setClosed] = useState(settings.registrationEnabled === false);
+  useEffect(() => {
+    let alive = true;
+    const read = () => fetchSettingsFromSupabase().then((r) => { if (alive && r) setClosed(r.registrationEnabled === false); }, () => {});
+    read();
+    const again = () => { if (document.visibilityState === "visible") read(); };
+    document.addEventListener("visibilitychange", again);
+    return () => { alive = false; document.removeEventListener("visibilitychange", again); };
+  }, []);
+
   // Download and warm up the face scanner while the student types their details
-  useEffect(() => { preloadFaceModels({ strong: true }); }, []);
+  useEffect(() => { if (!closed) preloadFaceModels({ strong: true }); }, [closed]);
 
   const update = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -128,6 +140,19 @@ function RegisterPage() {
       setSaving(false);
     }
   }, [form, deviceId]);
+
+  if (closed && step !== 3) {
+    return (
+      <Shell screen={1} noSteps>
+        <h1 className="font-display text-[28px] font-bold leading-8 tracking-tight">Registration is closed</h1>
+        <p className="mt-3 text-base leading-6 text-muted-foreground">Your lecturer has closed registration for now. If you need to register, ask your lecturer to open it.</p>
+        <p className="mt-3 text-base leading-6 text-muted-foreground">Already registered? You can still sign your attendance as usual.</p>
+        <div className="flex-grow" />
+        <Button asChild className="h-[52px] w-full rounded-full bg-foreground text-base font-semibold text-background hover:bg-foreground/85"><Link to="/attendance">Sign my attendance</Link></Button>
+        <Button asChild variant="ghost" className="mt-2 h-12 w-full rounded-full text-base"><Link to="/">Back to home</Link></Button>
+      </Shell>
+    );
+  }
 
   if (failure) {
     const v = describeFailure(failure);
@@ -305,7 +330,7 @@ function RegisterPage() {
   );
 }
 
-function Shell({ screen, dark, children }: { screen: number; dark?: boolean; children: React.ReactNode }) {
+function Shell({ screen, dark, noSteps, children }: { screen: number; dark?: boolean; noSteps?: boolean; children: React.ReactNode }) {
   const labels = ["Your name", "Matric number", "Department & level", "Contact", "Face scan", "Done"];
   const step = screen <= 4 ? 1 : screen === 5 ? 2 : 3;
   const steps = [
@@ -339,6 +364,7 @@ function Shell({ screen, dark, children }: { screen: number; dark?: boolean; chi
           <Link to="/" className={`inline-flex items-center gap-2 text-sm ${dark ? "text-gray-400 hover:text-white" : "text-muted-foreground hover:text-foreground"}`}>
             <ArrowLeft className="h-4 w-4" /> Home
           </Link>
+          {!noSteps && <>
           <p className={`mt-6 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.1em] ${dark ? "text-gray-400" : "text-muted-foreground"}`}>
             <span className="h-2 w-2 rounded-full bg-primary" /> Step {screen} of 6 · {labels[screen - 1]}
           </p>
@@ -347,6 +373,7 @@ function Shell({ screen, dark, children }: { screen: number; dark?: boolean; chi
               <div key={i} className={`h-[5px] rounded-full transition-colors duration-300 ${i <= screen ? "bg-primary" : dark ? "bg-[#283349]" : "bg-border"}`} />
             ))}
           </div>
+          </>}
           <div className="mt-6 flex flex-grow flex-col">{children}</div>
           <p className={`mt-6 text-center text-[11px] lg:hidden ${dark ? "text-gray-500" : "text-muted-foreground/70"}`}>Version {APP_VERSION}</p>
         </div>
@@ -388,6 +415,12 @@ function describeFailure(e: RegisterError) {
       return {
         title: "This face is already registered",
         body: `Your face matches a student who has already scanned their face${e.hint ? ` (${e.hint})` : ""}. One face can be linked to one matric number only. If this is a mistake, tell your lecturer${e.ref ? ` and quote code ${e.ref}` : ""}.`,
+        action: "Go back",
+      };
+    case "closed":
+      return {
+        title: "Registration is closed",
+        body: "Your lecturer closed registration while you were filling in the form. Ask your lecturer to open it, then register again.",
         action: "Go back",
       };
     case "not_configured":

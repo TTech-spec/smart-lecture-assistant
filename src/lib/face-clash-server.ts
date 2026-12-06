@@ -67,7 +67,7 @@ export type RegisterClashResult =
   | { ok: true }
   | { ok: false; reason: "face_exists"; hint: string }
   | { ok: false; reason: "on_list"; hint: string; name: string }
-  | { ok: false; reason: "matric_taken" | "device_taken" | "not_configured" | "error" };
+  | { ok: false; reason: "matric_taken" | "device_taken" | "closed" | "not_configured" | "error" };
 
 /** Registration was refused for "face exists": check again, and register if it wasn't a real clash. */
 export const registerAfterFaceClash = createServerFn({ method: "POST" })
@@ -82,6 +82,8 @@ export const registerAfterFaceClash = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<RegisterClashResult> => {
     let admin;
     try { admin = adminClient(); } catch { return { ok: false, reason: "not_configured" }; }
+    const { data: set } = await admin.from("admin_settings").select("data").eq("id", "default").maybeSingle();
+    if ((set?.data as { registrationEnabled?: boolean } | null)?.registrationEnabled === false) return { ok: false, reason: "closed" };
     const matric = data.matricNumber.toUpperCase();
     const { data: taken, error: e1 } = await admin.from("students").select("matric_number").or(`matric_number.eq.${matric},utme_reg_no.eq.${matric}`).limit(1);
     if (e1) return { ok: false, reason: "error" };

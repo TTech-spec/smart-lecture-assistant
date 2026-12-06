@@ -56,6 +56,8 @@ export type AdminSettings = {
   classCodeEnabled: boolean;
   /** "Check my profile" button on the home page (read live from the database) */
   profileCheckEnabled?: boolean;
+  /** New students can register in the app. Missing = on (registration was always open before). */
+  registrationEnabled?: boolean;
   classCodeFormat: "numbers" | "id";
   classCodeLevel: string;
   sessionOpenCount: number;
@@ -1614,7 +1616,7 @@ export type StudentProfile = {
   updatedAt?: string | null;
 };
 
-export type RegisterErrorCode = "invalid" | "matric_taken" | "device_taken" | "face_exists" | "on_list" | "not_configured" | "unknown";
+export type RegisterErrorCode = "invalid" | "matric_taken" | "device_taken" | "face_exists" | "on_list" | "closed" | "not_configured" | "unknown";
 
 export class RegisterError extends Error {
   code: RegisterErrorCode;
@@ -1634,6 +1636,9 @@ export async function registerStudent(input: {
   phone: string; gender: Gender; deviceId: string; descriptor: number[]; photo: string;
 }): Promise<void> {
   if (!supabase) throw new RegisterError("not_configured", "Database not configured.");
+  // The lecturer may have closed registration while this student was filling in the form
+  const live = await fetchSettingsFromSupabase();
+  if (live?.registrationEnabled === false) throw new RegisterError("closed", "Registration is closed.");
   const { error } = await supabase.rpc("register_student", { p: input });
   if (error) {
     const m = error.message.match(/(invalid|matric_taken|device_taken|face_exists)(?::([^\s"]+))?/);
@@ -1644,7 +1649,7 @@ export async function registerStudent(input: {
       if (again?.ok) { try { localStorage.setItem("att.student.matric", input.matricNumber.toUpperCase()); } catch { /* ignore */ } return; }
       if (again && again.reason === "on_list") throw new RegisterError("on_list", again.name, again.hint);
       if (again && again.reason === "face_exists") throw new RegisterError("face_exists", error.message, again.hint, "F1");
-      if (again && (again.reason === "matric_taken" || again.reason === "device_taken")) throw new RegisterError(again.reason, error.message);
+      if (again && (again.reason === "matric_taken" || again.reason === "device_taken" || again.reason === "closed")) throw new RegisterError(again.reason, error.message);
     }
     // F0: the second look could not run on the server, so this is the database's wider check
     if (m) throw new RegisterError(m[1] as RegisterErrorCode, error.message, m[2], m[1] === "face_exists" ? "F0" : undefined);
