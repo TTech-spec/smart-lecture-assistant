@@ -3,6 +3,7 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { handleFlutterwaveWebhook } from "./lib/flutterwave-webhook.server";
+import { pingFaceServers } from "./lib/face-call.server";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -44,6 +45,11 @@ export default {
       const url = new URL(request.url);
       if (request.method === "POST" && url.pathname === "/api/flutterwave/webhook") {
         return await handleFlutterwaveWebhook(request);
+      }
+
+      // Daily keep-awake for the face server (Vercel cron, see vercel.json)
+      if (request.method === "GET" && url.pathname === "/api/face/ping") {
+        return await pingFaceServers();
       }
 
       const handler = await getServerEntry();

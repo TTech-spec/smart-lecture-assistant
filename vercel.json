@@ -9,5 +9,6 @@
       "source": "/models/(.*)",
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=2592000, immutable" }]
     }
-  ]
+  ],
+  "crons": [{ "path": "/api/face/ping", "schedule": "17 4 * * *" }]
 }

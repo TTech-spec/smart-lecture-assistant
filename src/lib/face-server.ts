@@ -10,11 +10,13 @@
  * they can never be compared with the phone's numbers). Scale: cosine
  * similarity, HIGHER = more alike (phone reader: distance, lower = closer).
  *
- * Env (server only): FACE_SERVER_URL, FACE_SERVER_KEY.
+ * Env (server only): FACE_SERVER_URL, FACE_SERVER_KEY (+ optional backup,
+ * see face-call.server.ts).
  */
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { adminClient } from "./payments-adapters.server";
+import { callFace } from "./face-call.server";
 
 /** SFace's published "same person" line. */
 export const SFACE_MATCH = 0.363;
@@ -22,35 +24,8 @@ export const SFACE_MATCH = 0.363;
 const SFACE_SAME_FACE = 0.55;
 /** Phone reader's limit, used to decide a first check-in can enrol the face. */
 const PHONE_MATCH = 0.55;
-const TIMEOUT_MS = 8000;
-
 type Embed = { ok: true; embedding: number[] } | { ok: false; code: string };
 type Verify = { ok: true; embedding: number[]; best: number | null; same_person: boolean } | { ok: false; code: string };
-
-async function callFace<T>(path: string, body: unknown): Promise<T | { ok: false; code: string }> {
-  const url = (process.env.FACE_SERVER_URL || "").replace(/\/+$/, "");
-  const key = process.env.FACE_SERVER_KEY || "";
-  if (!url || !key) return { ok: false, code: "UNAVAILABLE" };
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-  try {
-    const res = await fetch(url + path, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-face-key": key },
-      body: JSON.stringify(body),
-      signal: ctrl.signal,
-    });
-    const json = (await res.json().catch(() => null)) as (T & { ok?: boolean; code?: string }) | null;
-    if (!json) return { ok: false, code: "UNAVAILABLE" };
-    // 401 / 503 / gateway pages: treat as unavailable, never as "no face"
-    if (!res.ok && (res.status !== 422 || !json.code)) return { ok: false, code: "UNAVAILABLE" };
-    return json;
-  } catch {
-    return { ok: false, code: "UNAVAILABLE" };
-  } finally {
-    clearTimeout(t);
-  }
-}
 
 function cosine(a: number[], b: number[]): number {
   let dot = 0, na = 0, nb = 0;
@@ -61,17 +36,42 @@ const isEmb = (v: unknown): v is number[] => Array.isArray(v) && v.length === 12
 
 type Admin = ReturnType<typeof adminClient>;
 
+// Every student's server face, kept in memory for a few minutes. Without this,
+// each new face re-downloaded the whole list (≈1.5 MB for 3,000 students),
+// which would eat the free Supabase allowance when a whole class enrols.
+// Cost: a face saved by another server copy in the last few minutes may be missed.
+const LIST_TTL_MS = 5 * 60_000;
+let faceList: { at: number; rows: Map<string, number[]> } | null = null;
+let faceListJob: Promise<Map<string, number[]> | "error"> | null = null;
+
+async function loadFaceList(admin: Admin): Promise<Map<string, number[]> | "error"> {
+  if (faceList && Date.now() - faceList.at < LIST_TTL_MS) return faceList.rows;
+  // One download at a time, shared by everyone waiting
+  faceListJob ??= (async () => {
+    const rows = new Map<string, number[]>();
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await admin.from("students").select("matric_number, face_embedding_sface")
+        .not("face_embedding_sface", "is", null).order("matric_number").range(from, from + 999);
+      if (error) return "error" as const;
+      for (const r of (data || []) as { matric_number: string; face_embedding_sface: unknown }[]) {
+        if (isEmb(r.face_embedding_sface)) rows.set(r.matric_number, r.face_embedding_sface);
+      }
+      if (!data || data.length < 1000) break;
+    }
+    faceList = { at: Date.now(), rows };
+    return rows;
+  })().finally(() => { faceListJob = null; });
+  return faceListJob;
+}
+
 /** Another student whose server face is (almost) the same as this one? */
 async function sfaceClash(admin: Admin, emb: number[], except: string): Promise<boolean | "error"> {
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await admin.from("students").select("matric_number, face_embedding_sface")
-      .not("face_embedding_sface", "is", null).range(from, from + 999);
-    if (error) return "error";
-    for (const r of (data || []) as { matric_number: string; face_embedding_sface: unknown }[]) {
-      if (r.matric_number !== except && isEmb(r.face_embedding_sface) && cosine(r.face_embedding_sface, emb) >= SFACE_SAME_FACE) return true;
-    }
-    if (!data || data.length < 1000) return false;
+  const rows = await loadFaceList(admin);
+  if (rows === "error") return "error";
+  for (const [matric, other] of rows) {
+    if (matric !== except && cosine(other, emb) >= SFACE_SAME_FACE) return true;
   }
+  return false;
 }
 
 async function saveEmbedding(admin: Admin, matric: string, emb: number[]): Promise<"saved" | "face_exists" | "error"> {
@@ -80,7 +80,9 @@ async function saveEmbedding(admin: Admin, matric: string, emb: number[]): Promi
   if (clash) return "face_exists";
   const { error } = await admin.from("students")
     .update({ face_embedding_sface: emb, face_sface_at: new Date().toISOString() }).eq("matric_number", matric);
-  return error ? "error" : "saved";
+  if (error) return "error";
+  faceList?.rows.set(matric, emb); // keep the in-memory list current
+  return "saved";
 }
 
 const Image = z.string().max(1_500_000).regex(/^data:image\/(jpeg|png|webp);base64,/);
