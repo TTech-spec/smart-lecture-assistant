@@ -912,7 +912,7 @@ function PhotosPanel({ students, onClose, onDone }: { students: StudentProfile[]
 
 // ── Check faces: read faces from photos already saved ──────────────────────
 
-type FaceCheckRow = { name: string; utme: string; problem: string | null; ownScan?: boolean };
+type FaceCheckRow = { name: string; utme: string; problem: string | null; ownScan?: boolean; waiting?: boolean };
 const NEEDS_VERIFY = "No clear face in the photo: they need to verify their face";
 const NO_PHOTO = "No photo on file: they need to verify their face";
 const ISSUE_TEXT: Record<PhotoIssue, string> = {
@@ -969,7 +969,8 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
       for (const st of part) {
         if (cancelled.current) break;
         const photo = photos.get(st.matricNumber) ?? null;
-        const row = { name: st.fullName, utme: st.matricNumber };
+        // No face on file when the check started: already cleared, or never scanned. Nothing new to report.
+        const row = { name: st.fullName, utme: st.matricNumber, waiting: !st.hasFace };
         if (!photo) { out.push({ ...row, problem: NO_PHOTO }); }
         else {
           try {
@@ -1001,13 +1002,21 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
   }
 
   const read = results.filter((r) => !r.problem).length;
-  const needy = results.filter((r) => r.problem && !r.ownScan);
+  const needy = results.filter((r) => r.problem && !r.ownScan && !r.waiting);
+  const waiting = results.filter((r) => r.problem && !r.ownScan && r.waiting);
   const ownBad = results.filter((r) => r.ownScan);
   const [clearing, setClearing] = useState(false);
   const [cleared, setCleared] = useState(false);
   async function clearOwn() {
     setClearing(true);
-    try { await clearFaces(ownBad.map((r) => r.utme)); setCleared(true); toast.success(`${ownBad.length} face${ownBad.length === 1 ? "" : "s"} cleared. Those students will be asked to scan again.`); onDone(); }
+    try {
+      const n = await clearFaces(ownBad.map((r) => r.utme), { dropPhoto: true });
+      if (n === 0) { toast.error("None of them could be cleared. Sign out, sign in again and try once more."); return; }
+      setCleared(true);
+      if (n < ownBad.length) toast.warning(`${n} of ${ownBad.length} faces cleared. Run Check faces again for the rest.`);
+      else toast.success(`${n} face${n === 1 ? "" : "s"} cleared. Those students will be asked to scan again.`);
+      onDone();
+    }
     catch (e) { toast.error(friendlyError(e, "Couldn't clear them. Try again.")); }
     finally { setClearing(false); }
   }
@@ -1036,8 +1045,19 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
         <div className="space-y-4 text-sm">
           <div className="grid grid-cols-2 gap-2 text-center">
             <Stat n={read} label="Clear faces" tone="ok" />
-            <Stat n={needy.length} label="Need to verify face" tone={needy.length ? "warn" : "plain"} />
+            <Stat n={needy.length} label="Face removed just now" tone={needy.length ? "warn" : "plain"} />
           </div>
+          {waiting.length > 0 && (
+            <details className="rounded-lg border">
+              <summary className="cursor-pointer list-none px-3 py-2.5">
+                <span className="font-medium">{waiting.length} student{waiting.length === 1 ? " has" : "s have"} no face on file</span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">Already cleared, or never scanned. Nothing more for you to do: they scan their face in Check my profile, at check-in, or with the /face link.</span>
+              </summary>
+              <ul className="max-h-48 divide-y overflow-y-auto border-t">
+                {waiting.map((p) => <li key={p.utme} className="px-3 py-1.5 text-xs"><span className="font-medium">{p.name}</span> <span className="font-mono text-muted-foreground">{p.utme}</span></li>)}
+              </ul>
+            </details>
+          )}
           {needy.length > 0 && (
             <>
               <p className="text-xs text-muted-foreground">These students are asked to verify their face when they open Check my profile (switch it on at the top of the Students page) and when they check in. You can also send them the <strong>/face</strong> link.</p>

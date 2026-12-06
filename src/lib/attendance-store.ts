@@ -1,4 +1,5 @@
 import { addFaceAfterClash, registerAfterFaceClash } from "./face-clash-server";
+import { clearStudentFaces, type ClearFacesResult } from "./face-admin-server";
 import { supabase } from "./supabase";
 
 // Fire-and-forget wrapper — keeps the UI fast, never throws
@@ -1957,25 +1958,41 @@ export async function saveStudentDescriptor(matric: string, descriptor: number[]
  * the student scanned. They're then asked to verify their face.
  */
 export async function clearUploadedFace(matric: string): Promise<void> {
-  if (!supabase) throw new Error("Database not configured.");
-  const { error } = await supabase.from("students")
-    .update({ descriptor: [], face_source: null, updated_at: new Date().toISOString() })
-    .eq("matric_number", matric).in("face_source", ["import", "mismatch"]);
-  if (error) throw new Error(error.message);
+  await clearFacesOnServer([matric], { uploadedOnly: true });
 }
 
 /**
- * Lecturer only: remove the saved face reading for these students (photo and
- * details stay) so they scan their face again on their phone.
+ * Lecturer only: remove the saved face reading for these students so they scan
+ * their face again on their phone. Their details and attendance stay. With
+ * `dropPhoto`, the unclear picture they scanned goes too, so it can never be
+ * read back into a face. Returns how many students were really cleared.
  */
-export async function clearFaces(matrics: string[]): Promise<void> {
-  if (!supabase || !matrics.length) return;
+export async function clearFaces(matrics: string[], opts: { dropPhoto?: boolean } = {}): Promise<number> {
+  if (!matrics.length) return 0;
+  return clearFacesOnServer(matrics, opts);
+}
+
+async function clearFacesOnServer(matrics: string[], opts: { dropPhoto?: boolean; uploadedOnly?: boolean }): Promise<number> {
+  if (!supabase) throw new Error("Database not configured.");
+  const { data: s } = await supabase.auth.getSession();
+  const token = s.session?.access_token;
+  if (!token) throw new Error("Sign in again, then try once more.");
+  let res: ClearFacesResult | null = null;
+  try { res = await clearStudentFaces({ data: { accessToken: token, matrics, ...opts } }); } catch { res = null; }
+  if (res?.ok) return res.cleared;
+  if (res && res.reason === "not_lecturer") throw new Error("Only a lecturer account can clear faces. Sign in again.");
+  // Server couldn't do it (not set up, or unreachable): do it from this browser, and count what changed
+  let cleared = 0;
+  const change: Record<string, unknown> = { descriptor: [], face_source: null, updated_at: new Date().toISOString() };
+  if (opts.dropPhoto) change.photo = null;
   for (let i = 0; i < matrics.length; i += 100) {
-    const { error } = await supabase.from("students")
-      .update({ descriptor: [], face_source: null, updated_at: new Date().toISOString() })
-      .in("matric_number", matrics.slice(i, i + 100));
+    let q = supabase.from("students").update(change).in("matric_number", matrics.slice(i, i + 100));
+    if (opts.uploadedOnly) q = q.in("face_source", ["import", "mismatch"]);
+    const { data, error } = await q.select("matric_number");
     if (error) throw new Error(error.message);
+    cleared += data?.length ?? 0;
   }
+  return cleared;
 }
 
 /** Lecturer only: remove a registration so the student can register again. */
