@@ -57,7 +57,7 @@ export function AdminSidebar({
       const t = data.session?.access_token;
       if (!t || document.visibilityState !== "visible") return;
       const r = await countReports({ data: { accessToken: t } }).catch(() => null);
-      if (alive && r?.ok) setNewReports(r.counts.new);
+      if (alive && r?.ok) setNewReports(r.unread);
     };
     check();
     const timer = setInterval(check, 120_000);

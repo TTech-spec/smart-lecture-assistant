@@ -1,14 +1,16 @@
 import { askConfirm } from "@/components/ConfirmHost";
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Check, Clock, ImageIcon, Inbox, Loader2, MessageCircle, Phone, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeft, Check, ChevronDown, Clock, Inbox, Loader2, MessageCircle, Phone, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader, Panel, StatusPill } from "@/components/admin/ui";
+import { ChatBubble, Composer, SystemNote } from "@/components/ReportChat";
 import { supabase } from "@/lib/supabase";
-import { countReports, deleteReport, listReports, updateReport, type ReportStatus, type StudentReport } from "@/lib/reports-server";
+import { countReports, deleteReport, getReport, listReports, updateReport, type ReportStatus, type ReportThread, type ThreadSummary } from "@/lib/reports-server";
 import { TOPICS, topicLabel } from "@/lib/report-topics";
+import { chatTime } from "@/lib/chat-images";
 
 export const Route = createFileRoute("/admin/reports")({
   head: () => ({ meta: [{ title: "Reports — Attendly" }] }),
@@ -17,7 +19,7 @@ export const Route = createFileRoute("/admin/reports")({
 
 const TABS: { id: ReportStatus; label: string; empty: string }[] = [
   { id: "new", label: "New", empty: "No new reports. When a student reports a problem, it appears here." },
-  { id: "in_progress", label: "In progress", empty: "Nothing in progress. Open a new report and tap \"I'm on it\"." },
+  { id: "in_progress", label: "In progress", empty: "Nothing in progress. Reply to a new report and it moves here." },
   { id: "resolved", label: "Resolved", empty: "No resolved reports yet." },
 ];
 const STATUS_PILL: Record<ReportStatus, { tone: "amber" | "grey" | "green"; text: string }> = {
@@ -30,19 +32,27 @@ const FAIL: Record<string, string> = {
   not_configured: "Reports need SUPABASE_SERVICE_ROLE_KEY in Vercel's environment variables.",
   error: "Couldn't load reports. Try again in a minute.",
 };
+/** One tap answers for the most common problems. */
+const QUICK_REPLIES = [
+  "Thanks, I'm looking into it.",
+  "Can you send a screenshot of the error?",
+  "I've cleared your face. Please scan your face again in Check my profile.",
+  "Please try again now. It should work.",
+  "Please see me after class with your phone.",
+];
+
+/** System notes are written for the student; say them from the lecturer's side here. */
+const FOR_LECTURER: Record<string, string> = {
+  "Sent to your lecturer. Their reply will appear here.": "Report received.",
+  "Your lecturer is looking into this.": "Moved to In progress.",
+  "Marked as resolved. Still a problem? Send a message to reopen it.": "Marked as resolved.",
+  "Reopened: sent back to your lecturer.": "The student wrote again, so it was reopened.",
+  "Moved back to new.": "Moved back to New.",
+};
 
 async function token(): Promise<string | null> {
   const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
   return data.session?.access_token ?? null;
-}
-
-function ago(iso: string): string {
-  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  if (s < 7 * 86400) return `${Math.floor(s / 86400)} d ago`;
-  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
 /** WhatsApp link for a Nigerian number written the local way (0803…) or with +234. */
@@ -56,54 +66,62 @@ function whatsapp(contact: string): string | null {
 function ReportsPage() {
   const [tab, setTab] = useState<ReportStatus>("new");
   const [counts, setCounts] = useState<Record<ReportStatus, number> | null>(null);
-  const [reports, setReports] = useState<StudentReport[] | null>(null);
+  const [threads, setThreads] = useState<ThreadSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const load = useCallback(async (which: ReportStatus) => {
-    setLoading(true);
+  const load = useCallback(async (which: ReportStatus, quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const t = await token();
       if (!t) { setError(FAIL.not_lecturer); return; }
       const [list, c] = await Promise.all([listReports({ data: { accessToken: t, status: which } }), countReports({ data: { accessToken: t } })]);
-      if (!list.ok) { setError(list.message ? `${FAIL[list.reason]} (${list.message})` : FAIL[list.reason]); setReports([]); return; }
+      if (!list.ok) { setError(list.message ? `${FAIL[list.reason]} (${list.message})` : FAIL[list.reason]); setThreads([]); return; }
       setError(null);
-      setReports(list.reports);
-      if (c.ok) { setCounts(c.counts); window.dispatchEvent(new CustomEvent("att:reports", { detail: c.counts.new })); }
+      setThreads(list.threads);
+      if (c.ok) { setCounts(c.counts); window.dispatchEvent(new CustomEvent("att:reports", { detail: c.unread })); }
     } catch {
-      setError(FAIL.error); setReports([]);
+      if (!quiet) { setError(FAIL.error); setThreads([]); }
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => { setReports(null); setSelected(null); load(tab); }, [tab, load]);
+  const follow = useRef<string | null>(null); // keep a conversation open when it moves tab
+  useEffect(() => { setThreads(null); setSelected(follow.current); follow.current = null; load(tab); }, [tab, load]);
+  // New student messages show up without refreshing
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === "visible") load(tab, true); }, 30_000);
+    return () => clearInterval(t);
+  }, [tab, load]);
 
-  const current = useMemo(() => reports?.find((r) => r.file === selected) ?? null, [reports, selected]);
-
-  function changed(r: StudentReport | null, removedFrom?: ReportStatus) {
-    // Moved out of this tab or deleted: drop it from the list; otherwise update it in place
-    if (!r || r.status !== tab) {
-      setReports((list) => list?.filter((x) => x.file !== selected) ?? null);
+  // The open conversation changed (reply, status, read): update the list and counts
+  function changed(t: ReportThread | null, from: ReportStatus) {
+    if (!t) {
+      setThreads((l) => l?.filter((x) => x.file !== selected) ?? null);
       setSelected(null);
-      setCounts((c) => {
-        if (!c) return c;
-        const next = { ...c, [removedFrom ?? tab]: Math.max(0, c[removedFrom ?? tab] - 1) };
-        if (r) next[r.status] += 1;
-        window.dispatchEvent(new CustomEvent("att:reports", { detail: next.new }));
-        return next;
-      });
+      setCounts((c) => (c ? { ...c, [from]: Math.max(0, c[from] - 1) } : c));
+    } else if (t.status !== tab) {
+      setCounts((c) => (c ? { ...c, [from]: Math.max(0, c[from] - 1), [t.status]: c[t.status] + 1 } : c));
+      toast.success(t.status === "resolved" ? "Moved to Resolved." : t.status === "in_progress" ? "Moved to In progress." : "Moved back to New.");
+      follow.current = t.file;
+      setTab(t.status);
+      return;
     } else {
-      setReports((list) => list?.map((x) => (x.file === r.file ? { ...x, ...r, shotUrl: x.shotUrl } : x)) ?? null);
+      const last = [...t.messages].reverse().find((m) => m.from !== "system");
+      setThreads((l) => l?.map((x) => x.file === t.file
+        ? { ...x, unread: false, updatedAt: t.updatedAt, last: last ? { from: last.from, text: last.text, images: last.imageUrls?.length ?? 0, at: last.at } : x.last }
+        : x) ?? null);
     }
+    load(tab, true);
   }
 
   return (
     <main className="mx-auto flex max-w-[1240px] flex-col gap-5 px-4 py-6 sm:px-8 lg:py-7">
       <PageHeader eyebrow="From students" title="Reports"
         actions={<Button variant="outline" onClick={() => load(tab)} disabled={loading}>{loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}Refresh</Button>} />
-      <p className="max-w-2xl text-sm text-muted-foreground">Problems students sent from the <strong className="text-foreground">Report a problem</strong> page. Tap one to read it, contact the student, and mark it resolved when it's fixed.</p>
+      <p className="max-w-2xl text-sm text-muted-foreground">Students chat with you here from the <strong className="text-foreground">Report a problem</strong> page. Reply, ask for a screenshot, and mark it resolved when it's fixed. They see your replies on their phone.</p>
 
       <div className="flex flex-wrap gap-2" role="tablist">
         {TABS.map((t) => (
@@ -117,37 +135,42 @@ function ReportsPage() {
 
       {error && <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">{error}</p>}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
-        {/* List (hidden on phones while a report is open) */}
-        <div className={current ? "hidden lg:block" : ""}>
-          <Panel className="p-0">
-            {reports === null ? (
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
+        <div className={selected ? "hidden lg:block" : ""}>
+          <Panel className="overflow-hidden !p-0">
+            {threads === null ? (
               <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading reports…</div>
-            ) : reports.length === 0 ? (
+            ) : threads.length === 0 ? (
               <div className="flex flex-col items-center gap-2 px-6 py-16 text-center text-sm text-muted-foreground">
                 <Inbox className="h-8 w-8 opacity-60" />
                 {TABS.find((t) => t.id === tab)!.empty}
               </div>
             ) : (
               <ul className="divide-y">
-                {reports.map((r) => {
+                {threads.map((r) => {
                   const Icon = TOPICS.find((t) => t.id === r.topic)?.icon ?? Inbox;
                   const on = r.file === selected;
                   return (
                     <li key={r.file}>
                       <button type="button" onClick={() => setSelected(r.file)} aria-current={on}
                         className={`flex w-full gap-3 px-4 py-3.5 text-left transition-colors ${on ? "bg-accent" : "hover:bg-secondary/60"}`}>
-                        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary"><Icon className="h-4 w-4 text-primary" /></span>
+                        <span className="relative mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-secondary">
+                          <Icon className="h-4 w-4 text-primary" />
+                          {r.unread && <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-card bg-red-500" aria-label="Unread" />}
+                        </span>
                         <span className="min-w-0 flex-1">
                           <span className="flex items-center gap-2">
-                            <span className="truncate text-sm font-semibold">{topicLabel(r.topic)}</span>
-                            <span className="ml-auto shrink-0 text-xs text-muted-foreground">{ago(r.createdAt)}</span>
+                            <span className={`truncate text-sm ${r.unread ? "font-bold" : "font-semibold"}`}>{r.name || r.matric || "Student"}</span>
+                            <span className="ml-auto shrink-0 text-xs text-muted-foreground">{chatTime(r.updatedAt)}</span>
                           </span>
-                          <span className="block truncate text-xs text-muted-foreground">{r.name || "No name"}{r.matric ? ` · ${r.matric}` : ""}</span>
-                          <span className="mt-1 line-clamp-2 text-sm text-foreground/80">{r.message}</span>
-                          {(r.hasShot || r.errorCode) && (
-                            <span className="mt-1.5 flex gap-1.5 text-[11px] text-muted-foreground">
-                              {r.hasShot && <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5"><ImageIcon className="h-3 w-3" /> Screenshot</span>}
+                          <span className="block truncate text-xs text-muted-foreground">{topicLabel(r.topic)}{r.matric && r.name ? ` · ${r.matric}` : ""}</span>
+                          <span className={`mt-0.5 block truncate text-sm ${r.unread ? "font-medium text-foreground" : "text-foreground/70"}`}>
+                            {r.last ? `${r.last.from === "lecturer" ? "You: " : ""}${r.last.text || (r.last.images ? "📷 Picture" : "")}` : ""}
+                          </span>
+                          {(r.pictures > 0 || r.errorCode || r.count > 1) && (
+                            <span className="mt-1 flex gap-1.5 text-[11px] text-muted-foreground">
+                              {r.count > 1 && <span className="rounded-full bg-secondary px-2 py-0.5">{r.count} messages</span>}
+                              {r.pictures > 0 && <span className="rounded-full bg-secondary px-2 py-0.5">📷 {r.pictures}</span>}
                               {r.errorCode && <span className="rounded-full bg-secondary px-2 py-0.5 font-mono">{r.errorCode}</span>}
                             </span>
                           )}
@@ -161,12 +184,12 @@ function ReportsPage() {
           </Panel>
         </div>
 
-        {/* Detail */}
-        {current ? (
-          <ReportDetail key={current.file} report={current} onBack={() => setSelected(null)} onChanged={changed} />
+        {selected ? (
+          <Conversation key={selected} file={selected} onBack={() => setSelected(null)} onChanged={changed} />
         ) : (
-          <Panel className="hidden min-h-[320px] items-center justify-center text-sm text-muted-foreground lg:flex">
-            {reports?.length ? "Choose a report to read it." : " "}
+          <Panel className="hidden min-h-[420px] flex-col items-center justify-center gap-2 text-sm text-muted-foreground lg:flex">
+            <MessageCircle className="h-8 w-8 opacity-50" />
+            {threads?.length ? "Choose a report to open the chat." : " "}
           </Panel>
         )}
       </div>
@@ -174,123 +197,150 @@ function ReportsPage() {
   );
 }
 
-function ReportDetail({ report: r, onBack, onChanged }: { report: StudentReport; onBack: () => void; onChanged: (r: StudentReport | null, removedFrom?: ReportStatus) => void }) {
-  const [note, setNote] = useState(r.note);
+function Conversation({ file, onBack, onChanged }: { file: string; onBack: () => void; onChanged: (t: ReportThread | null, from: ReportStatus) => void }) {
+  const [t, setT] = useState<ReportThread | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const wa = r.contact ? whatsapp(r.contact) : null;
-  const pill = STATUS_PILL[r.status];
+  const [note, setNote] = useState("");
+  const [showInfo, setShowInfo] = useState(false);
+  const end = useRef<HTMLDivElement>(null);
+  const first = useRef(true);
 
-  async function move(to: ReportStatus, label: string) {
+  const load = useCallback(async (quiet = false) => {
+    const tk = await token();
+    if (!tk) { setFailed(FAIL.not_lecturer); return; }
+    const r = await getReport({ data: { accessToken: tk, file } }).catch(() => null);
+    if (r?.ok) {
+      setT((old) => (old && old.messages.length === r.thread.messages.length && old.status === r.thread.status ? old : r.thread));
+      if (first.current) { setNote(r.thread.note); first.current = false; onChanged(r.thread, r.thread.status); }
+    } else if (!quiet) setFailed(r && !r.ok ? r.message ?? FAIL[r.reason] : FAIL.error);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file]);
+  useEffect(() => {
+    load();
+    const timer = setInterval(() => { if (document.visibilityState === "visible") load(true); }, 15_000);
+    return () => clearInterval(timer);
+  }, [load]);
+  useLayoutEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [t?.messages.length]);
+
+  async function act(label: string, change: { text?: string; images?: string[]; status?: ReportStatus; note?: string }) {
+    if (!t) return false;
     setBusy(label);
     try {
-      const t = await token();
-      if (!t) { toast.error(FAIL.not_lecturer); return; }
-      const res = await updateReport({ data: { accessToken: t, file: r.file, from: r.status, to, note } });
-      if (!res.ok) { toast.error(res.message ?? FAIL[res.reason]); return; }
-      toast.success(to === r.status ? "Note saved." : to === "resolved" ? "Marked resolved." : to === "in_progress" ? "Moved to In progress." : "Moved back to New.");
-      onChanged(res.report, r.status);
+      const tk = await token();
+      if (!tk) { toast.error(FAIL.not_lecturer); return false; }
+      const r = await updateReport({ data: { accessToken: tk, file, ...change, images: change.images?.length ? change.images : undefined } });
+      if (!r.ok) { toast.error(r.message ?? FAIL[r.reason]); return false; }
+      const from = t.status;
+      setT(r.thread);
+      if (change.note !== undefined && !change.text && !change.status) toast.success("Note saved.");
+      onChanged(r.thread, from);
+      return true;
     } catch {
-      toast.error("Couldn't save. Check your connection and try again.");
+      toast.error("Couldn't send. Check your connection and try again.");
+      return false;
     } finally {
       setBusy(null);
     }
   }
 
   async function remove() {
-    if (!(await askConfirm("Delete this report? It can't be brought back.", { okText: "Delete" }))) return;
+    if (!t || !(await askConfirm("Delete this report and its pictures? The student won't see it any more.", { okText: "Delete" }))) return;
     setBusy("delete");
-    try {
-      const t = await token();
-      if (!t) { toast.error(FAIL.not_lecturer); return; }
-      const res = await deleteReport({ data: { accessToken: t, file: r.file, status: r.status } });
-      if (!res.ok) { toast.error(res.message ?? FAIL[res.reason]); return; }
-      toast.success("Report deleted.");
-      onChanged(null);
-    } finally {
-      setBusy(null);
-    }
+    const tk = await token();
+    const r = tk ? await deleteReport({ data: { accessToken: tk, file } }).catch(() => null) : null;
+    setBusy(null);
+    if (!r?.ok) { toast.error(r && !r.ok ? r.message ?? FAIL[r.reason] : FAIL.error); return; }
+    toast.success("Report deleted.");
+    onChanged(null, t.status);
   }
 
-  const facts: [string, string][] = [
-    ["Reference", `R-${r.ref}`],
-    ["Sent", new Date(r.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })],
-    ...(r.errorCode ? [["Error code", r.errorCode] as [string, string]] : []),
-    ...(r.page ? [["Page", r.page] as [string, string]] : []),
-    ["Phone", r.device || "Unknown"],
-    ["App version", r.appVersion || "Unknown"],
+  if (failed) return <Panel className="text-sm text-muted-foreground"><button type="button" onClick={onBack} className="mb-3 inline-flex items-center gap-1.5 lg:hidden"><ArrowLeft className="h-4 w-4" /> All reports</button><p>{failed}</p></Panel>;
+  if (!t) return <Panel className="flex min-h-[420px] items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Opening…</Panel>;
+
+  const pill = STATUS_PILL[t.status];
+  const wa = t.contact ? whatsapp(t.contact) : null;
+  const info: [string, string][] = [
+    ["Reference", `R-${t.ref}`],
+    ["Started", new Date(t.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })],
+    ...(t.errorCode ? [["Error code", t.errorCode] as [string, string]] : []),
+    ...(t.page ? [["From page", t.page] as [string, string]] : []),
+    ["Phone", t.device || "Unknown"],
+    ["App version", t.appVersion || "Unknown"],
   ];
 
   return (
-    <Panel className="space-y-5">
-      <button type="button" onClick={onBack} className="-mt-1 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground lg:hidden">
-        <ArrowLeft className="h-4 w-4" /> All reports
-      </button>
-
-      <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <h2 className="font-display text-xl font-semibold">{topicLabel(r.topic)}</h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">{r.name || "No name given"}{r.matric ? ` · ${r.matric}` : ""}</p>
+    <Panel className="flex h-[calc(100svh-120px)] min-h-[560px] flex-col overflow-hidden !p-0 lg:h-[calc(100svh-230px)]">
+      {/* Header */}
+      <div className="border-b px-4 py-3">
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={onBack} aria-label="All reports" className="-ml-1 flex h-9 w-9 items-center justify-center rounded-full hover:bg-secondary lg:hidden"><ArrowLeft className="h-5 w-5" /></button>
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-semibold">{t.name || "No name given"}{t.matric ? <span className="font-normal text-muted-foreground"> · {t.matric}</span> : null}</p>
+            <p className="truncate text-xs text-muted-foreground">{topicLabel(t.topic)} · R-{t.ref}</p>
+          </div>
+          <StatusPill tone={pill.tone}>{pill.text}</StatusPill>
         </div>
-        <StatusPill tone={pill.tone}>{pill.text}</StatusPill>
+        <div className="mt-2.5 flex flex-wrap gap-2">
+          {t.status !== "resolved" ? (
+            <Button size="sm" disabled={!!busy} onClick={() => act("resolve", { status: "resolved" })}>
+              {busy === "resolve" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Check className="mr-1.5 h-3.5 w-3.5" />}Mark resolved
+            </Button>
+          ) : (
+            <Button size="sm" variant="outline" disabled={!!busy} onClick={() => act("reopen", { status: "in_progress" })}>
+              {busy === "reopen" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="mr-1.5 h-3.5 w-3.5" />}Reopen
+            </Button>
+          )}
+          {t.status === "new" && (
+            <Button size="sm" variant="outline" disabled={!!busy} onClick={() => act("progress", { status: "in_progress" })}>
+              {busy === "progress" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Clock className="mr-1.5 h-3.5 w-3.5" />}I'm on it
+            </Button>
+          )}
+          {t.contact && <Button asChild size="sm" variant="outline"><a href={`tel:${t.contact.replace(/[^\d+]/g, "")}`}><Phone className="mr-1.5 h-3.5 w-3.5" />Call</a></Button>}
+          {wa && <Button asChild size="sm" variant="outline"><a href={wa} target="_blank" rel="noreferrer"><MessageCircle className="mr-1.5 h-3.5 w-3.5" />WhatsApp</a></Button>}
+          <Button size="sm" variant="ghost" onClick={() => setShowInfo((v) => !v)} aria-expanded={showInfo}>
+            Details & note <ChevronDown className={`ml-1 h-3.5 w-3.5 transition-transform ${showInfo ? "rotate-180" : ""}`} />
+          </Button>
+        </div>
+        {showInfo && (
+          <div className="mt-3 space-y-3 rounded-xl bg-secondary/50 p-3 text-sm">
+            <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[100px_1fr]">
+              {info.map(([k, v]) => <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="min-w-0 break-words font-medium">{v}</dd></div>)}
+              {t.contact && <div className="contents"><dt className="text-muted-foreground">Contact</dt><dd className="font-medium">{t.contact}</dd></div>}
+            </dl>
+            <div>
+              <label htmlFor="report-note" className="text-xs font-semibold">Your private note <span className="font-normal text-muted-foreground">(the student never sees this)</span></label>
+              <Textarea id="report-note" value={note} onChange={(e) => setNote(e.target.value.slice(0, 1000))} rows={2} className="mt-1 rounded-xl bg-card" placeholder="e.g. Cleared their face on 6 Dec." />
+              <div className="mt-2 flex gap-2">
+                {note !== t.note && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => act("note", { note })}>{busy === "note" && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}Save note</Button>}
+                <Button size="sm" variant="ghost" className="ml-auto text-destructive hover:text-destructive" disabled={!!busy} onClick={remove}>
+                  {busy === "delete" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Trash2 className="mr-1.5 h-3.5 w-3.5" />}Delete report
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
-      <p className="whitespace-pre-wrap break-words rounded-2xl bg-secondary/60 p-4 text-[15px] leading-6">{r.message}</p>
-
-      {r.hasShot && (
-        r.shotUrl ? (
-          <a href={r.shotUrl} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-2xl border bg-secondary" title="Open full size">
-            <img src={r.shotUrl} alt="Screenshot from the student" className="max-h-80 w-full object-contain" />
-          </a>
-        ) : <p className="text-xs text-muted-foreground">The screenshot couldn't be loaded. Refresh to try again.</p>
-      )}
-
-      <div>
-        <p className="text-sm font-semibold">Contact</p>
-        {r.contact ? (
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Button asChild variant="outline" className="h-10"><a href={`tel:${r.contact.replace(/[^\d+]/g, "")}`}><Phone className="mr-2 h-4 w-4" /> Call {r.contact}</a></Button>
-            {wa && <Button asChild variant="outline" className="h-10"><a href={wa} target="_blank" rel="noreferrer"><MessageCircle className="mr-2 h-4 w-4" /> WhatsApp</a></Button>}
-          </div>
-        ) : <p className="mt-1 text-sm text-muted-foreground">The student didn't leave a phone number.</p>}
+      {/* Messages */}
+      <div className="flex-1 overflow-y-auto bg-secondary/25 px-3 py-4">
+        <div className="flex flex-col gap-2.5">
+          {t.messages.map((m) => m.from === "system"
+            ? <SystemNote key={m.id} text={FOR_LECTURER[m.text] ?? m.text} at={m.at} />
+            : <ChatBubble key={m.id} mine={m.from === "lecturer"} who={m.from === "student" ? (t.name || "Student") : "You"} text={m.text} images={m.imageUrls} at={m.at} />)}
+          <div ref={end} />
+        </div>
       </div>
 
-      <dl className="grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[110px_1fr]">
-        {facts.map(([k, v]) => (
-          <div key={k} className="contents">
-            <dt className="text-muted-foreground">{k}</dt>
-            <dd className="min-w-0 break-words font-medium">{v}</dd>
-          </div>
+      {/* Quick replies + composer */}
+      <div className="flex gap-2 overflow-x-auto border-t px-3 pt-2 [scrollbar-width:none]">
+        {QUICK_REPLIES.map((q) => (
+          <button key={q} type="button" disabled={!!busy} onClick={() => act("quick", { text: q })}
+            className="shrink-0 rounded-full border bg-card px-3 py-1.5 text-xs font-medium hover:bg-secondary disabled:opacity-50">{q}</button>
         ))}
-      </dl>
-
-      <div>
-        <label htmlFor="report-note" className="text-sm font-semibold">Your note <span className="font-normal text-muted-foreground">(only you see this)</span></label>
-        <Textarea id="report-note" value={note} onChange={(e) => setNote(e.target.value.slice(0, 1000))} rows={3} className="mt-2 rounded-xl" placeholder="e.g. Cleared their face, asked them to scan again." />
-        {note !== r.note && (
-          <Button variant="outline" size="sm" className="mt-2" disabled={!!busy} onClick={() => move(r.status, "note")}>
-            {busy === "note" && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}Save note
-          </Button>
-        )}
       </div>
-
-      <div className="flex flex-wrap gap-2 border-t pt-4">
-        {r.status === "new" && (
-          <Button variant="outline" disabled={!!busy} onClick={() => move("in_progress", "progress")}>
-            {busy === "progress" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Clock className="mr-2 h-4 w-4" />}I'm on it
-          </Button>
-        )}
-        {r.status !== "resolved" ? (
-          <Button disabled={!!busy} onClick={() => move("resolved", "resolve")}>
-            {busy === "resolve" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}Mark resolved
-          </Button>
-        ) : (
-          <Button variant="outline" disabled={!!busy} onClick={() => move("new", "reopen")}>
-            {busy === "reopen" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RotateCcw className="mr-2 h-4 w-4" />}Reopen
-          </Button>
-        )}
-        <Button variant="ghost" className="ml-auto text-destructive hover:text-destructive" disabled={!!busy} onClick={remove}>
-          {busy === "delete" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}Delete
-        </Button>
+      <div className="sm:pr-[7.5rem]">{/* keeps Send clear of the floating Ask AI button */}
+      <Composer keepOpen mode={{ kind: "text", placeholder: `Reply to ${t.name?.split(" ")[0] || "the student"}…`, attach: true, onSend: async (text, images) => { await act("send", { text, images }); } }} />
       </div>
     </Panel>
   );
