@@ -30,7 +30,7 @@ function describe(h: Extract<FaceServerHealth, { ok: true }>): View {
   const n = h.enrolled;
   return {
     tone: "green", title: "Connected",
-    detail: `The face server answered in ${(main.ms / 1000).toFixed(1)} s.${n != null ? ` ${n} student${n === 1 ? " has" : "s have"} a server face saved.` : ""} Every check-in is now also checked by the server.`,
+    detail: `The face server answered in ${main.ms < 1000 ? `${Math.max(1, main.ms)} ms` : `${(main.ms / 1000).toFixed(1)} s`}.${n != null ? ` ${n} student${n === 1 ? " has" : "s have"} a server face saved.` : ""} Every check-in is now also checked by the server.`,
   };
 }
 
