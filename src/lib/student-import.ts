@@ -210,6 +210,7 @@ const MIN_BRIGHTNESS = 40;   // average light on the face, 0..255
 const DIM = 60;              // a failed reading below this is put down to darkness
 const MIN_SHARPNESS = 0.8;   // edge detail relative to the picture's contrast
 const MIN_SCORE = 0.5;       // detector's confidence that it is a face
+const SURE_SCORE = 0.75;     // at or above this, one look is enough
 const MAX_DISAGREE = 0.45;   // two readings of the same photo further apart than this = can't confirm
 
 /** Average light and edge detail of one area of a canvas. */
@@ -242,7 +243,8 @@ function lightAndDetail(c: HTMLCanvasElement, x: number, y: number, w: number, h
  * reading? Drawn larger and with a margin, which helps the detector on tight
  * crops. `issue` says why the face can't be confirmed (null = fine).
  */
-export async function checkSavedPhoto(src: string): Promise<PhotoCheck> {
+export async function checkSavedPhoto(src: string, opts: { needDescriptor?: boolean } = {}): Promise<PhotoCheck> {
+  const need = opts.needDescriptor !== false;
   await loadFaceApi();
   const img = new Image();
   if (/^https?:/i.test(src)) img.crossOrigin = "anonymous";
@@ -263,8 +265,9 @@ export async function checkSavedPhoto(src: string): Promise<PhotoCheck> {
     return { c, ox, oy, w, h };
   };
   const a = draw(340, false);
-  const f = await analyseFace(a.c, { withDescriptor: true });
-  if (!f || f.descriptor.length !== 128) {
+  // Reading the face itself is the slow part: skipped when only the picture's quality is wanted
+  let f = await analyseFace(a.c, { withDescriptor: need });
+  if (!f || (need && f.descriptor.length !== 128)) {
     const whole = lightAndDetail(a.c, a.ox, a.oy, a.w, a.h);
     return { descriptor: null, issue: whole.brightness < DIM ? "dark" : "noface", ...whole, score: 0, agreement: 9 };
   }
@@ -272,12 +275,20 @@ export async function checkSavedPhoto(src: string): Promise<PhotoCheck> {
   const x0 = Math.max(a.ox, f.box.x * side), y0 = Math.max(a.oy, f.box.y * side);
   const x1 = Math.min(a.ox + a.w, (f.box.x + f.box.w) * side), y1 = Math.min(a.oy + a.h, (f.box.y + f.box.h) * side);
   const q = lightAndDetail(a.c, x0, y0, x1 - x0, y1 - y0);
-  // Read it a second time, mirrored and a little smaller. A clear face reads
-  // the same both times; a dark or blurry one doesn't.
-  const f2 = await analyseFace(draw(290, true).c, { withDescriptor: true });
-  const agreement = f2 && f2.descriptor.length === 128 ? faceDistance(f.descriptor, f2.descriptor) : 9;
+  // Already dark or blurry: no need to look further
+  if (q.brightness < MIN_BRIGHTNESS || q.sharpness < MIN_SHARPNESS) {
+    return { descriptor: need ? Array.from(f.descriptor) : null, issue: q.brightness < MIN_BRIGHTNESS ? "dark" : "blurry", ...q, score: f.score, agreement: 9 };
+  }
+  // A face the detector is very sure of, in a light and sharp picture, is fine.
+  // Only a borderline one is read a second time (mirrored, a little smaller):
+  // a clear face reads the same both times; a doubtful one doesn't.
+  let agreement = 0;
+  if (f.score < SURE_SCORE) {
+    if (f.descriptor.length !== 128) f = (await analyseFace(a.c, { withDescriptor: true })) ?? f;
+    const f2 = await analyseFace(draw(290, true).c, { withDescriptor: true });
+    agreement = f.descriptor.length === 128 && f2 && f2.descriptor.length === 128 ? faceDistance(f.descriptor, f2.descriptor) : 9;
+  }
   const shaky = f.score < MIN_SCORE || agreement > MAX_DISAGREE;
-  const issue: PhotoIssue | null = q.brightness < MIN_BRIGHTNESS || (shaky && q.brightness < DIM) ? "dark"
-    : q.sharpness < MIN_SHARPNESS ? "blurry" : shaky ? "unsure" : null;
-  return { descriptor: Array.from(f.descriptor), issue, ...q, score: f.score, agreement };
+  const issue: PhotoIssue | null = shaky && q.brightness < DIM ? "dark" : shaky ? "unsure" : null;
+  return { descriptor: f.descriptor.length === 128 ? Array.from(f.descriptor) : null, issue, ...q, score: f.score, agreement };
 }

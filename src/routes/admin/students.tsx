@@ -922,6 +922,11 @@ const ISSUE_TEXT: Record<PhotoIssue, string> = {
   unsure: "Face in the photo can't be confirmed: they need to verify their face",
 };
 
+// Pictures already checked and found clear (matric → the student's last-changed time), kept on this computer
+const SEEN_KEY = "att.faces.clear";
+function loadSeenClear(): Record<string, string> { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || "{}") || {}; } catch { return {}; } }
+function saveSeenClear(v: Record<string, string>) { try { localStorage.setItem(SEEN_KEY, JSON.stringify(v)); } catch { /* storage full or blocked: just check again next time */ } }
+
 const OWN_SCAN_TEXT: Record<PhotoIssue, string> = {
   noface: "Their own face scan shows no clear face",
   dark: "Their own face scan is too dark",
@@ -939,16 +944,28 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
     cancelled.current = false;
     setPhase("running");
     const out: FaceCheckRow[] = [];
-    setProgress({ done: 0, total: students.length });
-    // Photos come down 30 at a time, then each face is read on this computer
-    for (let i = 0; i < students.length && !cancelled.current; i += 30) {
-      const part = students.slice(i, i + 30);
+    // Students whose picture was clear last time, and who haven't changed since, aren't read again
+    const seen = loadSeenClear();
+    const todo: StudentProfile[] = [];
+    for (const st of students) {
+      if (st.hasFace && seen[st.matricNumber] && seen[st.matricNumber] === (st.updatedAt || "")) out.push({ name: st.fullName, utme: st.matricNumber, problem: null });
+      else todo.push(st);
+    }
+    setProgress({ done: out.length, total: students.length });
+    // Photos come down 40 at a time; the next lot downloads while this lot is being read
+    const SIZE = 40;
+    const getPhotos = (from: number) => fetchStudentPhotoMap(todo.slice(from, from + SIZE).map((s) => s.matricNumber));
+    let next: Promise<Map<string, string | null>> | null = todo.length ? getPhotos(0) : null;
+    for (let i = 0; i < todo.length && !cancelled.current; i += SIZE) {
+      const part = todo.slice(i, i + SIZE);
       let photos = new Map<string, string | null>();
-      try { photos = await fetchStudentPhotoMap(part.map((s) => s.matricNumber)); }
+      try { photos = await next!; }
       catch (e) {
         toast.error(friendlyError(e, "Couldn't load the photos. Try again in a minute."));
         break;
       }
+      next = i + SIZE < todo.length ? getPhotos(i + SIZE) : null;
+      next?.catch(() => { /* reported when it's awaited */ });
       for (const st of part) {
         if (cancelled.current) break;
         const photo = photos.get(st.matricNumber) ?? null;
@@ -956,10 +973,12 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
         if (!photo) { out.push({ ...row, problem: NO_PHOTO }); }
         else {
           try {
-            const chk = await checkSavedPhoto(photo);
-            if (!chk.issue && chk.descriptor) {
+            // The face itself is only read where there isn't one saved yet (the slow part)
+            const chk = await checkSavedPhoto(photo, { needDescriptor: !st.hasFace });
+            if (!chk.issue && (st.hasFace || chk.descriptor)) {
               // Clear photo: save the face if there wasn't one; an existing one is left as it is
-              if (!st.hasFace) await saveStudentDescriptor(st.matricNumber, chk.descriptor);
+              if (!st.hasFace && chk.descriptor) await saveStudentDescriptor(st.matricNumber, chk.descriptor);
+              else seen[st.matricNumber] = st.updatedAt || "";
               out.push({ ...row, problem: null });
             } else if (st.hasFace && st.faceSource !== "import" && st.faceSource !== "mismatch") {
               // The student's own scan looks unclear: listed for the lecturer to decide, nothing changed yet
@@ -976,6 +995,7 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
         }
         setProgress((p) => ({ ...p, done: p.done + 1 }));
       }
+      saveSeenClear(seen);
     }
     setResults(out); setPhase("done"); onDone();
   }
@@ -1002,7 +1022,7 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
             <li><strong className="text-foreground">Unclear scan the student did themselves:</strong> listed for you at the end. Nothing is changed unless you choose to clear them.</li>
           </ul>
           <Button className="h-12 w-full" onClick={run}><ScanFace className="mr-2 h-4 w-4" /> Check {students.length} student{students.length === 1 ? "" : "s"}</Button>
-          <p className="text-xs text-muted-foreground">Keep this page open. About two seconds per student. Photos are never deleted.</p>
+          <p className="text-xs text-muted-foreground">Keep this page open. Pictures found clear are remembered, so the next check only looks at new or changed students. Photos are never deleted.</p>
         </div>
       )}
       {phase === "running" && (
