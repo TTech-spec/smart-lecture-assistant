@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FaceScan, type FaceScanResult } from "@/components/FaceScan";
+import { ProfilePhotoFlow, usePhotoRequired } from "@/components/ProfilePhoto";
 import { enrollServerFace } from "@/lib/face-server";
 import { addMyFace, fetchStudentProfile, getDeviceId, type StudentProfile } from "@/lib/attendance-store";
 import { preloadFaceModels } from "@/lib/face";
@@ -32,7 +33,9 @@ function AddFacePage() {
   const deviceId = useMemo(() => getDeviceId(), []);
   const [id, setId] = useState(initial);
   const [student, setStudent] = useState<StudentProfile | null>(null);
-  const [step, setStep] = useState<"number" | "scan" | "saving" | "done">("number");
+  const [step, setStep] = useState<"number" | "scan" | "saving" | "photo" | "done">("number");
+  const photoRequired = usePhotoRequired();
+  const [photoAdded, setPhotoAdded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
   // Start loading the face reader as soon as the page opens, while they type their number
@@ -76,7 +79,8 @@ function AddFacePage() {
       }
       // Face server's reading of the same scan, in the background
       if (r.serverPhoto) void enrollServerFace({ data: { id: student.matricNumber, device: deviceId, image: r.serverPhoto } }).catch(() => null);
-      setStep("done");
+      // Then the profile picture (photo + its own live scan)
+      setStep("photo");
     } catch (e) {
       setError(e instanceof Error ? e.message : "We couldn't save your face. Try again.");
       setStep("number");
@@ -88,11 +92,22 @@ function AddFacePage() {
       <main className="mx-auto flex min-h-[100svh] w-full max-w-md flex-col px-5 pb-8 pt-5">
         <Link to="/" className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground"><ArrowLeft className="h-4 w-4" /> Home</Link>
 
-        {step === "done" ? (
+        {step === "photo" && student ? (
+          <div className="mt-6 flex flex-grow flex-col">
+            <p className="mb-3 inline-flex w-fit items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary"><CheckCircle2 className="h-3.5 w-3.5" /> Face {redo ? "confirmed" : "added"}. One more step</p>
+            <ProfilePhotoFlow id={student.matricNumber} deviceId={deviceId} required={photoRequired}
+              onFinished={(o) => { setPhotoAdded(o.kind === "added"); setStep("done"); }} />
+          </div>
+        ) : step === "done" ? (
           <div className="mt-16 flex flex-col items-center text-center">
             <span className="flex h-20 w-20 items-center justify-center rounded-full bg-primary text-primary-foreground"><CheckCircle2 className="h-10 w-10" /></span>
             <h1 className="mt-5 text-[28px] font-bold leading-8">{redo ? "Face confirmed" : "Face added"}{student ? `, ${student.fullName.split(" ")[0]}` : ""}</h1>
-            <p className="mt-2 text-base text-muted-foreground">Your check-ins will now be matched to your face. Nothing else to do.</p>
+            <p className="mt-2 text-base text-muted-foreground">Your check-ins will now be matched to your face.{photoAdded ? " Your profile picture is saved." : ""}</p>
+            {!photoAdded && student && (
+              <Link to="/profile-photo" search={{ id: student.matricNumber }} className="mt-4 w-full rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+                Add your profile picture →
+              </Link>
+            )}
             <Button asChild className="mt-8 h-[52px] w-full rounded-full text-base"><Link to="/">Done</Link></Button>
           </div>
         ) : student && step !== "number" ? (

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, CheckCircle2, Loader2, ScanFace, SearchX, X } from "lucide-react";
+import { ArrowRight, Camera, CheckCircle2, Loader2, ScanFace, SearchX, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { preloadFaceModels } from "@/lib/face";
 import { getMyFaceStatus, LEVELS, setMyGender, setMyLevel } from "@/lib/profile-server";
+import { profilePhotoStatus } from "@/lib/profile-photo-server";
 import { addMyMatric, fetchSettingsFromSupabase, getDeviceId, lookupProfileLive, type ProfileCheckResult } from "@/lib/attendance-store";
 
 type View =
@@ -116,15 +117,18 @@ export function ProfileCheck({ onClose }: { onClose: () => void }) {
 /** The profile, plus whether the face on file came from an uploaded photo (then it must be verified live). */
 async function lookupWithFace(id: string): Promise<ProfileCheckResult | null> {
   const p = await lookupProfileLive(id);
-  if (p?.hasFace) {
-    const s = await getMyFaceStatus({ data: { id: p.key } }).catch(() => null);
-    if (s?.ok && s.face === "confirm") p.faceFromUpload = true;
-  }
+  if (!p) return p;
+  const [face, photo] = await Promise.all([
+    p.hasFace ? getMyFaceStatus({ data: { id: p.key } }).catch(() => null) : null,
+    profilePhotoStatus({ data: { id: p.key } }).catch(() => null),
+  ]);
+  if (face?.ok && face.face === "confirm") p.faceFromUpload = true;
+  if (photo?.ok) p.hasPhoto = photo.has;
   return p;
 }
 
-type Step = "gender" | "level" | "matric" | "face";
-const STEP_TITLE: Record<Step, string> = { gender: "Choose your gender", level: "Choose your level", matric: "Add your matric number", face: "Verify your face" };
+type Step = "gender" | "level" | "matric" | "face" | "photo";
+const STEP_TITLE: Record<Step, string> = { gender: "Choose your gender", level: "Choose your level", matric: "Add your matric number", face: "Verify your face", photo: "Add your profile picture" };
 
 /**
  * One step per screen. Gender and level can't be skipped; the matric number
@@ -136,6 +140,8 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
     ...(p.needsLevel ? ["level" as const] : []),
     ...(p.needsMatric ? ["matric" as const] : []),
     ...(!p.hasFace || p.faceFromUpload ? ["face" as const] : []),
+    // After the face: the profile page asks for the photo too (/face does both)
+    ...(p.hasPhoto === false && p.hasFace && !p.faceFromUpload ? ["photo" as const] : []),
   ];
   const [total] = useState(needed.length);          // steps when the check started
   // A face scan is coming: load the face reader now so it's ready when they get there
@@ -194,6 +200,16 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
             <button type="button" onClick={onClose} className="mt-1 h-11 w-full rounded-full text-sm font-medium text-muted-foreground hover:bg-secondary">Later</button>
           </>
         )}
+        {step === "photo" && (
+          <>
+            <p className="mt-1 text-sm text-muted-foreground">Add a photo of yourself. A quick live face scan proves it's you. Your lecturer sees it next to your check-ins. Use the phone you registered with.</p>
+            <Link to="/profile-photo" search={{ id: p.key }} onClick={onClose}
+              className="mt-5 flex h-12 w-full items-center justify-center gap-1.5 rounded-full bg-primary text-[15px] font-semibold text-primary-foreground">
+              <Camera className="h-4 w-4" /> Add my profile picture
+            </Link>
+            <button type="button" onClick={onClose} className="mt-1 h-11 w-full rounded-full text-sm font-medium text-muted-foreground hover:bg-secondary">Later</button>
+          </>
+        )}
         {(step === "gender" || step === "level") && (
           <button type="button" onClick={onAgain} className="mt-1 h-11 w-full rounded-full text-sm text-muted-foreground hover:bg-secondary">Not you? Check another number</button>
         )}
@@ -226,7 +242,7 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
       ) : (
         <>
           <div className="mt-3 space-y-2">
-            {[["On your lecturer's list", true], ["Gender and level added", true], ["Matric number added", !later.includes("matric")], ["Face verified", true]].map(([t, ok]) => (
+            {[["On your lecturer's list", true], ["Gender and level added", true], ["Matric number added", !later.includes("matric")], ["Face verified", true], ...(p.hasPhoto !== undefined ? [["Profile picture added", p.hasPhoto]] : [])].map(([t, ok]) => (
               <p key={t as string} className="flex items-center gap-2.5 rounded-xl border bg-card px-3 py-2.5 text-sm">
                 {ok ? <CheckCircle2 className="h-5 w-5 text-primary" /> : <span className="h-5 w-5 rounded-full border-2 border-dashed border-blue-400" />} {t}{!ok && <span className="ml-auto text-xs text-muted-foreground">Later</span>}
               </p>

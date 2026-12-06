@@ -58,6 +58,8 @@ export type AdminSettings = {
   profileCheckEnabled?: boolean;
   /** New students can register in the app. Missing = on (registration was always open before). */
   registrationEnabled?: boolean;
+  /** A profile picture (proven with a live scan) is needed to finish registering. Missing = on. */
+  profilePhotoRequired?: boolean;
   classCodeFormat: "numbers" | "id";
   classCodeLevel: string;
   sessionOpenCount: number;
@@ -1879,6 +1881,8 @@ export type ProfileCheckResult = {
   hasFace: boolean;
   /** There's a face on file that hasn't been confirmed yet: a live scan is compared with it */
   faceFromUpload?: boolean;
+  /** false = no profile picture yet (undefined = couldn't tell) */
+  hasPhoto?: boolean;
 };
 
 /**

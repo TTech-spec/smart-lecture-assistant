@@ -16,6 +16,7 @@ import { Route as AttendanceRouteImport } from './routes/attendance'
 import { Route as FaceRouteImport } from './routes/face'
 import { Route as MaterialsRouteImport } from './routes/materials'
 import { Route as MeRouteImport } from './routes/me'
+import { Route as ProfilePhotoRouteImport } from './routes/profile-photo'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ReportRouteImport } from './routes/report'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
@@ -67,6 +68,11 @@ const MaterialsRoute = MaterialsRouteImport.update({
 const MeRoute = MeRouteImport.update({
   id: '/me',
   path: '/me',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProfilePhotoRoute = ProfilePhotoRouteImport.update({
+  id: '/profile-photo',
+  path: '/profile-photo',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RegisterRoute = RegisterRouteImport.update({
@@ -163,6 +169,7 @@ export interface FileRoutesByFullPath {
   '/face': typeof FaceRoute
   '/materials': typeof MaterialsRoute
   '/me': typeof MeRoute
+  '/profile-photo': typeof ProfilePhotoRoute
   '/register': typeof RegisterRoute
   '/report': typeof ReportRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -188,6 +195,7 @@ export interface FileRoutesByTo {
   '/face': typeof FaceRoute
   '/materials': typeof MaterialsRoute
   '/me': typeof MeRoute
+  '/profile-photo': typeof ProfilePhotoRoute
   '/register': typeof RegisterRoute
   '/report': typeof ReportRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -215,6 +223,7 @@ export interface FileRoutesById {
   '/face': typeof FaceRoute
   '/materials': typeof MaterialsRoute
   '/me': typeof MeRoute
+  '/profile-photo': typeof ProfilePhotoRoute
   '/register': typeof RegisterRoute
   '/report': typeof ReportRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -243,6 +252,7 @@ export interface FileRouteTypes {
     | '/face'
     | '/materials'
     | '/me'
+    | '/profile-photo'
     | '/register'
     | '/report'
     | '/reset-password'
@@ -268,6 +278,7 @@ export interface FileRouteTypes {
     | '/face'
     | '/materials'
     | '/me'
+    | '/profile-photo'
     | '/register'
     | '/report'
     | '/reset-password'
@@ -294,6 +305,7 @@ export interface FileRouteTypes {
     | '/face'
     | '/materials'
     | '/me'
+    | '/profile-photo'
     | '/register'
     | '/report'
     | '/reset-password'
@@ -321,6 +333,7 @@ export interface RootRouteChildren {
   FaceRoute: typeof FaceRoute
   MaterialsRoute: typeof MaterialsRoute
   MeRoute: typeof MeRoute
+  ProfilePhotoRoute: typeof ProfilePhotoRoute
   RegisterRoute: typeof RegisterRoute
   ReportRoute: typeof ReportRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
@@ -378,6 +391,13 @@ declare module '@tanstack/react-router' {
       path: '/me'
       fullPath: '/me'
       preLoaderRoute: typeof MeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/profile-photo': {
+      id: '/profile-photo'
+      path: '/profile-photo'
+      fullPath: '/profile-photo'
+      preLoaderRoute: typeof ProfilePhotoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/register': {
@@ -540,6 +560,7 @@ const rootRouteChildren: RootRouteChildren = {
   FaceRoute: FaceRoute,
   MaterialsRoute: MaterialsRoute,
   MeRoute: MeRoute,
+  ProfilePhotoRoute: ProfilePhotoRoute,
   RegisterRoute: RegisterRoute,
   ReportRoute: ReportRoute,
   ResetPasswordRoute: ResetPasswordRoute,

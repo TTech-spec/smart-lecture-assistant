@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FaceScan, type FaceScanResult } from "@/components/FaceScan";
+import { PhotoPicker, ProfilePhotoFlow, usePhotoRequired, type PhotoOutcome } from "@/components/ProfilePhoto";
 import { enrollServerFace } from "@/lib/face-server";
 import { preloadFaceModels } from "@/lib/face";
 import { APP_VERSION } from "@/lib/version";
@@ -31,9 +32,15 @@ type Form = { fullName: string; matricNumber: string; department: string; level:
 const empty: Form = { fullName: "", matricNumber: "", department: "", level: "", phone: "", gender: "" };
 
 function RegisterPage() {
-  const [step, setStep] = useState<1 | 2 | 3>(1);
-  // Step 1 is split into short screens: name → matric → course → contact
-  const [screen, setScreen] = useState<1 | 2 | 3 | 4>(1);
+  // 1 = form screens, 2 = face scan, "photo" = checking the profile picture, 3 = done
+  const [step, setStep] = useState<1 | 2 | "photo" | 3>(1);
+  // Step 1 is split into short screens: name → matric → course → contact → profile picture
+  const [screen, setScreen] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const photoRequired = usePhotoRequired();
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [scan, setScan] = useState<FaceScanResult | null>(null);
+  const [registeredId, setRegisteredId] = useState("");
+  const [photoDone, setPhotoDone] = useState<PhotoOutcome | null>(null);
   const [checkingMatric, setCheckingMatric] = useState(false);
   const [form, setForm] = useState<Form>(empty);
   const [saving, setSaving] = useState(false);
@@ -94,11 +101,19 @@ function RegisterPage() {
     }
     if (!/^\+?\d[\d\s-]{9,}$/.test(form.phone.trim())) return toast.error("Enter a valid phone number, e.g. 08012345678.");
     if (!form.gender) return toast.error("Choose your gender.");
-    setStep(2);
+    setScreen(5);
   }
 
   function back() {
-    if (screen > 1) setScreen((s) => (s - 1) as 1 | 2 | 3 | 4);
+    if (screen > 1) setScreen((s) => (s - 1) as 1 | 2 | 3 | 4 | 5);
+  }
+
+  /** Registered: check the profile picture with this same scan, or finish if they skipped it. */
+  function afterRegister(id: string, r: FaceScanResult) {
+    setRegisteredId(id);
+    setScan(r);
+    if (photo) setStep("photo");
+    else { setPhotoDone({ kind: "skipped" }); setStep(3); }
   }
 
   const onFace = useCallback(async (r: FaceScanResult) => {
@@ -121,7 +136,7 @@ function RegisterPage() {
         .catch(() => null)
         .then(() => enrollOnServer(form.matricNumber.trim().toUpperCase(), r));
       setSavedName(form.fullName.trim().split(" ")[0]);
-      setStep(3);
+      afterRegister(form.matricNumber.trim().toUpperCase(), r);
     } catch (err) {
       // On the lecturer's list but no face yet: save this scan as their face instead
       if (err instanceof RegisterError && err.code === "matric_taken") {
@@ -132,7 +147,7 @@ function RegisterPage() {
             const done = await addMyFace(m, deviceId, r.descriptor, r.photo, r.serverPhoto);
             enrollOnServer(m, r);
             setSavedName((done.fullName || onList.fullName).split(" ")[0]);
-            setStep(3);
+            afterRegister(m, r);
             return;
           } catch { /* fall through to the explanation below */ }
         }
@@ -144,14 +159,14 @@ function RegisterPage() {
     } finally {
       setSaving(false);
     }
-  }, [form, deviceId]);
+  }, [form, deviceId, photo]);
 
   /** Also save the face server's reading of this scan (in the background; never blocks). */
   function enrollOnServer(id: string, r: FaceScanResult) {
     if (r.serverPhoto) void enrollServerFace({ data: { id, device: deviceId, image: r.serverPhoto } }).catch(() => null);
   }
 
-  if (closed && step !== 3) {
+  if (closed && step !== 3 && step !== "photo") {
     return (
       <Shell screen={1} noSteps>
         <h1 className="font-display text-[28px] font-bold leading-8 tracking-tight">Registration is closed</h1>
@@ -179,19 +194,43 @@ function RegisterPage() {
     );
   }
 
-  if (step === 3) {
+  if (step === "photo" && photo && scan) {
     return (
       <Shell screen={6}>
+        <ProfilePhotoFlow id={registeredId} deviceId={deviceId} required={photoRequired} start={{ photo, scan }}
+          onFinished={(o) => { setPhotoDone(o); setStep(3); }} />
+      </Shell>
+    );
+  }
+
+  if (step === 3) {
+    const photoUrl = photoDone?.kind === "added" ? (photoDone.url ?? photo) : null;
+    return (
+      <Shell screen={7}>
         <div className="mt-6 flex flex-col items-center text-center">
-          <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary text-primary-foreground">
-            <CheckCircle2 className="h-10 w-10" />
-          </div>
+          {photoUrl ? (
+            <div className="relative">
+              <img src={photoUrl} alt="Your profile picture" className="h-24 w-24 rounded-full object-cover ring-4 ring-primary/30" />
+              <span className="absolute -bottom-1 -right-1 flex h-9 w-9 items-center justify-center rounded-full bg-primary text-primary-foreground ring-4 ring-background"><CheckCircle2 className="h-5 w-5" /></span>
+            </div>
+          ) : (
+            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary text-primary-foreground">
+              <CheckCircle2 className="h-10 w-10" />
+            </div>
+          )}
           <h1 className="mt-5 font-display text-[28px] font-bold leading-8 tracking-tight">You're registered{savedName ? `, ${savedName}` : ""}</h1>
           <p className="mt-2 text-base leading-6 text-muted-foreground">
             Your face is linked to <strong className="text-foreground">{form.matricNumber.trim().toUpperCase()}</strong> on this phone.
             From now on, check-in takes about 20 seconds.
           </p>
         </div>
+        {!photoUrl && (
+          <Link to="/profile-photo" search={{ id: registeredId || form.matricNumber.trim().toUpperCase() }}
+            className="mt-5 flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+            <span><strong>Add your profile picture</strong>{photoDone?.kind === "later" ? ". The checker was busy, so do it later today." : " when you're ready."}</span>
+            <span className="shrink-0 font-semibold">Add now</span>
+          </Link>
+        )}
         <div className="mt-6 space-y-3 rounded-2xl bg-accent/60 p-5 text-[15px] leading-6 text-muted-foreground">
           <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-foreground">How check-in works from now</p>
           <p><span className="mr-2 font-bold text-primary">1</span>Open the link your lecturer shares or scan the QR on the projector.</p>
@@ -208,7 +247,7 @@ function RegisterPage() {
 
   if (step === 2) {
     return (
-      <Shell screen={5} dark>
+      <Shell screen={6} dark>
         <h1 className="font-display text-[28px] font-bold leading-8 tracking-tight text-white">Position your face in the oval</h1>
         <div className="mt-4">
           {saving ? (
@@ -220,7 +259,24 @@ function RegisterPage() {
           )}
         </div>
         <div className="flex-grow" />
-        <Button variant="ghost" className="h-12 w-full rounded-full text-base text-gray-300 hover:bg-white/10 hover:text-white" onClick={() => { setStep(1); setScreen(4); }}>Back</Button>
+        <Button variant="ghost" className="h-12 w-full rounded-full text-base text-gray-300 hover:bg-white/10 hover:text-white" onClick={() => { setStep(1); setScreen(5); }}>Back</Button>
+      </Shell>
+    );
+  }
+
+  if (screen === 5) {
+    return (
+      <Shell screen={5}>
+        <div className="flex flex-grow flex-col">
+          <h1 className="font-display text-[28px] font-bold leading-8 tracking-tight">Add your profile picture</h1>
+          <p className="mb-4 mt-2 text-base leading-6 text-muted-foreground">
+            {photoRequired ? "Needed to finish registering. " : ""}Your lecturer will see it next to your check-ins.
+          </p>
+          <PhotoPicker photo={photo} onPicked={setPhoto} confirmText="Continue to face scan"
+            onConfirm={() => setStep(2)}
+            onSkip={photoRequired ? undefined : () => { setPhoto(null); setStep(2); }} />
+          <Button type="button" variant="ghost" onClick={back} className="mt-2 h-12 w-full rounded-full text-base">Back</Button>
+        </div>
       </Shell>
     );
   }
@@ -317,7 +373,7 @@ function RegisterPage() {
                 <p><span className="text-muted-foreground">Class:</span> <strong>{form.department} · {form.level} Level</strong></p>
               </div>
               <p className="flex gap-2 text-[13px] leading-[18px] text-muted-foreground">
-                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />Next you'll scan your face. We store it as numbers, not photos, and only use it to confirm it's you at check-in.
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />Next you'll add a profile picture and scan your face. The scan is stored as numbers, not a photo, and only used to confirm it's you at check-in.
               </p>
             </>)}
           </motion.div>
@@ -326,7 +382,7 @@ function RegisterPage() {
         <div className="flex-grow" />
         <div className="mt-8 flex flex-col gap-2">
           <Button type="submit" disabled={checkingMatric} className={primary}>
-            {checkingMatric ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Checking…</> : screen === 4 ? <>Continue to face scan <ArrowRight className="ml-1 h-4 w-4" /></> : <>Continue <ArrowRight className="ml-1 h-4 w-4" /></>}
+            {checkingMatric ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Checking…</> : screen === 4 ? <>Continue to profile picture <ArrowRight className="ml-1 h-4 w-4" /></> : <>Continue <ArrowRight className="ml-1 h-4 w-4" /></>}
           </Button>
           {screen > 1 && (
             <Button type="button" variant="ghost" onClick={back} className="h-12 w-full rounded-full text-base">Back</Button>
@@ -343,11 +399,11 @@ function RegisterPage() {
 }
 
 function Shell({ screen, dark, noSteps, children }: { screen: number; dark?: boolean; noSteps?: boolean; children: React.ReactNode }) {
-  const labels = ["Your name", "Matric number", "Department & level", "Contact", "Face scan", "Done"];
-  const step = screen <= 4 ? 1 : screen === 5 ? 2 : 3;
+  const labels = ["Your name", "Matric number", "Department & level", "Contact", "Profile picture", "Face scan", "Done"];
+  const step = screen <= 4 ? 1 : screen <= 6 ? 2 : 3;
   const steps = [
     { t: "Your details", d: "Name, matric number, department and level." },
-    { t: "Face scan", d: "A short live scan. We keep numbers, not photos." },
+    { t: "Photo & face scan", d: "Your profile picture, proven by a short live scan." },
     { t: "Check in anywhere in class", d: "Matric number, class code and a quick selfie." },
   ];
   return (
@@ -378,10 +434,10 @@ function Shell({ screen, dark, noSteps, children }: { screen: number; dark?: boo
           </Link>
           {!noSteps && <>
           <p className={`mt-6 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.1em] ${dark ? "text-gray-400" : "text-muted-foreground"}`}>
-            <span className="h-2 w-2 rounded-full bg-primary" /> Step {screen} of 6 · {labels[screen - 1]}
+            <span className="h-2 w-2 rounded-full bg-primary" /> Step {screen} of 7 · {labels[screen - 1]}
           </p>
-          <div className="mt-3 grid grid-cols-6 gap-1.5">
-            {[1, 2, 3, 4, 5, 6].map((i) => (
+          <div className="mt-3 grid grid-cols-7 gap-1.5">
+            {[1, 2, 3, 4, 5, 6, 7].map((i) => (
               <div key={i} className={`h-[5px] rounded-full transition-colors duration-300 ${i <= screen ? "bg-primary" : dark ? "bg-[#283349]" : "bg-border"}`} />
             ))}
           </div>

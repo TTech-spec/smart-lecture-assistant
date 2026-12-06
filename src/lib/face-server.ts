@@ -27,12 +27,12 @@ const PHONE_MATCH = 0.55;
 type Embed = { ok: true; embedding: number[] } | { ok: false; code: string };
 type Verify = { ok: true; embedding: number[]; best: number | null; same_person: boolean } | { ok: false; code: string };
 
-function cosine(a: number[], b: number[]): number {
+export function cosine(a: number[], b: number[]): number {
   let dot = 0, na = 0, nb = 0;
   for (let i = 0; i < a.length; i++) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
   return na && nb ? dot / Math.sqrt(na * nb) : 0;
 }
-const isEmb = (v: unknown): v is number[] => Array.isArray(v) && v.length === 128;
+export const isEmb = (v: unknown): v is number[] => Array.isArray(v) && v.length === 128;
 
 type Admin = ReturnType<typeof adminClient>;
 
@@ -74,7 +74,7 @@ async function sfaceClash(admin: Admin, emb: number[], except: string): Promise<
   return false;
 }
 
-async function saveEmbedding(admin: Admin, matric: string, emb: number[]): Promise<"saved" | "face_exists" | "error"> {
+export async function saveEmbedding(admin: Admin, matric: string, emb: number[]): Promise<"saved" | "face_exists" | "error"> {
   const clash = await sfaceClash(admin, emb, matric);
   if (clash === "error") return "error";
   if (clash) return "face_exists";
@@ -85,8 +85,8 @@ async function saveEmbedding(admin: Admin, matric: string, emb: number[]): Promi
   return "saved";
 }
 
-const Image = z.string().max(1_500_000).regex(/^data:image\/(jpeg|png|webp);base64,/);
-const findKey = (id: string) => id.toUpperCase().replace(/\s+/g, "");
+export const Image = z.string().max(1_500_000).regex(/^data:image\/(jpeg|png|webp);base64,/);
+export const findKey = (id: string) => id.toUpperCase().replace(/\s+/g, "");
 
 /**
  * After a live face scan (registration / "confirm your face"): read the same

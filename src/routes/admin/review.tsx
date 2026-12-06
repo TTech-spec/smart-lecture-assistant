@@ -9,6 +9,7 @@ import { useStore } from "@/hooks/use-store";
 import { fetchStudents, fetchReviewQueue, reviewRecord, type AttendanceRecord, type StudentProfile } from "@/lib/attendance-store";
 import { needsReview } from "@/components/admin/AdminSidebar";
 import { useStudentPhoto } from "@/lib/student-photos";
+import { useProfilePhoto } from "@/lib/profile-photos-admin";
 import { Avatar, PageHeader, Panel, checkStatus } from "@/components/admin/ui";
 
 export const Route = createFileRoute("/admin/review")({
@@ -201,6 +202,7 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
       : "Compare the two photos and approve if it's the same person.";
 
   const registeredPhoto = useStudentPhoto(registered?.matricNumber);
+  const profilePhoto = useProfilePhoto(r.matricNumber, registered?.utmeRegNo);
   return (
     <Panel className="flex flex-col gap-5 p-4 sm:p-6">
       <div>
@@ -209,7 +211,8 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
         <p className="mt-0.5 text-[13px] text-muted-foreground">{r.courseCode} · {new Date(r.submittedAt).toLocaleString()} · {r.level ? `${r.level} Level · ` : ""}{r.department}</p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className={`grid gap-4 ${profilePhoto ? "grid-cols-2 sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+        {profilePhoto && <Photo src={profilePhoto} caption="Profile picture" empty="" />}
         <Photo src={registered?.photo ?? registeredPhoto ?? undefined} caption={registered?.createdAt ? `Registered · ${new Date(registered.createdAt).toLocaleDateString()}` : "Registered photo"} empty="No registered photo" />
         <Photo src={cf.photo} caption={`Check-in selfie${matchPct != null ? ` · ${matchPct}% match` : ""}`} empty="No selfie" />
       </div>

@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { friendlyError } from "@/lib/friendly-error";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, FileUp, IdCard, Images, ScanFace, ToggleLeft, ToggleRight, UserPlus, Loader2, Pencil, RefreshCw, Search, Trash2, Upload, Users, X } from "lucide-react";
+import { Camera, ChevronDown, FileUp, IdCard, Images, ScanFace, ToggleLeft, ToggleRight, UserPlus, Loader2, Pencil, RefreshCw, Search, Trash2, Upload, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,7 @@ import {
 } from "@/lib/student-import";
 import { fetchDrivePhoto } from "@/lib/drive-server";
 import { setStudentPhoto, useStudentPhoto } from "@/lib/student-photos";
+import { hasProfilePhoto, useProfilePhoto, useProfilePhotoKeys } from "@/lib/profile-photos-admin";
 import { makeMatcher, personInFileName, readPicked, type Match, type PhotoEntry } from "@/lib/photo-zip";
 import { supabase } from "@/lib/supabase";
 
@@ -24,7 +25,7 @@ export const Route = createFileRoute("/admin/students")({
   component: StudentsPage,
 });
 
-type Filter = "all" | "no_matric" | "by_student" | "no_face" | "mismatch";
+type Filter = "all" | "no_matric" | "by_student" | "no_face" | "mismatch" | "no_photo";
 
 const NO_DEPT = "__none__";
 /** "Computer  Science " and "computer science" are the same department. */
@@ -39,11 +40,15 @@ function StudentsPage() {
   const [gender, setGender] = useState("");  // "" = everyone
   const [error, setError] = useState<string | null>(null);
   const [panel, setPanel] = useState<"import" | "matric" | "photos" | "faces" | null>(null);
+  // Profile pictures (proven with a live scan): re-read with every refresh
+  const [photoReload, setPhotoReload] = useState(0);
+  const photoKeys = useProfilePhotoKeys(photoReload);
 
   async function load() {
     setLoading(true);
     try {
       setStudents(await fetchStudents());
+      setPhotoReload((n) => n + 1);
       setError(null);
     } catch (e) {
       const msg = friendlyError(e, "Could not load students.");
@@ -83,6 +88,7 @@ function StudentsPage() {
   const noFace = students.filter((s) => !s.hasFace);
   // Check faces: no face yet, or a face read from a photo the lecturer uploaded
   const mismatch = students.filter((s) => s.faceSource === "mismatch");
+  const noPhoto = photoKeys ? students.filter((s) => !hasProfilePhoto(photoKeys, s.matricNumber, s.utmeRegNo)) : [];
   const toCheck = students;
   // Departments as typed on the list, grouped ignoring case and extra spaces
   const departments = useMemo(() => {
@@ -104,13 +110,13 @@ function StudentsPage() {
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const base = filter === "no_matric" ? noMatric : filter === "by_student" ? byStudent : filter === "no_face" ? noFace : filter === "mismatch" ? mismatch : students;
+    const base = filter === "no_matric" ? noMatric : filter === "by_student" ? byStudent : filter === "no_face" ? noFace : filter === "mismatch" ? mismatch : filter === "no_photo" ? noPhoto : students;
     return base.filter((st) =>
       (!dept || (dept === NO_DEPT ? !deptKey(st.department) : deptKey(st.department) === dept))
       && (!gender || (st.gender || "") === gender)
       && (!s || st.fullName.toLowerCase().includes(s) || st.matricNumber.toLowerCase().includes(s)
         || (st.utmeRegNo ?? "").toLowerCase().includes(s) || st.department.toLowerCase().includes(s)));
-  }, [students, q, filter, noMatric, byStudent, noFace, mismatch, dept, gender]);
+  }, [students, q, filter, noMatric, byStudent, noFace, mismatch, noPhoto, dept, gender]);
   const narrowed = Boolean(dept || gender);
   const resets = students.filter((s) => s.status === "reset_requested");
 
@@ -179,13 +185,20 @@ function StudentsPage() {
         </div>
       </div>
 
-      <div className="mt-5 grid gap-3 lg:grid-cols-2">
+      {photoKeys && students.length > 0 && (
+        <p className="mt-4 text-sm text-muted-foreground">
+          <Camera className="mr-1.5 inline h-4 w-4 align-[-3px] text-primary" />
+          <strong className="text-foreground">Profile pictures: {students.length - noPhoto.length} of {students.length}</strong> students, each proven with a live face scan.
+        </p>
+      )}
+      <div className="mt-5 grid gap-3 lg:grid-cols-3">
         <SettingSwitch setting="registrationEnabled" />
         <SettingSwitch setting="profileCheckEnabled" />
+        <SettingSwitch setting="profilePhotoRequired" />
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-2">
-        {([["all", `All (${students.length})`], ["no_matric", `No matric yet (${noMatric.length})`], ["by_student", `Added by student (${byStudent.length})`], ["no_face", `No face yet (${noFace.length})`], ...(mismatch.length ? [["mismatch", `Face didn't match (${mismatch.length})`]] : [])] as [Filter, string][]).map(([k, label]) => (
+        {([["all", `All (${students.length})`], ["no_matric", `No matric yet (${noMatric.length})`], ["by_student", `Added by student (${byStudent.length})`], ["no_face", `No face yet (${noFace.length})`], ...(mismatch.length ? [["mismatch", `Face didn't match (${mismatch.length})`]] : []), ...(photoKeys ? [["no_photo", `No profile picture (${noPhoto.length})`]] : [])] as [Filter, string][]).map(([k, label]) => (
           <button key={k} type="button" onClick={() => setFilter(k)} aria-pressed={filter === k}
             className={`h-9 rounded-full px-3.5 text-sm ${filter === k ? "bg-foreground font-semibold text-background" : "border bg-card"}`}>{label}</button>
         ))}
@@ -270,10 +283,10 @@ function StudentsPage() {
   );
 }
 
-type SwitchKey = "profileCheckEnabled" | "registrationEnabled";
-/** Missing setting: Check my profile starts off, registration starts on (as before). */
+type SwitchKey = "profileCheckEnabled" | "registrationEnabled" | "profilePhotoRequired";
+/** Missing setting: Check my profile starts off; registration and the profile picture start on. */
 const readSwitch = (s: Partial<AdminSettings> | null | undefined, key: SwitchKey) =>
-  key === "registrationEnabled" ? s?.registrationEnabled !== false : s?.profileCheckEnabled === true;
+  key === "profileCheckEnabled" ? s?.profileCheckEnabled === true : s?.[key] !== false;
 
 const SWITCH_TEXT: Record<SwitchKey, { title: string; on: string; off: string; toastOn: string; toastOff: string; icon: typeof IdCard; tour: string }> = {
   profileCheckEnabled: {
@@ -289,6 +302,13 @@ const SWITCH_TEXT: Record<SwitchKey, { title: string; on: string; off: string; t
     off: "Inactive: the Register buttons are hidden, and anyone who opens the register link is told registration is closed. Students already registered can still check in.",
     toastOn: "Registration is active. New students can register.",
     toastOff: "Registration is inactive. New students can't register until you turn it back on.",
+  },
+  profilePhotoRequired: {
+    title: "Profile picture required", icon: Camera, tour: "students-photo-required-toggle",
+    on: "Active: new students must add a profile picture, proven with a live face scan, to finish registering. If the photo checker can't be reached, they finish now and are asked again later.",
+    off: "Inactive: students can skip the profile picture. Use this if the face server is down.",
+    toastOn: "Profile picture is required again for new students.",
+    toastOff: "Profile picture is now optional. Students can skip it.",
   },
 };
 
@@ -367,6 +387,7 @@ function Tag({ st }: { st: StudentProfile }) {
 function Row({ st, onReset, onChanged, label }: { st: StudentProfile; onReset: (s: StudentProfile) => void; onChanged: () => void; label: string }) {
   const [open, setOpen] = useState(false);
   const shownPhoto = useStudentPhoto(st.matricNumber, open);
+  const profilePhoto = useProfilePhoto(st.matricNumber, st.utmeRegNo, open);
   const [editing, setEditing] = useState(false);
   const [matric, setMatric] = useState("");
   const [saving, setSaving] = useState(false);
@@ -412,6 +433,15 @@ function Row({ st, onReset, onChanged, label }: { st: StudentProfile; onReset: (
       </div>
       {open && (
         <div className="mt-3 grid gap-3 rounded-lg bg-secondary/50 p-3 text-sm sm:grid-cols-2">
+          <div className="flex items-center gap-3 sm:col-span-2">
+            {profilePhoto ? <img src={profilePhoto} alt={`${st.fullName}'s profile picture`} className="h-20 w-20 shrink-0 rounded-2xl object-cover" />
+              : <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border-2 border-dashed text-muted-foreground">{profilePhoto === undefined ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-5 w-5" />}</div>}
+            <div>
+              <p className="text-xs text-muted-foreground">Profile picture</p>
+              <p className="font-medium">{profilePhoto ? "Added, proven with a live face scan" : profilePhoto === undefined ? "Loading…" : "Not added yet"}</p>
+              {profilePhoto === null && <p className="text-xs text-muted-foreground">They can add it from the home page: Profile picture.</p>}
+            </div>
+          </div>
           <Detail k="UTME reg number" v={st.utmeRegNo || "—"} mono />
           <Detail k="Matric number" v={matricShown} mono />
           <Detail k="WhatsApp" v={st.whatsapp || st.phone || "—"} />

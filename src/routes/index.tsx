@@ -343,6 +343,7 @@ function Landing() {
             ))}
             {registerOn && <Link to="/register" className="px-2 py-2 text-sm hover:opacity-60">Register</Link>}
             <Link to="/me" className="px-2 py-2 text-sm hover:opacity-60">My attendance</Link>
+            <Link to="/profile-photo" search={{ id: "" }} className="px-2 py-2 text-sm hover:opacity-60">Profile picture</Link>
             <Link to="/report" search={{ from: "Home" }} className="px-2 py-2 text-sm hover:opacity-60">Report a problem</Link>
             {profileOn && (
               <button type="button" onClick={() => { setMenuOpen(false); setProfileOpen(true); }} className="px-2 py-2 text-left text-sm hover:opacity-60">Check my profile</button>

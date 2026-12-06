@@ -31,6 +31,7 @@ import { AskAiChat, type AiRow } from "@/components/AskAiChat";
 import { checkStatus, serverFaceMark, StatusPill } from "@/components/admin/ui";
 import { supabase } from "@/lib/supabase";
 import { FaceServerStatus } from "@/components/admin/FaceServerStatus";
+import { useProfilePhoto } from "@/lib/profile-photos-admin";
 
 export const Route = createFileRoute("/admin/records")({
   head: () => ({ meta: [{ title: "Attendance records — Attendly" }] }),
@@ -919,9 +920,7 @@ function RecordsPage() {
       <AnimatePresence>
         {selected && (
           <SideSheet title={selected.fullName} subtitle={selected.matricNumber} onClose={() => setSelectedId(null)}>
-            {selected.customFields?.photo && (
-              <img src={selected.customFields.photo} alt={`Check-in photo of ${selected.fullName}`} className="w-full rounded-2xl object-cover" />
-            )}
+            <CheckInPhotos record={selected} />
             <span className={`inline-flex w-fit rounded-full px-3 py-1 text-[13px] font-semibold ${pillClass(statusOf(selected))}`}>{checkStatus(selected.customFields).label}</span>
             {(() => {
               const sf = serverFaceMark(selected);
@@ -1047,6 +1046,26 @@ function SideSheet({ title, subtitle, onClose, children }: { title: string; subt
 }
 
 /** "Is the face server connected?" in one line: how many recent check-ins it answered. */
+/** Today's selfie, next to the student's profile picture when they have one. */
+function CheckInPhotos({ record }: { record: AttendanceRecord }) {
+  const profile = useProfilePhoto(record.matricNumber);
+  const selfie = record.customFields?.photo;
+  if (!selfie && !profile) return null;
+  if (!profile) return <img src={selfie} alt={`Check-in photo of ${record.fullName}`} className="w-full rounded-2xl object-cover" />;
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      {[[profile, "Profile picture"], [selfie, "Check-in selfie"]].map(([src, label]) => (
+        <figure key={label}>
+          <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl bg-secondary">
+            {src ? <img src={src} alt={`${label} of ${record.fullName}`} className="h-full w-full object-cover" /> : <span className="text-xs text-muted-foreground">No selfie</span>}
+          </div>
+          <figcaption className="mt-1 text-center text-xs text-muted-foreground">{label}</figcaption>
+        </figure>
+      ))}
+    </div>
+  );
+}
+
 function FaceServerSummary({ records }: { records: AttendanceRecord[] }) {
   const marks = records.map((r) => serverFaceMark(r)).filter((m): m is NonNullable<typeof m> => !!m && m.short !== "Server: checking");
   if (!marks.length) return null;
