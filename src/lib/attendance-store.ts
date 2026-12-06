@@ -1619,10 +1619,13 @@ export type RegisterErrorCode = "invalid" | "matric_taken" | "device_taken" | "f
 export class RegisterError extends Error {
   code: RegisterErrorCode;
   hint?: string;
-  constructor(code: RegisterErrorCode, message: string, hint?: string) {
+  /** Which check refused it (shown small, so the lecturer can report it) */
+  ref?: string;
+  constructor(code: RegisterErrorCode, message: string, hint?: string, ref?: string) {
     super(message);
     this.code = code;
     this.hint = hint;
+    this.ref = ref;
   }
 }
 
@@ -1640,10 +1643,11 @@ export async function registerStudent(input: {
       const again = await registerAfterFaceClash({ data: input }).catch(() => null);
       if (again?.ok) { try { localStorage.setItem("att.student.matric", input.matricNumber.toUpperCase()); } catch { /* ignore */ } return; }
       if (again && again.reason === "on_list") throw new RegisterError("on_list", again.name, again.hint);
-      if (again && again.reason === "face_exists") throw new RegisterError("face_exists", error.message, again.hint);
+      if (again && again.reason === "face_exists") throw new RegisterError("face_exists", error.message, again.hint, "F1");
       if (again && (again.reason === "matric_taken" || again.reason === "device_taken")) throw new RegisterError(again.reason, error.message);
     }
-    if (m) throw new RegisterError(m[1] as RegisterErrorCode, error.message, m[2]);
+    // F0: the second look could not run on the server, so this is the database's wider check
+    if (m) throw new RegisterError(m[1] as RegisterErrorCode, error.message, m[2], m[1] === "face_exists" ? "F0" : undefined);
     if (/does not exist|schema cache/i.test(error.message)) {
       throw new RegisterError("not_configured", "Registration isn't switched on yet. Please let your lecturer know.");
     }

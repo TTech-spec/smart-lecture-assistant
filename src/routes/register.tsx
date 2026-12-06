@@ -387,7 +387,7 @@ function describeFailure(e: RegisterError) {
     case "face_exists":
       return {
         title: "This face is already registered",
-        body: `Your face matches a student who has already scanned their face${e.hint ? ` (${e.hint})` : ""}. One face can be linked to one matric number only. If this is a mistake, tell your lecturer.`,
+        body: `Your face matches a student who has already scanned their face${e.hint ? ` (${e.hint})` : ""}. One face can be linked to one matric number only. If this is a mistake, tell your lecturer${e.ref ? ` and quote code ${e.ref}` : ""}.`,
         action: "Go back",
       };
     case "not_configured":

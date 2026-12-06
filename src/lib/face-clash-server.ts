@@ -16,13 +16,19 @@ import { z } from "zod";
 import { adminClient } from "./payments-adapters.server";
 
 const SAME_FACE = 0.45; // same limit the database uses
-// Two clear scans of one person are well under this. Between this and SAME_FACE
-// it's only called the same person when the names agree too: strangers who
-// scanned in poor light can land in that range.
-const SURELY_SAME = 0.36;
+// In a big class, different students often land under SAME_FACE of each other
+// with this face reader, and were wrongly told "already registered". A face on
+// its own now only blocks when it is nearly identical. Between that and
+// SAME_FACE it only counts when the names clearly agree too (two words, since
+// many students share one name).
+const SURELY_SAME = 0.3;
 function dist(a: number[], b: number[]) { let s = 0; for (let i = 0; i < 128; i++) { const d = a[i] - b[i]; s += d * d; } return Math.sqrt(s); }
 const words = (n: string) => n.toUpperCase().split(/[^A-Z]+/).filter((w) => w.length >= 3);
-const sameName = (a: string, b: string) => { const x = new Set(words(a)); return words(b).some((w) => x.has(w)); };
+const sameName = (a: string, b: string) => {
+  const x = new Set(words(a)); const y = words(b);
+  const shared = y.filter((w) => x.has(w)).length;
+  return shared >= Math.min(2, x.size, y.length) && shared > 0;
+};
 const mask = (k: string) => (k.length > 6 ? `${k.slice(0, 3)}***${k.slice(-3)}` : "***");
 
 type Row = { matric_number: string; full_name: string | null; descriptor: number[] | null; face_source: string | null; source: string | null; utme_reg_no: string | null };
