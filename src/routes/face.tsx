@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,6 +34,8 @@ function AddFacePage() {
   const [step, setStep] = useState<"number" | "scan" | "saving" | "done">("number");
   const [error, setError] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
+  // Start loading the face reader as soon as the page opens, while they type their number
+  useEffect(() => { preloadFaceModels(); }, []);
   // There's a face on file that isn't confirmed yet: the live scan is compared with it
   const [redo, setRedo] = useState(false);
   const [misses, setMisses] = useState(0);

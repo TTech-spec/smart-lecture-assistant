@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2, Loader2, ScanFace, SearchX, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { preloadFaceModels } from "@/lib/face";
 import { getMyFaceStatus, LEVELS, setMyGender, setMyLevel } from "@/lib/profile-server";
 import { addMyMatric, fetchSettingsFromSupabase, getDeviceId, lookupProfileLive, type ProfileCheckResult } from "@/lib/attendance-store";
 
@@ -137,6 +138,9 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
     ...(!p.hasFace || p.faceFromUpload ? ["face" as const] : []),
   ];
   const [total] = useState(needed.length);          // steps when the check started
+  // A face scan is coming: load the face reader now so it's ready when they get there
+  const faceComing = needed.includes("face");
+  useEffect(() => { if (faceComing) preloadFaceModels(); }, [faceComing]);
   const [started, setStarted] = useState(false);
   const [later, setLater] = useState<Step[]>([]);    // only the matric number can wait
   const left = needed.filter((s) => !later.includes(s));

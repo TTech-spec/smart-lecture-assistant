@@ -70,7 +70,9 @@ export function FaceScan({ onDone }: { onDone: (r: FaceScanResult) => void }) {
 
     async function start() {
       try {
-        await loadFaceApi();
+        // Camera and face reader start together, so neither waits for the other
+        const ready = loadFaceApi();
+        ready.catch(() => { /* handled below */ });
         const stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false,
         });
@@ -80,6 +82,7 @@ export function FaceScan({ onDone }: { onDone: (r: FaceScanResult) => void }) {
         v.muted = true; v.setAttribute("muted", ""); v.setAttribute("playsinline", ""); // iPhone Safari needs these to show the camera
         v.srcObject = stream;
         await v.play();
+        await ready;
         setStatus("live");
         setHint("Hold still, face inside the oval");
         loop();
@@ -139,7 +142,7 @@ export function FaceScan({ onDone }: { onDone: (r: FaceScanResult) => void }) {
               if (!capturing) {
                 // Forgiving: small wobbles only slow the count, they don't restart it
                 stillFrames = moved < 0.06 ? stillFrames + 1 : Math.max(0, stillFrames - 1);
-                if (stillFrames >= 3) capturing = true;
+                if (stillFrames >= 2) capturing = true;
                 const slow = Date.now() - holdStartedAt > 12_000;
                 setHint(capturing ? "Capturing…" : slow ? "Hold the phone steady, at eye level" : "Hold still…");
               }
@@ -195,7 +198,7 @@ export function FaceScan({ onDone }: { onDone: (r: FaceScanResult) => void }) {
           /* skip frame */
         }
       }
-      raf = window.setTimeout(loop, 40) as unknown as number;
+      raf = window.setTimeout(loop, 16) as unknown as number;
     }
 
     function finish() {

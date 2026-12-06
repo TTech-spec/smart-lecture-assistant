@@ -31,6 +31,8 @@ export function loadFaceApi(): Promise<Api> {
         for (const inputSize of [224, 320, 416]) {
           await api.detectSingleFace(c, new api.TinyFaceDetectorOptions({ inputSize })).withFaceLandmarks(true);
         }
+        // The face-reading network too, so the first real reading isn't the slow one
+        await api.computeFaceDescriptor(c);
       } catch { /* warm-up is best effort */ }
       return api;
     })();
@@ -78,6 +80,7 @@ export type FaceFrame = {
  */
 let workCanvas: HTMLCanvasElement | null = null;
 let lastLight = 128;
+let lightCanvas: HTMLCanvasElement | null = null;
 /** Average light (0..255) of the last frame looked at: low = a dark room. */
 export function lastFrameLight(): number { return lastLight; }
 
@@ -85,7 +88,7 @@ export function lastFrameLight(): number { return lastLight; }
 function areaLight(source: HTMLVideoElement | HTMLCanvasElement, box: { x: number; y: number; w: number; h: number }): number {
   const sw = source instanceof HTMLVideoElement ? source.videoWidth : source.width;
   const sh = source instanceof HTMLVideoElement ? source.videoHeight : source.height;
-  const c = document.createElement("canvas");
+  const c = (lightCanvas ??= document.createElement("canvas"));
   c.width = 16; c.height = 16;
   const g = c.getContext("2d", { willReadFrequently: true })!;
   // The middle of the face box: skin, not hair or background
