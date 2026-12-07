@@ -77,8 +77,8 @@ function ReviewPage() {
           <p className="max-w-sm text-sm text-muted-foreground">Unverified check-ins, and ones where the face didn't match, a different phone was used or the location looks suspicious, appear here.</p>
         </Panel>
       ) : (
-        <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
-          <div className="flex flex-col gap-2.5">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
+          <div className="flex min-w-0 flex-col gap-2.5">
             {queue.map((r) => {
               const active = current?.id === r.id;
               return (
@@ -86,14 +86,14 @@ function ReviewPage() {
                   key={r.id}
                   to="/admin/review"
                   search={{ id: r.id }}
-                  className={`flex items-center gap-3 rounded-2xl border bg-card p-3.5 transition-colors ${active ? "border-[#12b886] ring-[3px] ring-[#12b886]/10" : "border-[rgba(27,36,57,0.08)] hover:border-[rgba(27,36,57,0.2)]"}`}
+                  className={`flex min-w-0 items-center gap-3 rounded-2xl border bg-card p-3.5 transition-colors ${active ? "border-[#12b886] ring-[3px] ring-[#12b886]/10" : "border-[rgba(27,36,57,0.08)] hover:border-[rgba(27,36,57,0.2)]"}`}
                 >
                   <Avatar src={r.customFields?.photoThumb || r.customFields?.photo} name={r.fullName} size={40} />
                   <div className="min-w-0 flex-grow">
                     <p className="truncate text-sm font-semibold">{r.fullName}</p>
                     <p className="truncate text-xs text-amber-700 dark:text-amber-400">{checkStatus(r.customFields).label} · {r.courseCode}</p>
                   </div>
-                  <span className="text-xs text-muted-foreground">{new Date(r.submittedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                  <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">{new Date(r.submittedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
                 </Link>
               );
             })}
@@ -131,12 +131,12 @@ function ReviewPage() {
                 className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-secondary" aria-label="Back to the list">
                 <ArrowLeft className="h-5 w-5" />
               </button>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold">{current.fullName}</p>
                 <p className="text-xs text-muted-foreground">{queue.findIndex((q) => q.id === current.id) + 1} of {queue.length} to review</p>
               </div>
             </div>
-            <div className="flex-1 overflow-y-auto px-3 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
+            <div className="flex-1 overflow-y-auto px-3 pt-3">
               <ReviewDetail
                 r={current}
                 registered={students.find((s) => s.matricNumber.toUpperCase() === current.matricNumber.toUpperCase()) ?? null}
@@ -204,14 +204,14 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
   const registeredPhoto = useStudentPhoto(registered?.matricNumber);
   const profilePhoto = useProfilePhoto(r.matricNumber, registered?.utmeRegNo);
   return (
-    <Panel className="flex flex-col gap-5 p-4 sm:p-6">
+    <Panel className="flex min-w-0 flex-col gap-5 p-4 sm:p-6">
       <div>
         <p className="text-xs font-semibold uppercase text-amber-700 dark:text-amber-400">{checkStatus(cf).label}</p>
-        <h2 className="mt-1 font-display text-xl font-semibold sm:text-2xl">{r.fullName} <span className="block font-mono text-base sm:inline sm:text-lg"><span className="hidden sm:inline">· </span>{r.matricNumber}</span></h2>
+        <h2 className="mt-1 break-words font-display text-xl font-semibold sm:text-2xl">{r.fullName} <span className="block font-mono text-base sm:inline sm:text-lg"><span className="hidden sm:inline">· </span>{r.matricNumber}</span></h2>
         <p className="mt-0.5 text-[13px] text-muted-foreground">{r.courseCode} · {new Date(r.submittedAt).toLocaleString()} · {r.level ? `${r.level} Level · ` : ""}{r.department}</p>
       </div>
 
-      <div className={`grid gap-4 ${profilePhoto ? "grid-cols-2 sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+      <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${profilePhoto ? "sm:grid-cols-3" : ""}`}>
         {profilePhoto && <Photo src={profilePhoto} caption="Profile picture" empty="" />}
         <Photo src={registered?.photo ?? registeredPhoto ?? undefined} caption={registered?.createdAt ? `Registered · ${new Date(registered.createdAt).toLocaleDateString()}` : "Registered photo"} empty="No registered photo" />
         <Photo src={cf.photo} caption={`Check-in selfie${matchPct != null ? ` · ${matchPct}% match` : ""}`} empty="No selfie" />
@@ -221,7 +221,7 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
         {checks.map((c) => (
           <div key={c.label} className={`rounded-xl px-3.5 py-3 ${c.ok ? "bg-[#f2f6f5] dark:bg-white/5" : "bg-[#fdf3e2] dark:bg-amber-900/20"}`}>
             <p className={`text-xs ${c.ok ? "text-muted-foreground" : "text-[#92400e] dark:text-amber-300"}`}>{c.label}</p>
-            <p className={`mt-0.5 text-sm font-semibold ${c.ok ? "text-[#0f8a66]" : "text-[#92400e] dark:text-amber-300"}`}>{c.value}</p>
+            <p className={`mt-0.5 break-words text-sm font-semibold ${c.ok ? "text-[#0f8a66]" : "text-[#92400e] dark:text-amber-300"}`}>{c.value}</p>
           </div>
         ))}
       </div>
@@ -231,7 +231,7 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
           <p className="text-xs font-semibold text-muted-foreground">Changed by the student</p>
           <ul className="mt-2 space-y-1.5 text-[13px]">
             {edits.map((e, i) => (
-              <li key={i} className="flex flex-wrap gap-x-2">
+              <li key={i} className="flex flex-wrap gap-x-2 [overflow-wrap:anywhere]">
                 <span className="text-muted-foreground">{new Date(e.at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
                 {(["fullName", "matricNumber", "department"] as const).filter((k) => e.from?.[k] !== e.to?.[k]).map((k) => (
                   <span key={k}><span className="line-through opacity-60">{e.from?.[k] || "—"}</span> → <strong>{e.to?.[k]}</strong></span>
@@ -245,9 +245,9 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
       {locNote && <p className="text-[13px] leading-relaxed text-muted-foreground">{locNote}</p>}
       <p className="text-[13px] leading-relaxed text-muted-foreground">{hint}</p>
 
-      <div className="sticky bottom-0 -mx-4 -mb-4 flex flex-col-reverse gap-2.5 border-t bg-card px-4 py-4 sm:static sm:m-0 sm:flex-row sm:flex-wrap sm:justify-end sm:border-0 sm:p-0">
+      <div className="sticky bottom-0 -mx-4 -mb-4 grid grid-cols-2 gap-2.5 rounded-b-[inherit] border-t bg-card px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 sm:static sm:m-0 sm:flex sm:flex-row sm:flex-wrap sm:justify-end sm:border-0 sm:p-0">
         <Button data-tour="reject" variant="outline" className="h-11 rounded-xl border-red-200 text-red-700 hover:bg-red-50 hover:text-red-700" onClick={() => onDecide("rejected")}>
-          <X className="mr-1.5 h-4 w-4" /> Reject · mark absent
+          <X className="mr-1.5 h-4 w-4" /> Reject<span className="hidden sm:inline">&nbsp;· mark absent</span>
         </Button>
         <Button data-tour="approve" className="h-11 rounded-xl px-6 sm:w-auto" onClick={() => onDecide("approved")}>
           <Check className="mr-1.5 h-4 w-4" /> Approve
@@ -259,11 +259,11 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
 
 function Photo({ src, caption, empty }: { src?: string | null; caption: string; empty: string }) {
   return (
-    <figure>
-      <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-2xl bg-[#283349]">
-        {src ? <img src={src} alt={caption} className="h-full w-full object-cover" /> : <span className="text-sm text-[#9aa6b8]">{empty}</span>}
+    <figure className="min-w-0">
+      <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl bg-[#283349] sm:aspect-[4/3]">
+        {src ? <img src={src} alt={caption} className="h-full w-full object-cover" /> : <span className="px-2 text-center text-sm text-[#9aa6b8]">{empty}</span>}
       </div>
-      <figcaption className="mt-2 text-[13px] text-muted-foreground">{caption}</figcaption>
+      <figcaption className="mt-2 text-xs text-muted-foreground sm:text-[13px]">{caption}</figcaption>
     </figure>
   );
 }
