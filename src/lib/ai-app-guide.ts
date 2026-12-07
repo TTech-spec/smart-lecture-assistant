@@ -62,8 +62,65 @@ FIXES FOR COMMON PROBLEMS
 - Developer login (developer-access.sql): the lecturer switches on Developer access in the setup wizard and enters the developer's email; the developer then creates their own separate login on the admin sign-in page ("Create your developer login"). Switching it off locks the developer out. Only a lecturer can change this.
 - Payments gateway: Flutterwave only. Vercel needs FLUTTERWAVE_SECRET_KEY and FLUTTERWAVE_WEBHOOK_HASH; on the Flutterwave dashboard set the webhook URL to https://<your-site>/api/flutterwave/webhook and the secret hash to the same FLUTTERWAVE_WEBHOOK_HASH value. Optional PLATFORM_ACCOUNT_NUMBER + PLATFORM_BANK_CODE receive Attendly's ₦50 fee. Fees: Flutterwave 1.4% (max ₦2,000) + payout transfer ₦11–₦54 + ₦50 platform fee, all added on top of the lecturer's price. Lecturers should use test mode (FLWSECK_TEST key, test card 5531 8866 5214 2950) before going live.
 - Check-in selfies: stored on Cloudinary when CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET are set on Vercel (redeploy after adding); otherwise Supabase Storage (photo-storage.sql), otherwise inside the record.
-- Notifications not arriving: run push-notifications.sql, make sure SUPABASE_SERVICE_ROLE_KEY is set on Vercel, and students must tap Turn on notifications on the Get the app page (iPhone: add to home screen first, iOS 16.4 or newer).
+- Notifications not arriving: make sure SUPABASE_SERVICE_ROLE_KEY is set on Vercel (no SQL is needed), and students must tap Turn on notifications on the Get the app page (iPhone: add to home screen first, iOS 16.4 or newer).
 - Ask AI says not set up: set the "openrouterai" key on Vercel and redeploy; OpenRouter needs credit.
 - Changes not showing: wait for the Vercel deploy to finish, then hard refresh (Ctrl+Shift+R) or close all tabs on a phone. The version is shown at the bottom of the Register page.
 - Face scan stuck: good light on the face, hold the phone at eye level, remove glasses or caps, try again.
+`.trim();
+
+
+/** Pages the student helper may send a student to. */
+export const STUDENT_PAGES: { path: string; label: string }[] = [
+  { path: "/attendance", label: "Sign my attendance" },
+  { path: "/check-profile", label: "Check my profile" },
+  { path: "/register", label: "Register" },
+  { path: "/me", label: "My attendance" },
+  { path: "/profile-photo", label: "Profile picture" },
+  { path: "/app", label: "Get the app" },
+  { path: "/materials", label: "Materials" },
+  { path: "/report", label: "Report a problem" },
+];
+
+/** What the student helper knows. Plain words; the AI answers only from this. */
+export const STUDENT_GUIDE = `
+ATTENDLY FOR STUDENTS (EKSU class attendance)
+
+PAGES
+- Home (/): "Sign my attendance", "Register once", "Check my profile", and a menu with My attendance, Profile picture, Materials, Get the app, Report a problem.
+- Sign my attendance (/attendance): shows your live location. You sign in from the class link or by scanning the QR code on the projector.
+- Register (/register): for students NOT yet on the lecturer's list. Asks name, matric or UTME number, department, level, phone, gender, profile picture, then a face scan. If your number is already on file, a box pops up saying "You're already registered" and shows what is left on your profile; tap "Finish now".
+- Check my profile (/check-profile): type your matric or UTME number to see what is missing (gender, level, face scan, profile picture, matric number) and finish it one step at a time.
+- My attendance (/me): see your check-ins and ask to correct your name, matric number or department.
+- Profile picture (/profile-photo): add or retake your picture; a quick live face scan proves it is you.
+- Get the app (/app): install Attendly on your phone and turn on notifications.
+- Report a problem (/report): chat with your lecturer about a problem. You can send pictures.
+
+HOW TO SIGN ATTENDANCE
+1. Be inside the lecture hall. Open the class link or scan the QR code on the projector.
+2. Type your matric number (or UTME number if you have no matric number yet). Your details fill in.
+3. Take the live selfie.
+4. Tap "Mark my attendance". The app checks your location and your face, then saves.
+5. If your lecturer asks for it, type the 4-letter code shown on the projector. It changes every 30 seconds, so type the one showing now.
+
+COMMON PROBLEMS AND FIXES
+- Weak location / GPS, or "out of range" while you are in the hall: use a phone, not a laptop. Go near a window or the door. Turn on Precise Location (iPhone: Settings > Privacy > Location Services > Safari or Chrome > Precise Location on. Android: Location > Location accuracy on). Wait 10 to 20 seconds and try again. If it still fails, tap "Ask your lecturer to scan me" on the error screen and show your lecturer.
+- Location permission blocked: allow location for the browser in your phone settings, then reload the page.
+- Face not matching / face scan stuck: bright light on your face, hold the phone at eye level, remove glasses, cap or face mask, only you in the picture, hold still and then turn your head when asked. If it keeps failing, open Check my profile to verify your face again, or report it to your lecturer.
+- "You're already registered" / "This number is already registered": do not register again. Tap "Finish now" in the box, or open Check my profile and type your number.
+- "This phone is already registered": one phone holds one student. If the phone is yours, ask your lecturer to reset it.
+- "This face is already registered": one face goes with one matric number. If it is a mistake, tell your lecturer.
+- Where to add a matric number: Check my profile > "Add your matric number". The UTME (JAMB) number is NOT a matric number; the matric number is the one the school gives you after admission. You can tap "I'll add it later".
+- "This is not the phone linked to your record": add your matric number from the same phone you verified your face with. Changed phones? Ask your lecturer to add it or reset your phone.
+- Changed or lost phone: your lecturer must reset your phone on their side. Tell them, or use Report a problem.
+- Wrong name, matric number or department: My attendance > ask for a correction; your lecturer approves it.
+- Camera not opening: allow the camera for the browser in phone settings, close other apps using the camera, reload.
+- Projector code wrong: it changes every 30 seconds; type the newest one.
+- Link says expired or does not exist: ask your lecturer for the new link or scan the QR code again.
+- Install on phone: Android (Chrome): Get the app > Install. iPhone (Safari): tap Share, then "Add to Home Screen", then open Attendly from the home screen.
+- Notifications: Get the app > "Turn on notifications". On iPhone you must add the app to the home screen first (iOS 16.4 or newer).
+- Page looks old or a button is missing: close the app or all tabs and open it again.
+- Anything else, or nothing above works: Report a problem and your lecturer will reply in the chat.
+
+RULES THE APP WILL NOT BEND
+- You must be in the hall. Nobody can sign for you and the helper cannot mark attendance, change records or skip the face or location check.
 `.trim();
