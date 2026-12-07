@@ -214,7 +214,7 @@ const SURE_SCORE = 0.75;     // at or above this, one look is enough
 const MAX_DISAGREE = 0.45;   // two readings of the same photo further apart than this = can't confirm
 
 /** Average light and edge detail of one area of a canvas. */
-function lightAndDetail(c: HTMLCanvasElement, x: number, y: number, w: number, h: number) {
+export function lightAndDetail(c: HTMLCanvasElement, x: number, y: number, w: number, h: number) {
   const n = 96;
   const t = document.createElement("canvas");
   t.width = n; t.height = n;

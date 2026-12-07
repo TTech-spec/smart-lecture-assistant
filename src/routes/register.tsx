@@ -12,6 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { FaceScan, type FaceScanResult } from "@/components/FaceScan";
 import { PhotoPicker, ProfilePhotoFlow, usePhotoRequired, type PhotoOutcome } from "@/components/ProfilePhoto";
 import { enrollServerFace } from "@/lib/face-server";
+import { matchProfilePhoto } from "@/lib/profile-photo-server";
+import { REJECT, type PhotoReject } from "@/lib/profile-photo";
 import { preloadFaceModels } from "@/lib/face";
 import { APP_VERSION } from "@/lib/version";
 import {
@@ -41,6 +43,8 @@ function RegisterPage() {
   const [scan, setScan] = useState<FaceScanResult | null>(null);
   const [registeredId, setRegisteredId] = useState("");
   const [photoDone, setPhotoDone] = useState<PhotoOutcome | null>(null);
+  /** The photo didn't pass against the live scan: not registered until it does */
+  const [photoFail, setPhotoFail] = useState<PhotoReject | null>(null);
   const [checkingMatric, setCheckingMatric] = useState(false);
   const [form, setForm] = useState<Form>(empty);
   const [saving, setSaving] = useState(false);
@@ -119,6 +123,12 @@ function RegisterPage() {
   const onFace = useCallback(async (r: FaceScanResult) => {
     setSaving(true);
     try {
+      // The photo must match this live scan before anything is saved. Only when
+      // the checker itself can't be reached does registration go on without it.
+      if (photo && r.serverPhoto) {
+        const pre = await matchProfilePhoto({ data: { device: deviceId, photo, live: r.serverPhoto } }).catch(() => null);
+        if (pre && !pre.ok && (REJECT[pre.reason].next !== "wait" || pre.reason === "too_many")) { setPhotoFail(pre.reason); return; }
+      }
       await registerStudent({
         fullName: form.fullName.trim(),
         matricNumber: form.matricNumber.trim().toUpperCase(),
@@ -241,6 +251,29 @@ function RegisterPage() {
         <p className="mt-4 text-center text-xs text-muted-foreground">Changed phones? Register again and your lecturer will approve the reset.</p>
         <div className="flex-grow" />
         <Button asChild className="h-[52px] w-full rounded-full bg-foreground text-base font-semibold text-background hover:bg-foreground/85"><Link to="/">Done</Link></Button>
+      </Shell>
+    );
+  }
+
+  if (step === 2 && photoFail) {
+    const why = REJECT[photoFail];
+    const newPhoto = () => { setPhoto(null); setPhotoFail(null); setStep(1); setScreen(5); };
+    const primary = "h-[52px] w-full rounded-full bg-foreground text-base font-semibold text-background hover:bg-foreground/85";
+    return (
+      <Shell screen={6}>
+        <h1 className="font-display text-[28px] font-bold leading-8 tracking-tight">Photo not accepted</h1>
+        <p className="mb-4 mt-2 text-base leading-6 text-muted-foreground">You're not registered yet. You need a good photo that matches your face to continue.</p>
+        <div className="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-[15px] leading-6 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="alert">
+          <p>{why.text}</p>
+        </div>
+        {photo && why.next === "photo" && <img src={photo} alt="The photo that wasn't accepted" className="mx-auto mt-5 h-28 w-28 rounded-2xl object-cover opacity-70" />}
+        <div className="flex-grow" />
+        <div className="mt-8 flex flex-col gap-2">
+          {why.next === "photo"
+            ? <Button className={primary} onClick={newPhoto}>Choose another photo</Button>
+            : <Button className={primary} onClick={() => setPhotoFail(null)}>{why.next === "wait" ? "Try again" : "Scan my face again"}</Button>}
+          {why.next !== "photo" && <Button variant="ghost" className="h-12 w-full rounded-full text-base" onClick={newPhoto}>Use a different photo</Button>}
+        </div>
       </Shell>
     );
   }

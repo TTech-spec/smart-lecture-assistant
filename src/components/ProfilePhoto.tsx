@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { FaceScan, type FaceScanResult } from "@/components/FaceScan";
 import { fetchSettingsFromSupabase, loadSettings } from "@/lib/attendance-store";
 import { preparePhoto, PREPARE_ERROR, REJECT, type PhotoReject } from "@/lib/profile-photo";
+import { checkPhotoQuality, PHOTO_ISSUE } from "@/lib/profile-photo-quality";
+import { preloadFaceModels } from "@/lib/face";
 import { saveProfilePhoto } from "@/lib/profile-photo-server";
 
 const primary = "h-[52px] w-full rounded-full bg-foreground text-base font-semibold text-background hover:bg-foreground/85";
@@ -32,14 +34,26 @@ export function PhotoPicker({ photo, onPicked, onSkip, confirmText = "Use this p
   const gallery = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The photo just turned away, shown faded so the student sees which one it was */
+  const [refused, setRefused] = useState<string | null>(null);
+
+  // Have the face reader ready before a photo is chosen
+  useEffect(() => { preloadFaceModels(); }, []);
 
   async function choose(files: FileList | null) {
     const f = files?.[0];
     if (camera.current) camera.current.value = "";
     if (gallery.current) gallery.current.value = "";
     if (!f) return;
-    setBusy(true); setError(null);
-    try { onPicked(await preparePhoto(f)); }
+    setBusy(true); setError(null); setRefused(null);
+    onPicked(null);
+    try {
+      const p = await preparePhoto(f);
+      // Straight, clear, one face: checked here, before the live scan
+      const issue = await checkPhotoQuality(p);
+      if (issue) { setRefused(p); setError(PHOTO_ISSUE[issue]); }
+      else onPicked(p);
+    }
     catch (e) { setError(PREPARE_ERROR[(e as Error).message] ?? PREPARE_ERROR.not_image); }
     finally { setBusy(false); }
   }
@@ -50,17 +64,18 @@ export function PhotoPicker({ photo, onPicked, onSkip, confirmText = "Use this p
       <input ref={gallery} type="file" accept="image/*" className="hidden" onChange={(e) => choose(e.target.files)} data-testid="photo-gallery" />
 
       <div className="mx-auto mt-2 flex h-56 w-56 items-center justify-center overflow-hidden rounded-[28px] border-2 border-dashed border-border bg-secondary/50">
-        {busy ? <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        {busy ? <div className="flex flex-col items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-6 w-6 animate-spin" />Checking your photo…</div>
+          : refused ? <img src={refused} alt="The photo that can't be used" className="h-full w-full object-cover opacity-40 grayscale" />
           : photo ? <img src={photo} alt="Your chosen profile picture" className="h-full w-full object-cover" />
           : <div className="flex flex-col items-center gap-2 px-6 text-center text-sm text-muted-foreground"><ImagePlus className="h-8 w-8" />No photo yet</div>}
       </div>
 
       <ul className="mt-5 space-y-1.5 text-[14px] leading-5 text-muted-foreground">
-        <li>• Only you in the photo, facing the camera</li>
+        <li>• Only you, looking straight at the camera, head upright</li>
         <li>• Your whole face clear: good light, no sunglasses or face cover</li>
-        <li>• A recent photo, from the shoulders up</li>
+        <li>• A recent photo, from the shoulders up. No side views or poses</li>
       </ul>
-      {error && <p role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950/30 dark:text-red-300">{error}</p>}
+      {error && <p role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950/30 dark:text-red-300">{refused ? "This photo can't be used. " : ""}{error}</p>}
       <p className="mt-4 flex gap-2 text-[13px] leading-[18px] text-muted-foreground">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
         Next, a quick live face scan proves the photo is you. Only your profile picture is kept, for attendance only. The live scan is not saved.
@@ -175,7 +190,7 @@ export function ProfilePhotoFlow({ id, deviceId, required, start, onFinished, do
   const r = REJECT[reason ?? "error"];
   const infra = r.next === "wait";
   return (
-    <Section title={infra ? "We couldn't check your photo" : "Photo not accepted"} sub="Nothing is lost. Your registration details are saved.">
+    <Section title={infra ? "We couldn't check your photo" : "Photo not accepted"} sub={infra ? "This isn't about your photo. The checker didn't answer." : required ? "You need a good photo that matches your face to continue. Try again." : "Try again with a good photo that matches your face."}>
       <div className="mt-2 flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-[15px] leading-6 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="alert">
         <AlertTriangle className="mt-1 h-5 w-5 shrink-0" />
         <p>{r.text}</p>

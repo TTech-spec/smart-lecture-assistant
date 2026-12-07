@@ -54,7 +54,7 @@ const recent = new Map<string, number[]>();
 function tooMany(device: string): boolean {
   const now = Date.now();
   const list = (recent.get(device) ?? []).filter((t) => now - t < 60 * 60 * 1000);
-  if (list.length >= 30) return true;
+  if (list.length >= 40) return true;
   list.push(now); recent.set(device, list);
   return false;
 }
@@ -149,6 +149,31 @@ export const saveProfilePhoto = createServerFn({ method: "POST" })
     if (other) await store.remove([`photos/${other}.jpg`, `meta/${other}.json`]).catch(() => null);
     const { data: signed } = await store.createSignedUrl(`photos/${key}.jpg`, 60 * 60);
     return { ok: true, url: signed?.signedUrl ?? null, score };
+  });
+
+/**
+ * Registration, before anything is saved: do the chosen photo and the live
+ * scan show the same person? Nothing is stored here. A student whose photo
+ * doesn't match isn't registered until they bring one that does.
+ */
+export const matchProfilePhoto = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({
+    device: z.string().trim().min(1).max(80),
+    photo: z.string().max(1_200_000).regex(/^data:image\/jpeg;base64,/),
+    live: Image,
+  }).parse(d))
+  .handler(async ({ data }): Promise<{ ok: true; score: number } | { ok: false; reason: PhotoReject }> => {
+    const fail = (reason: PhotoReject) => ({ ok: false as const, reason });
+    if (tooMany(data.device)) return fail("too_many");
+    const [p, l] = await Promise.all([
+      callFace<Embed>("/embed", { image: data.photo }),
+      callFace<Embed>("/embed", { image: data.live }),
+    ]);
+    if (!l.ok) return fail(l.code === "UNAVAILABLE" ? "server_busy" : "no_face_scan");
+    if (!p.ok) return fail(photoReason(p.code));
+    if (!isEmb(p.embedding) || !isEmb(l.embedding)) return fail("server_busy");
+    const score = Math.round(cosine(p.embedding, l.embedding) * 1000) / 1000;
+    return score < SFACE_MATCH ? fail("no_match") : { ok: true, score };
   });
 
 /** The student's own picture (their registered phone only). has=false when they haven't added one. */
