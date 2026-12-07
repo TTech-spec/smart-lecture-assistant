@@ -238,7 +238,7 @@ function Conversation({ file, onBack, onChanged }: { file: string; onBack: () =>
     if (!tk) { setFailed(FAIL.not_lecturer); return; }
     const r = await getReport({ data: { accessToken: tk, file } }).catch(() => null);
     if (r?.ok) {
-      setT((old) => (old && old.messages.length === r.thread.messages.length && old.status === r.thread.status ? old : r.thread));
+      setT((old) => (old && old.messages.length === r.thread.messages.length && old.status === r.thread.status && old.studentSeenAt === r.thread.studentSeenAt ? old : r.thread));
       if (first.current) { setNote(r.thread.note); first.current = false; onChanged(r.thread, r.thread.status); }
     } else if (!quiet) setFailed(r && !r.ok ? r.message ?? FAIL[r.reason] : FAIL.error);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -354,7 +354,8 @@ function Conversation({ file, onBack, onChanged }: { file: string; onBack: () =>
         <div className="flex flex-col gap-2.5">
           {t.messages.map((m) => m.from === "system"
             ? <SystemNote key={m.id} text={FOR_LECTURER[m.text] ?? m.text} at={m.at} />
-            : <ChatBubble key={m.id} mine={m.from === "lecturer"} who={m.from === "student" ? (t.name || "Student") : "You"} text={m.text} images={m.imageUrls} at={m.at} />)}
+            : <ChatBubble key={m.id} mine={m.from === "lecturer"} who={m.from === "student" ? (t.name || "Student") : "You"} text={m.text} images={m.imageUrls} at={m.at}
+                receipt={m.from === "lecturer" ? (m.at <= (t.studentSeenAt || "") ? "seen" : "sent") : undefined} />)}
           <div ref={end} />
         </div>
       </div>

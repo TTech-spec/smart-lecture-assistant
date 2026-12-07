@@ -6,7 +6,7 @@ import { chatTime, shrinkPicture } from "@/lib/chat-images";
 
 /** Chat pieces shared by the student's Report a problem page and the lecturer's Reports page. */
 
-export function ChatBubble({ mine, who, text, images, at }: { mine: boolean; who?: string; text?: string; images?: string[]; at?: string }) {
+export function ChatBubble({ mine, who, text, images, at, receipt }: { mine: boolean; who?: string; text?: string; images?: string[]; at?: string; /** Lecturer side: has the student opened the chat since this message? */ receipt?: "sent" | "seen" }) {
   const pics = (images ?? []).filter(Boolean);
   return (
     <div className={`flex max-w-[85%] flex-col ${mine ? "items-end self-end" : "items-start self-start"}`}>
@@ -23,7 +23,12 @@ export function ChatBubble({ mine, who, text, images, at }: { mine: boolean; who
         )}
         {text && <p className="whitespace-pre-wrap break-words px-3.5 py-2 text-[15px] leading-[1.4]">{text}</p>}
       </div>
-      {at && <span className="mt-0.5 px-1 text-[10px] text-muted-foreground">{chatTime(at)}</span>}
+      {(at || receipt) && (
+        <span className="mt-0.5 px-1 text-[10px] text-muted-foreground">
+          {at ? chatTime(at) : ""}
+          {receipt && <span data-testid="receipt" className={receipt === "seen" ? "font-semibold text-primary" : ""}>{at ? " · " : ""}{receipt === "seen" ? "Seen" : "Sent"}</span>}
+        </span>
+      )}
     </div>
   );
 }
