@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AppRouteImport } from './routes/app'
 import { Route as AttendanceRouteImport } from './routes/attendance'
+import { Route as CheckProfileRouteImport } from './routes/check-profile'
 import { Route as FaceRouteImport } from './routes/face'
 import { Route as MaterialsRouteImport } from './routes/materials'
 import { Route as MeRouteImport } from './routes/me'
@@ -53,6 +54,11 @@ const AppRoute = AppRouteImport.update({
 const AttendanceRoute = AttendanceRouteImport.update({
   id: '/attendance',
   path: '/attendance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CheckProfileRoute = CheckProfileRouteImport.update({
+  id: '/check-profile',
+  path: '/check-profile',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FaceRoute = FaceRouteImport.update({
@@ -166,6 +172,7 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRouteWithChildren
   '/app': typeof AppRoute
   '/attendance': typeof AttendanceRoute
+  '/check-profile': typeof CheckProfileRoute
   '/face': typeof FaceRoute
   '/materials': typeof MaterialsRoute
   '/me': typeof MeRoute
@@ -192,6 +199,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/app': typeof AppRoute
   '/attendance': typeof AttendanceRoute
+  '/check-profile': typeof CheckProfileRoute
   '/face': typeof FaceRoute
   '/materials': typeof MaterialsRoute
   '/me': typeof MeRoute
@@ -220,6 +228,7 @@ export interface FileRoutesById {
   '/admin': typeof AdminRouteWithChildren
   '/app': typeof AppRoute
   '/attendance': typeof AttendanceRoute
+  '/check-profile': typeof CheckProfileRoute
   '/face': typeof FaceRoute
   '/materials': typeof MaterialsRoute
   '/me': typeof MeRoute
@@ -249,6 +258,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/app'
     | '/attendance'
+    | '/check-profile'
     | '/face'
     | '/materials'
     | '/me'
@@ -275,6 +285,7 @@ export interface FileRouteTypes {
     | '/'
     | '/app'
     | '/attendance'
+    | '/check-profile'
     | '/face'
     | '/materials'
     | '/me'
@@ -302,6 +313,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/app'
     | '/attendance'
+    | '/check-profile'
     | '/face'
     | '/materials'
     | '/me'
@@ -330,6 +342,7 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRouteWithChildren
   AppRoute: typeof AppRoute
   AttendanceRoute: typeof AttendanceRoute
+  CheckProfileRoute: typeof CheckProfileRoute
   FaceRoute: typeof FaceRoute
   MaterialsRoute: typeof MaterialsRoute
   MeRoute: typeof MeRoute
@@ -370,6 +383,13 @@ declare module '@tanstack/react-router' {
       path: '/attendance'
       fullPath: '/attendance'
       preLoaderRoute: typeof AttendanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/check-profile': {
+      id: '/check-profile'
+      path: '/check-profile'
+      fullPath: '/check-profile'
+      preLoaderRoute: typeof CheckProfileRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/face': {
@@ -557,6 +577,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRouteWithChildren,
   AppRoute: AppRoute,
   AttendanceRoute: AttendanceRoute,
+  CheckProfileRoute: CheckProfileRoute,
   FaceRoute: FaceRoute,
   MaterialsRoute: MaterialsRoute,
   MeRoute: MeRoute,
