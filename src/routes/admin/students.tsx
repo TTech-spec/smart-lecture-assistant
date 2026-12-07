@@ -275,7 +275,7 @@ function StudentsPage() {
         <section className="mt-6">
           <p className="text-sm font-semibold text-amber-700 dark:text-amber-400">Reset requested ({resets.length})</p>
           <div className="mt-2 divide-y rounded-xl border bg-card">
-            {resets.map((st) => <Row key={st.matricNumber} st={st} onReset={reset} onChanged={load} asked={!!photoLists && hasProfilePhoto(photoLists.flagged, st.matricNumber, st.utmeRegNo)} onPhotoAsked={() => setPhotoReload((n) => n + 1)} label="Approve reset" />)}
+            {resets.map((st) => <Row key={st.matricNumber} st={st} onReset={reset} onChanged={load} asked={!!photoLists && hasProfilePhoto(photoLists.flagged, st.matricNumber, st.utmeRegNo)} hasPic={!!photoKeys && hasProfilePhoto(photoKeys, st.matricNumber, st.utmeRegNo)} onPhotoAsked={() => setPhotoReload((n) => n + 1)} label="Approve reset" />)}
           </div>
         </section>
       )}
@@ -293,7 +293,7 @@ function StudentsPage() {
           </div>
         ) : (
           <div className="divide-y rounded-xl border bg-card">
-            {filtered.filter((s) => s.status !== "reset_requested").map((st) => <Row key={st.matricNumber} st={st} onReset={reset} onChanged={load} asked={!!photoLists && hasProfilePhoto(photoLists.flagged, st.matricNumber, st.utmeRegNo)} onPhotoAsked={() => setPhotoReload((n) => n + 1)} label="Remove" />)}
+            {filtered.filter((s) => s.status !== "reset_requested").map((st) => <Row key={st.matricNumber} st={st} onReset={reset} onChanged={load} asked={!!photoLists && hasProfilePhoto(photoLists.flagged, st.matricNumber, st.utmeRegNo)} hasPic={!!photoKeys && hasProfilePhoto(photoKeys, st.matricNumber, st.utmeRegNo)} onPhotoAsked={() => setPhotoReload((n) => n + 1)} label="Remove" />)}
           </div>
         )}
       </section>
@@ -407,7 +407,7 @@ function Tag({ st }: { st: StudentProfile }) {
   return <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${cls}`}>{text}</span>;
 }
 
-function Row({ st, onReset, onChanged, label, asked, onPhotoAsked }: { st: StudentProfile; onReset: (s: StudentProfile) => void; onChanged: () => void; label: string; asked: boolean; onPhotoAsked: () => void }) {
+function Row({ st, onReset, onChanged, label, asked, hasPic, onPhotoAsked }: { st: StudentProfile; onReset: (s: StudentProfile) => void; onChanged: () => void; label: string; asked: boolean; hasPic: boolean; onPhotoAsked: () => void }) {
   const [asking, setAsking] = useState(false);
   /** Ask this student for a new profile picture, or take the request back. */
   async function askPhoto(on: boolean) {
@@ -442,7 +442,7 @@ function Row({ st, onReset, onChanged, label, asked, onPhotoAsked }: { st: Stude
   return (
     <div className="px-4 py-3">
       <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
-        <Avatar st={st} />
+        <Avatar st={st} hasPic={hasPic} />
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium">{st.fullName}</p>
           <p className={`truncate font-mono text-[13px] ${st.needsMatric ? "text-amber-700 dark:text-amber-400" : "text-foreground/80"}`}>
@@ -514,9 +514,9 @@ function Row({ st, onReset, onChanged, label, asked, onPhotoAsked }: { st: Stude
   );
 }
 
-/** The student's face photo (loaded once the row is on screen); a dashed circle with initials when there's none. */
-function Avatar({ st }: { st: StudentProfile }) {
-  const ref = useRef<HTMLDivElement>(null);
+/** The student's profile picture when they have one, else their face-scan photo (loaded once the row is on screen); a dashed circle with initials when there's none. */
+function Avatar({ st, hasPic }: { st: StudentProfile; hasPic: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null);
   const [seen, setSeen] = useState(false);
   useEffect(() => {
     if (!ref.current || seen) return;
@@ -525,10 +525,12 @@ function Avatar({ st }: { st: StudentProfile }) {
     return () => io.disconnect();
   }, [seen]);
   const loaded = useStudentPhoto(st.matricNumber, seen);
-  const photo = st.photo ?? loaded;
+  const pic = useProfilePhoto(st.matricNumber, st.utmeRegNo, seen && hasPic);
+  const [picBroken, setPicBroken] = useState(false);
+  const photo = (hasPic && pic && !picBroken ? pic : null) ?? st.photo ?? loaded;
   const initials = st.fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
-  if (photo) return <img src={photo} alt={`${st.fullName}'s face`} className="h-12 w-12 shrink-0 rounded-full object-cover ring-2 ring-primary/30" />;
-  if (photo === undefined) return <div ref={ref} aria-hidden className="h-12 w-12 shrink-0 animate-pulse rounded-full bg-secondary" />;
+  if (photo) return <span ref={ref} className="shrink-0"><img src={photo} alt={`${st.fullName}'s picture`} onError={() => { if (photo === pic) setPicBroken(true); }} className="h-12 w-12 rounded-full object-cover ring-2 ring-primary/30" /></span>;
+  if (photo === undefined) return <span ref={ref} aria-hidden className="block h-12 w-12 shrink-0 animate-pulse rounded-full bg-secondary" />;
   return (
     <div title="No face yet" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-amber-400 bg-amber-50 text-sm font-semibold text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
       {initials || "?"}
