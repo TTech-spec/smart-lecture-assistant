@@ -215,9 +215,8 @@ function StudentsPage() {
           </Button>
         </p>
       )}
-      <div className="mt-5 grid gap-3 lg:grid-cols-3">
+      <div className="mt-5 grid gap-3 lg:grid-cols-2">
         <SettingSwitch setting="registrationEnabled" />
-        <SettingSwitch setting="profileCheckEnabled" />
         <SettingSwitch setting="profilePhotoRequired" />
       </div>
 

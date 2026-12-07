@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { preloadFaceModels } from "@/lib/face";
 import { getMyFaceStatus, LEVELS, setMyGender, setMyLevel } from "@/lib/profile-server";
 import { profilePhotoStatus } from "@/lib/profile-photo-server";
-import { addMyMatric, fetchSettingsFromSupabase, getDeviceId, lookupProfileLive, type ProfileCheckResult } from "@/lib/attendance-store";
+import { addMyMatric, getDeviceId, lookupProfileLive, type ProfileCheckResult } from "@/lib/attendance-store";
 
 type View =
   | { kind: "ask" }
@@ -40,9 +40,6 @@ export function ProfileCheck({ onClose }: { onClose: () => void }) {
     if (n.length < 5) { setErr("Enter your matric number or UTME reg number."); inputRef.current?.focus(); return; }
     setBusy(true);
     try {
-      // The lecturer may have switched it off since the page loaded
-      const s = await fetchSettingsFromSupabase();
-      if (s && !s.profileCheckEnabled) { setView({ kind: "off" }); return; }
       const p = await lookupWithFace(n);
       setView(p ? { kind: "found", p } : { kind: "missing", id: n });
     } catch {

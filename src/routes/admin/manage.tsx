@@ -25,7 +25,6 @@ import { PhotoStorageCard } from "@/components/admin/PhotoStorageCard";
 import { useStore } from "@/hooks/use-store";
 import { lecturerPayOutstanding, lecturerPaymentsSummary, paymentSetupCheck } from "@/lib/payments-server";
 import { supabase } from "@/lib/supabase";
-import { setLiveSwitch } from "@/lib/live-switches";
 
 export const Route = createFileRoute("/admin/manage")({
   head: () => ({ meta: [{ title: "Tests & settings — Attendly" }] }),
@@ -509,32 +508,6 @@ function SettingsCard() {
                 </div>
               </div>
             )}
-          </Card>
-
-          <Card>
-            <CardTitle icon={IdCard}
-              action={
-                <button data-tour="profile-check-toggle" type="button" aria-pressed={Boolean(draft.profileCheckEnabled)}
-                  onClick={async () => {
-                    const value = !draft.profileCheckEnabled;
-                    persist({ ...draft, profileCheckEnabled: value });
-                    // Saved by the server too, and checked: students only see the button if this lands
-                    const { data: auth } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
-                    const token = auth.session?.access_token;
-                    const saved = token ? await setLiveSwitch({ data: { accessToken: token, setting: "profileCheckEnabled", value } }).catch(() => null) : null;
-                    if (!saved?.ok || saved.profile !== value) toast.error("Couldn't save Check my profile to the database. Sign in again and try once more.");
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${draft.profileCheckEnabled ? "bg-[#e7f8f1] text-[#0b6b4f] dark:bg-emerald-900/30 dark:text-emerald-300" : "bg-secondary text-muted-foreground"}`}>
-                  {draft.profileCheckEnabled ? <><ToggleRight className="h-4 w-4" /> Active</> : <><ToggleLeft className="h-4 w-4" /> Off</>}
-                </button>
-              }>
-              Check my profile
-            </CardTitle>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {draft.profileCheckEnabled
-                ? "Students see a \"Check my profile\" button on the home page. They type their matric or UTME number and see their name and department, then add a missing matric number or face."
-                : "Off: the \"Check my profile\" button is hidden from the home page. Turn it on to let students check their name and department, and add a missing matric number or face."}
-            </p>
           </Card>
 
           <Card>

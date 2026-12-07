@@ -211,7 +211,6 @@ function Landing() {
   const [settings, setSettings] = useState<AdminSettings>(() => loadSettings());
   const [codeOpen, setCodeOpen] = useState(false);
   // "Check my profile": taken only from the live database value, never from this phone's saved settings
-  const [profileOn, setProfileOn] = useState(false);
   const [registerOn, setRegisterOn] = useState(true);
   const [profileOpen, setProfileOpen] = useState(false);
   const [codeName, setCodeName] = useState("");
@@ -240,7 +239,7 @@ function Landing() {
     // or failed check doesn't hide "Check my profile" from the student.
     try {
       const last = localStorage.getItem(LIVE_SWITCHES_KEY);
-      if (last) { const v = JSON.parse(last); setProfileOn(v.profile === true); setRegisterOn(v.register !== false); }
+      if (last) { const v = JSON.parse(last); setRegisterOn(v.register !== false); }
     } catch { /* private mode */ }
     let retry: ReturnType<typeof setTimeout> | null = null;
     let fails = 0;
@@ -250,7 +249,6 @@ function Landing() {
       const apply = (profile: boolean, register: boolean) => {
         fails = 0;
         try { localStorage.setItem(LIVE_SWITCHES_KEY, JSON.stringify({ profile, register })); } catch { /* private mode */ }
-        setProfileOn(profile);
         setRegisterOn(register);
       };
       const direct = fetchSettingsFromSupabase();
@@ -377,9 +375,7 @@ function Landing() {
             <Link to="/me" className="px-2 py-2 text-sm hover:opacity-60">My attendance</Link>
             <Link to="/profile-photo" search={{ id: "" }} className="px-2 py-2 text-sm hover:opacity-60">Profile picture</Link>
             <Link to="/report" search={{ from: "Home" }} className="px-2 py-2 text-sm hover:opacity-60">Report a problem</Link>
-            {profileOn && (
               <button type="button" onClick={() => { setMenuOpen(false); setProfileOpen(true); }} className="px-2 py-2 text-left text-sm hover:opacity-60">Check my profile</button>
-            )}
             <Link to="/materials" className="px-2 py-2 text-sm hover:opacity-60">Materials</Link>
             <Link to="/app" className="px-2 py-2 text-sm font-medium text-primary hover:opacity-70">Get the app</Link>
           </nav>
@@ -408,12 +404,10 @@ function Landing() {
                 <Link to="/attendance">Sign my attendance <ArrowRight className="ml-1 h-4 w-4" /></Link>
               </Button>
               {registerOn && <Button asChild size="lg" variant="outline" className="rounded-full"><Link to="/register"><UserPlus className="mr-1 h-4 w-4" /> Register once</Link></Button>}
-              {profileOn && (
                 <Button size="lg" variant="outline" onClick={() => setProfileOpen(true)}
                   className="rounded-full border-2 border-primary bg-accent font-semibold text-[#075c40] hover:bg-accent/80 dark:text-primary min-[420px]:col-span-2 sm:col-span-1">
                   <IdCard className="mr-1 h-4 w-4" /> Check my profile
                 </Button>
-              )}
               {settings.classCodeEnabled && settings.classCode && (
                 <Button size="lg" variant="outline" className="rounded-full border-amber-400 text-amber-600" onClick={() => setCodeOpen(true)}>
                   <KeyRound className="mr-1 h-4 w-4" /> Get class code
