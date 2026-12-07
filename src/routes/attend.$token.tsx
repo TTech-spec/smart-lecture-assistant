@@ -31,6 +31,8 @@ import {
   getDeviceId,
   claimRoomPass,
   addMyMatric,
+  looksLikeUtme,
+  UTME_NOT_MATRIC,
   hasMarkedAttendanceForCourseToday,
   hasDeviceMarkedAttendanceToday,
   hasDeviceMarkedAttendanceTodayRemote,
@@ -1239,7 +1241,10 @@ function AddMatricCard({ id, deviceId }: { id: string; deviceId: string }) {
     e.preventDefault();
     setErr(null);
     if (clean(a).length < 5) return setErr("Enter your matric number.");
-    if (clean(a) !== clean(b)) return setErr("The two numbers don't match.");
+    // A UTME number in the matric box: say so first, before anything about the second box
+    if (looksLikeUtme(a, id) || looksLikeUtme(b, id)) return setErr(UTME_NOT_MATRIC);
+    if (!clean(b)) return setErr("Type your matric number again in the second box.");
+    if (clean(a) !== clean(b)) return setErr("The two matric numbers don't match. Check both boxes.");
     setBusy(true);
     try { await addMyMatric(id, a, deviceId); setStep("saved"); }
     catch (e2) { setErr(e2 instanceof Error ? e2.message : "Couldn't save it. Try again."); }
@@ -1263,7 +1268,7 @@ function AddMatricCard({ id, deviceId }: { id: string; deviceId: string }) {
             <p data-testid="matric-sign" className="!mt-4 inline-flex rounded-md bg-amber-300 px-2 py-1 text-[12px] font-extrabold uppercase tracking-widest text-amber-950">Matric number only</p>
             <p className="!mt-1 text-xs font-medium text-amber-800 dark:text-amber-300">Do not type your UTME reg number in the boxes below.</p>
             <Input value={a} onChange={(e) => setA(e.target.value)} autoCapitalize="characters" placeholder="Matric number" aria-label="Matric number" className="h-11 rounded-lg text-[15px]" />
-            <Input value={b} onChange={(e) => setB(e.target.value)} autoCapitalize="characters" placeholder="Type it again" aria-label="Type it again" className="h-11 rounded-lg text-[15px]" />
+            <Input value={b} onChange={(e) => setB(e.target.value)} autoCapitalize="characters" placeholder="Type your matric number again" aria-label="Type your matric number again" className="h-11 rounded-lg text-[15px]" />
             {err && <p className="text-[13px] font-medium text-red-700 dark:text-red-400">{err}</p>}
             <div className="flex gap-2 pt-1">
               <button type="button" onClick={() => { setStep("ask"); setErr(null); }} className="h-10 rounded-lg px-3 text-[13px] text-muted-foreground hover:bg-secondary">Cancel</button>

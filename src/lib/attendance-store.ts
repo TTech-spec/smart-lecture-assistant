@@ -1838,6 +1838,11 @@ export const MATRIC_ERROR: Record<string, string> = {
   wrong_phone: "Use the phone you check in with",
 };
 export const UTME_NOT_MATRIC = "That is your UTME (JAMB) number, not a matric number. Type the matric number your school gave you. Don't have one yet? Tap \"I'll add it later\".";
+/** True when what was typed in a matric box is really a UTME (JAMB) reg number: the one on file, or shaped like one. */
+export function looksLikeUtme(typed: string, onFile = ""): boolean {
+  const tidy = (v: string) => v.toUpperCase().replace(/\s+/g, "");
+  return (tidy(onFile).length > 0 && tidy(typed) === tidy(onFile)) || /^\d{10,12}[A-Z]{2}$/.test(tidy(typed));
+}
 export const matricErrorText = (raw: string) => {
   const k = Object.keys(MATRIC_ERROR).find((x) => raw.includes(x));
   return k ? MATRIC_ERROR[k] : "Couldn't save it. Try again.";
@@ -1920,8 +1925,7 @@ export async function lookupProfileLive(id: string): Promise<ProfileCheckResult 
 export async function addMyMatric(id: string, matric: string, deviceId: string): Promise<string> {
   if (!supabase) throw new Error("Database not configured.");
   // A UTME (JAMB) number typed into the matric box: say so, instead of a save that can only fail
-  const tidy = (v: string) => v.toUpperCase().replace(/\s+/g, "");
-  if (tidy(matric) === tidy(id) || /^\d{10,12}[A-Z]{2}$/.test(tidy(matric))) throw new Error(UTME_NOT_MATRIC);
+  if (looksLikeUtme(matric, id)) throw new Error(UTME_NOT_MATRIC);
   const { data, error } = await supabase.rpc("add_my_matric", { p_id: id.trim(), p_matric: matric.trim(), p_device: deviceId });
   if (error) throw new Error(matricErrorText(error.message));
   const m = (data as { matricNumber?: string })?.matricNumber ?? matric.trim().toUpperCase();

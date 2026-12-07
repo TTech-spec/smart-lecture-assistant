@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { preloadFaceModels } from "@/lib/face";
 import { getMyFaceStatus, LEVELS, setMyGender, setMyLevel } from "@/lib/profile-server";
 import { profilePhotoStatus } from "@/lib/profile-photo-server";
-import { addMyMatric, getDeviceId, lookupProfileLive, type ProfileCheckResult } from "@/lib/attendance-store";
+import { addMyMatric, looksLikeUtme, UTME_NOT_MATRIC, getDeviceId, lookupProfileLive, type ProfileCheckResult } from "@/lib/attendance-store";
 
 type View =
   | { kind: "ask" }
@@ -355,7 +355,10 @@ function MatricBox({ id, onSaved }: { id: string; onSaved: () => Promise<void> }
     e.preventDefault();
     setErr(null);
     if (clean(a).length < 5) return setErr("Enter your matric number.");
-    if (clean(a) !== clean(b)) return setErr("The two numbers don't match.");
+    // A UTME number in the matric box: say so first, before anything about the second box
+    if (looksLikeUtme(a, id) || looksLikeUtme(b, id)) return setErr(UTME_NOT_MATRIC);
+    if (!clean(b)) return setErr("Type your matric number again in the second box.");
+    if (clean(a) !== clean(b)) return setErr("The two matric numbers don't match. Check both boxes.");
     setBusy(true);
     try { await addMyMatric(id, a, getDeviceId()); await onSaved(); }
     catch (e2) { setErr(e2 instanceof Error ? e2.message : "Couldn't save it. Try again."); }
@@ -371,7 +374,7 @@ function MatricBox({ id, onSaved }: { id: string; onSaved: () => Promise<void> }
         <p data-testid="matric-sign" className="!mt-4 inline-flex rounded-md bg-amber-300 px-2 py-1 text-[12px] font-extrabold uppercase tracking-widest text-amber-950">Matric number only</p>
         <p className="!mt-1 text-xs font-medium text-amber-800 dark:text-amber-300">Do not type your UTME reg number in the boxes below.</p>
         <Input value={a} onChange={(e) => setA(e.target.value)} autoFocus autoCapitalize="characters" spellCheck={false} placeholder="Matric number" aria-label="Matric number" className="h-12 rounded-xl bg-card font-mono text-[15px]" />
-        <Input value={b} onChange={(e) => setB(e.target.value)} autoCapitalize="characters" spellCheck={false} placeholder="Type it again" aria-label="Type it again" className="h-12 rounded-xl bg-card font-mono text-[15px]" />
+        <Input value={b} onChange={(e) => setB(e.target.value)} autoCapitalize="characters" spellCheck={false} placeholder="Type your matric number again" aria-label="Type your matric number again" className="h-12 rounded-xl bg-card font-mono text-[15px]" />
         {err && <p className="text-[13px] font-medium text-red-700 dark:text-red-400" role="alert">{err}</p>}
         <button type="submit" disabled={busy} className="!mt-4 flex h-12 w-full items-center justify-center rounded-full bg-primary text-[15px] font-semibold text-primary-foreground disabled:opacity-60">
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save matric number"}
