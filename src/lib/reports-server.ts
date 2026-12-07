@@ -115,74 +115,95 @@ function tooMany(key: string, perHour: number, gapMs: number): boolean {
   return false;
 }
 
+/**
+ * Read a file that gets overwritten (a conversation, a seen time). Asked for
+ * with a fresh address every time, so no cache in between can hand back an old copy.
+ */
+async function readText(db: Db, path: string): Promise<string | null> {
+  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim().replace(/^["']|["']$/g, "").replace(/\/+$/, "");
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim().replace(/^["']|["']$/g, "");
+  if (url && key) {
+    try {
+      const r = await fetch(`${url}/storage/v1/object/${BUCKET}/${path}?v=${Date.now()}${Math.floor(Math.random() * 1e6)}`, { headers: { Authorization: `Bearer ${key}`, apikey: key, "cache-control": "no-cache" } });
+      if (r.ok) return await r.text();
+      if (r.status === 400 || r.status === 404) return null; // not there
+    } catch { /* fall through to the library */ }
+  }
+  const { data } = await db.storage.from(BUCKET).download(path);
+  return data ? await data.text() : null;
+}
+const FRESH = { contentType: "application/json", upsert: true, cacheControl: "0" } as const;
+
 async function readThread(db: Db, file: string): Promise<ReportThread | null> {
-  const { data } = await db.storage.from(BUCKET).download(`threads/${file}`);
-  if (!data) return null;
-  try { return { ...(JSON.parse(await data.text()) as ReportThread), file }; } catch { return null; }
+  const text = await readText(db, `threads/${file}`);
+  if (!text) return null;
+  try { return { ...(JSON.parse(text) as ReportThread), file }; } catch { return null; }
 }
 async function writeThread(db: Db, t: ReportThread): Promise<boolean> {
-  const { error } = await db.storage.from(BUCKET).upload(`threads/${t.file}`, JSON.stringify(t), { contentType: "application/json", upsert: true });
+  const { error } = await db.storage.from(BUCKET).upload(`threads/${t.file}`, JSON.stringify(t), FRESH);
   return !error;
 }
 
 /**
- * Change a conversation safely. The file store has no locking, so two saves at
- * the same moment (student and lecturer both sending) could wipe one another.
- * So: read the newest copy, apply the change, save, then read it back; if the
- * change isn't there (someone else's save landed on top), do it again.
+ * Change a conversation. The file store has no locking, so two saves at the
+ * same moment could wipe one another: read the newest copy, apply the change,
+ * save, read it back, and do it again if the change isn't there.
  * `apply` runs on a fresh copy each time, so it must add a message only once.
+ * Returns the checked copy, or (if the check never came back right) the copy
+ * that was saved; null only when nothing could be saved at all.
  */
-async function changeThread(db: Db, file: string, apply: (t: ReportThread) => void, kept: (t: ReportThread) => boolean): Promise<ReportThread | null> {
-  for (let i = 0; i < 5; i++) {
+async function changeThread(db: Db, file: string, apply: (t: ReportThread) => void, kept: (t: ReportThread) => boolean, tries = 3): Promise<ReportThread | null> {
+  let saved: ReportThread | null = null;
+  for (let i = 0; i < tries; i++) {
     const t = await readThread(db, file);
-    if (!t) return null;
+    if (!t) return saved;
     apply(t);
     if (!(await writeThread(db, t))) continue;
-    await new Promise((r) => setTimeout(r, 150 + i * 200 + Math.random() * 150));
+    saved = t;
+    if (tries === 1) return t;
+    await new Promise((r) => setTimeout(r, 120 + i * 150 + Math.random() * 100));
     const now = await readThread(db, file);
     if (now && kept(now)) return now;
   }
-  return null;
+  return saved;
 }
 const addOnce = (t: ReportThread, m: ChatMessage) => { if (!t.messages.some((x) => x.id === m.id)) t.messages.push(m); };
+const inOrder = (list: ChatMessage[]) => list.map((m, i) => ({ m, i })).sort((x, y) => x.m.at.localeCompare(y.m.at) || x.i - y.i).map((v) => v.m);
 
 /**
- * Every message is first saved in a small file of its own (inbox/<file>/<id>.json).
- * That save can't be overwritten by anyone, so a message is never lost; whoever
- * opens the chat next puts back any message the conversation file is missing.
+ * Every message is saved for good in a small file of its own
+ * (inbox/<file>/<id>.json). Nothing ever overwrites that file, so a message
+ * can't be lost. The conversation file is the quick copy; whenever it is
+ * missing a message, the message is read from its own file and put back.
  */
 async function keepMessage(db: Db, file: string, m: ChatMessage): Promise<boolean> {
   const { error } = await db.storage.from(BUCKET).upload(`inbox/${file}/${m.id}.json`, JSON.stringify(m), { contentType: "application/json", upsert: true });
   return !error;
 }
 async function inboxNames(db: Db, file: string): Promise<string[]> {
-  const { data } = await db.storage.from(BUCKET).list(`inbox/${file}`, { limit: 200 });
+  const { data } = await db.storage.from(BUCKET).list(`inbox/${file}`, { limit: 1000 });
   return (data ?? []).map((f) => f.name).filter((n) => n.endsWith(".json"));
 }
-async function repair(db: Db, t: ReportThread): Promise<ReportThread> {
+/** The conversation with every message in it, whatever the quick copy holds. */
+async function whole(db: Db, t: ReportThread): Promise<ReportThread> {
   const names = await inboxNames(db, t.file);
-  if (!names.length) return t;
   const have = new Set(t.messages.map((m) => m.id));
-  const missing: ChatMessage[] = [];
-  for (const n of names.filter((x) => !have.has(x.slice(0, -5)))) {
+  const absent = names.filter((x) => !have.has(x.slice(0, -5)));
+  if (!absent.length) return t;
+  const missing = (await Promise.all(absent.map(async (n) => {
     const { data } = await db.storage.from(BUCKET).download(`inbox/${t.file}/${n}`);
-    try { if (data) missing.push(JSON.parse(await data.text()) as ChatMessage); } catch { /* unreadable: skip */ }
-  }
-  let out = t;
-  if (missing.length) {
-    out = (await changeThread(db, t.file, (x) => {
-      for (const m of missing) addOnce(x, m);
-      x.messages = x.messages.map((m, i) => ({ m, i })).sort((a, b) => a.m.at.localeCompare(b.m.at) || a.i - b.i).map((v) => v.m);
-      const newest = x.messages[x.messages.length - 1]?.at ?? "";
-      x.updatedAt = later(x.updatedAt, newest);
-    }, (x) => missing.every((m) => x.messages.some((y) => y.id === m.id)))) ?? t;
-    if (missing.some((m) => m.from === "student")) await mark(db, `unread/${t.file}`);
-  }
-  // Safely inside the conversation for a while: the spare copy can go
-  const cutoff = new Date(Date.now() - 60_000).toISOString();
-  const done = out.messages.filter((m) => m.at < cutoff && names.includes(`${m.id}.json`)).map((m) => `inbox/${t.file}/${m.id}.json`);
-  if (done.length) await db.storage.from(BUCKET).remove(done);
-  return out;
+    try { return data ? (JSON.parse(await data.text()) as ChatMessage) : null; } catch { return null; }
+  }))).filter((m): m is ChatMessage => !!m && typeof m.id === "string");
+  if (!missing.length) return t;
+  const fill = (x: ReportThread) => {
+    for (const m of missing) addOnce(x, m);
+    x.messages = inOrder(x.messages);
+    x.updatedAt = later(x.updatedAt, x.messages[x.messages.length - 1]?.at ?? "");
+  };
+  // Put them back in the quick copy too (one try; the next reader tries again if it didn't take)
+  await changeThread(db, t.file, fill, () => true, 1).catch(() => null);
+  fill(t);
+  return t;
 }
 
 /**
@@ -191,12 +212,12 @@ async function repair(db: Db, t: ReportThread): Promise<ReportThread> {
  */
 type Side = "student" | "lecturer";
 async function readSeen(db: Db, who: Side, file: string): Promise<string> {
-  const { data } = await db.storage.from(BUCKET).download(`seen/${who}/${file}`);
-  if (!data) return "";
-  try { const v = JSON.parse(await data.text()); return typeof v === "string" ? v : ""; } catch { return ""; }
+  const text = await readText(db, `seen/${who}/${file}`);
+  if (!text) return "";
+  try { const v = JSON.parse(text); return typeof v === "string" ? v : ""; } catch { return ""; }
 }
 async function writeSeen(db: Db, who: Side, file: string, at: string) {
-  await db.storage.from(BUCKET).upload(`seen/${who}/${file}`, JSON.stringify(at), { contentType: "application/json", upsert: true });
+  await db.storage.from(BUCKET).upload(`seen/${who}/${file}`, JSON.stringify(at), FRESH);
 }
 const later = (a: string | undefined, b: string) => ((a || "") > b ? a || "" : b);
 /** Fill in the newest seen times (older conversations still carry them inside the file). */
@@ -399,7 +420,7 @@ export const myThread = createServerFn({ method: "POST" })
     if (!db) return { ok: false, reason: "not_configured" };
     const own = await ownThread(db, data.deviceId, data.file, data.key);
     if (!own) return { ok: false, reason: "not_found" };
-    const t = await repair(db, own);
+    const t = await whole(db, own);
     await withSeen(db, t);
     const lastLecturer = [...t.messages].reverse().find((m) => m.from === "lecturer")?.at ?? "";
     if (lastLecturer > (t.studentSeenAt || "")) { t.studentSeenAt = new Date().toISOString(); await writeSeen(db, "student", t.file, t.studentSeenAt); }
@@ -411,7 +432,7 @@ export const studentMessage = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ deviceId: DeviceId, file: FileName, text: z.string().max(2000), images: Images })
     .refine((v) => v.text.trim().length > 0 || (v.images?.length ?? 0) > 0).parse(d))
   .handler(async ({ data }): Promise<{ ok: true; thread: ReportThread } | StudentFail> => {
-    if (tooMany(`msg:${data.deviceId}`, 40, 2_000)) return { ok: false, reason: "too_many" };
+    if (tooMany(`msg:${data.deviceId}`, 60, 800)) return { ok: false, reason: "too_many" };
     const db = await studentDb();
     if (!db) return { ok: false, reason: "not_configured" };
     const own = await ownThread(db, data.deviceId, data.file);
@@ -419,16 +440,19 @@ export const studentMessage = createServerFn({ method: "POST" })
     const now = new Date().toISOString();
     const images = await saveImages(db, own.ref, data.images);
     const msg: ChatMessage = { id: newId(10), from: "student", text: clean(data.text, 2000), images, at: now };
-    const reopened: ChatMessage = { id: newId(10), from: "system", text: "Reopened: sent back to your lecturer.", images: [], at: now };
+    const reopened: ChatMessage | null = own.status === "resolved" ? { id: newId(10), from: "system", text: "Reopened: sent back to your lecturer.", images: [], at: now } : null;
+    // Saved in its own file first: from here on the message can't be lost
     if (!(await keepMessage(db, data.file, msg))) return { ok: false, reason: "error" };
-    let was: ReportStatus = own.status;
-    const t = await changeThread(db, data.file, (x) => {
-      was = x.messages.some((m) => m.id === reopened.id) ? "resolved" : x.status;
+    if (reopened) await keepMessage(db, data.file, reopened);
+    const was: ReportStatus = own.status;
+    const fill = (x: ReportThread) => {
       addOnce(x, msg);
-      if (x.status === "resolved") { x.status = "new"; addOnce(x, reopened); }
+      if (reopened) { if (x.status === "resolved") x.status = "new"; addOnce(x, reopened); }
       x.updatedAt = later(x.updatedAt, now);
-    }, (x) => x.messages.some((m) => m.id === msg.id));
-    if (!t) return { ok: false, reason: "error" };
+    };
+    let t = await changeThread(db, data.file, fill, (x) => x.messages.some((m) => m.id === msg.id));
+    if (!t) { fill(own); t = own; } // the quick copy didn't take; the message is safe and is put back on the next read
+    t = await whole(db, t);
     await writeSeen(db, "student", t.file, now);
     await withSeen(db, t);
     await mark(db, `unread/${t.file}`);
@@ -487,7 +511,7 @@ export const getReport = createServerFn({ method: "POST" })
       const k = linkKey();
       t = (await changeThread(db, data.file, (x) => { if (!x.key) x.key = k; }, (x) => !!x.key)) ?? t;
     }
-    t = await repair(db, t);
+    t = await whole(db, t);
     await withSeen(db, t);
     const lastStudent = [...t.messages].reverse().find((m) => m.from === "student")?.at ?? "";
     if (lastStudent > (t.lecturerSeenAt || "")) { t.lecturerSeenAt = new Date().toISOString(); await writeSeen(db, "lecturer", t.file, t.lecturerSeenAt); }
@@ -514,26 +538,28 @@ export const updateReport = createServerFn({ method: "POST" })
     const text = clean(data.text, 2000);
     const images = await saveImages(db, first.ref, data.images);
     const msg: ChatMessage | null = text || images.length ? { id: newId(10), from: "lecturer", text, images, at: now } : null;
-    const sysId = newId(10);
     const note = data.note !== undefined ? clean(data.note, 1000) : undefined;
+    const was: ReportStatus = first.status;
+    // Replying to a new report means the lecturer is on it
+    const want: ReportStatus | undefined = data.status ?? (msg && first.status === "new" ? "in_progress" : undefined);
+    const say = want && want !== was ? { new: "Moved back to new.", in_progress: "Your lecturer is looking into this.", resolved: "Marked as resolved. Still a problem? Send a message to reopen it." }[want] : "";
+    const sys: ChatMessage | null = say ? { id: newId(10), from: "system", text: say, images: [], at: now } : null;
+    // Saved in their own files first: from here on the reply can't be lost
     if (msg && !(await keepMessage(db, data.file, msg))) return { ok: false, reason: "error", message: "Couldn't send. Try again." };
-    let was: ReportStatus = first.status;
-    let want: ReportStatus | undefined = data.status;
-    const t = await changeThread(db, data.file, (x) => {
-      const done = x.messages.some((m) => m.id === sysId); // an earlier try already changed the status
-      if (!done) was = x.status;
+    if (sys) await keepMessage(db, data.file, sys);
+    const fill = (x: ReportThread) => {
       if (msg) addOnce(x, msg);
-      // Replying to a new report means the lecturer is on it
-      want = data.status ?? (msg && x.status === "new" ? "in_progress" : undefined);
-      if (want && want !== x.status && !done) {
-        x.status = want;
-        const say = { new: "Moved back to new.", in_progress: "Your lecturer is looking into this.", resolved: "Marked as resolved. Still a problem? Send a message to reopen it." }[want];
-        x.messages.push({ id: sysId, from: "system", text: say, images: [], at: now });
-      }
+      if (sys && want) { x.status = want; addOnce(x, sys); }
       if (note !== undefined) x.note = note;
       x.updatedAt = later(x.updatedAt, now);
-    }, (x) => (!msg || x.messages.some((m) => m.id === msg.id)) && (note === undefined || x.note === note) && (!data.status || x.status === data.status || x.messages.some((m) => m.id === sysId)));
-    if (!t) return { ok: false, reason: "error", message: "Couldn't save. Try again." };
+    };
+    let t = await changeThread(db, data.file, fill, (x) => (!msg || x.messages.some((m) => m.id === msg.id)) && (!sys || x.messages.some((m) => m.id === sys.id)) && (note === undefined || x.note === note));
+    if (!t) {
+      // Only a status or note change with nothing saved is a real failure; a reply is already safe
+      if (!msg) return { ok: false, reason: "error", message: "Couldn't save. Try again." };
+      fill(first); t = first;
+    }
+    t = await whole(db, t);
     await writeSeen(db, "lecturer", t.file, now);
     await withSeen(db, t);
     if (t.status !== was) await setStatusMarker(db, t.file, was, t.status);
