@@ -162,8 +162,8 @@ function ReportsPage() {
 
       {error && <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">{error}</p>}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
-        <div className={selected ? "hidden lg:block" : ""}>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
+        <div className={`min-w-0 ${selected ? "hidden lg:block" : ""}`}>
           <Panel className="overflow-hidden !p-0">
             {threads === null ? (
               <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading reports…</div>
@@ -180,7 +180,7 @@ function ReportsPage() {
                   return (
                     <li key={r.file}>
                       <button type="button" onClick={() => setSelected(r.file)} aria-current={on}
-                        className={`flex w-full gap-3 px-4 py-3.5 text-left transition-colors ${on ? "bg-accent" : "hover:bg-secondary/60"}`}>
+                        className={`flex w-full min-w-0 gap-3 px-4 py-3.5 text-left transition-colors ${on ? "bg-accent" : "hover:bg-secondary/60"}`}>
                         <span className="relative mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-secondary">
                           <Icon className="h-4 w-4 text-primary" />
                           {r.unread && <span className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-card bg-red-500" aria-label="Unread" />}
@@ -195,10 +195,10 @@ function ReportsPage() {
                             {r.last ? `${r.last.from === "lecturer" ? "You: " : ""}${r.last.text || (r.last.images ? "📷 Picture" : "")}` : ""}
                           </span>
                           {(r.pictures > 0 || r.errorCode || r.count > 1) && (
-                            <span className="mt-1 flex gap-1.5 text-[11px] text-muted-foreground">
+                            <span className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
                               {r.count > 1 && <span className="rounded-full bg-secondary px-2 py-0.5">{r.count} messages</span>}
                               {r.pictures > 0 && <span className="rounded-full bg-secondary px-2 py-0.5">📷 {r.pictures}</span>}
-                              {r.errorCode && <span className="rounded-full bg-secondary px-2 py-0.5 font-mono">{r.errorCode}</span>}
+                              {r.errorCode && <span className="max-w-full truncate rounded-full bg-secondary px-2 py-0.5 font-mono">{r.errorCode}</span>}
                             </span>
                           )}
                         </span>
@@ -304,9 +304,9 @@ function Conversation({ file, onBack, onChanged }: { file: string; onBack: () =>
   ];
 
   return (
-    <Panel className="flex h-[calc(100svh-120px)] min-h-[560px] flex-col overflow-hidden !p-0 lg:h-[calc(100svh-230px)]">
+    <Panel className="fixed inset-0 z-50 flex min-w-0 flex-col overflow-hidden !rounded-none !border-0 !p-0 lg:static lg:z-auto lg:h-[calc(100svh-230px)] lg:min-h-[560px] lg:!rounded-[18px] lg:!border">
       {/* Header */}
-      <div className="border-b px-4 py-3">
+      <div className="border-b px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] lg:pt-3">
         <div className="flex items-center gap-2">
           <button type="button" onClick={onBack} aria-label="All reports" className="-ml-1 flex h-9 w-9 items-center justify-center rounded-full hover:bg-secondary lg:hidden"><ArrowLeft className="h-5 w-5" /></button>
           <div className="min-w-0 flex-1">
@@ -338,10 +338,10 @@ function Conversation({ file, onBack, onChanged }: { file: string; onBack: () =>
           </Button>
         </div>
         {showInfo && (
-          <div className="mt-3 space-y-3 rounded-xl bg-secondary/50 p-3 text-sm">
+          <div className="mt-3 max-h-[45svh] space-y-3 overflow-y-auto rounded-xl bg-secondary/50 p-3 text-sm lg:max-h-[50svh]">
             <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[100px_1fr]">
               {info.map(([k, v]) => <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="min-w-0 break-words font-medium">{v}</dd></div>)}
-              {t.contact && <div className="contents"><dt className="text-muted-foreground">Contact</dt><dd className="font-medium">{t.contact}</dd></div>}
+              {t.contact && <div className="contents"><dt className="text-muted-foreground">Contact</dt><dd className="min-w-0 break-words font-medium">{t.contact}</dd></div>}
             </dl>
             <div>
               <label htmlFor="report-note" className="text-xs font-semibold">Your private note <span className="font-normal text-muted-foreground">(the student never sees this)</span></label>
@@ -375,7 +375,7 @@ function Conversation({ file, onBack, onChanged }: { file: string; onBack: () =>
             className="shrink-0 rounded-full border bg-card px-3 py-1.5 text-xs font-medium hover:bg-secondary disabled:opacity-50">{q}</button>
         ))}
       </div>
-      <div className="sm:pr-[7.5rem]">{/* keeps Send clear of the floating Ask AI button */}
+      <div className="pb-[env(safe-area-inset-bottom)] lg:pb-0 lg:pr-[7.5rem]">{/* laptop: keeps Send clear of the floating Ask AI button */}
       <Composer keepOpen mode={{ kind: "text", placeholder: `Reply to ${t.name?.split(" ")[0] || "the student"}…`, attach: true, onSend: async (text, images) => { await act("send", { text, images }); } }} />
       </div>
     </Panel>
