@@ -135,10 +135,12 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
   const needed: Step[] = [
     ...(p.needsGender ? ["gender" as const] : []),
     ...(p.needsLevel ? ["level" as const] : []),
-    ...(p.needsMatric ? ["matric" as const] : []),
+    // The face scan comes before the matric number: it links this phone to the
+    // student, and a matric number can only be saved from the linked phone.
     ...(!p.hasFace || p.faceFromUpload ? ["face" as const] : []),
     // After the face: the profile page asks for the photo too (/face does both)
     ...(p.hasPhoto === false && p.hasFace && !p.faceFromUpload ? ["photo" as const] : []),
+    ...(p.needsMatric ? ["matric" as const] : []),
   ];
   const [total] = useState(needed.length);          // steps when the check started
   // A face scan is coming: load the face reader now so it's ready when they get there

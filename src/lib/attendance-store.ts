@@ -1927,7 +1927,10 @@ export async function addMyMatric(id: string, matric: string, deviceId: string):
   // A UTME (JAMB) number typed into the matric box: say so, instead of a save that can only fail
   if (looksLikeUtme(matric, id)) throw new Error(UTME_NOT_MATRIC);
   const { data, error } = await supabase.rpc("add_my_matric", { p_id: id.trim(), p_matric: matric.trim(), p_device: deviceId });
-  if (error) throw new Error(matricErrorText(error.message));
+  if (error) {
+    if (error.message.includes("wrong_phone")) throw new Error("This is not the phone linked to your record. Use the phone you verified your face and check in with. Changed phones? Ask your lecturer to add your matric number for you.");
+    throw new Error(matricErrorText(error.message));
+  }
   const m = (data as { matricNumber?: string })?.matricNumber ?? matric.trim().toUpperCase();
   try { localStorage.setItem("att.student.matric", m); } catch { /* ignore */ }
   return m;
