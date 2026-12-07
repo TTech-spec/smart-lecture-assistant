@@ -7,7 +7,7 @@
 import { loadFaceApi } from "./face";
 import { lightAndDetail } from "./student-import";
 
-export type PhotoIssue = "no_face" | "many_faces" | "small_face" | "cut_off" | "tilted" | "turned" | "looking_down" | "dark" | "blurry";
+export type PhotoIssue = "no_face" | "many_faces" | "small_face" | "cut_off" | "tilted" | "turned" | "looking_down" | "expression" | "dark" | "blurry";
 
 export const PHOTO_ISSUE: Record<PhotoIssue, string> = {
   no_face: "We can't see a face in this photo. Take a clear photo of your face, looking straight at the camera.",
@@ -17,6 +17,7 @@ export const PHOTO_ISSUE: Record<PhotoIssue, string> = {
   tilted: "Your head is tilted in this photo. Hold the phone upright, keep your head straight, and try again.",
   turned: "You're not facing the camera in this photo. Look straight at the camera and try again.",
   looking_down: "You're looking down in this photo. Hold the phone at eye level, look straight into the camera with your eyes open, and try again.",
+  expression: "Use a plain face in your photo, like an ID card: mouth closed, both eyes open, face relaxed or a small smile. No funny faces or poses.",
   dark: "This photo is too dark. Face a window or a light and try again.",
   blurry: "This photo isn't clear. Hold the phone still, in good light, and try again.",
 };
@@ -36,6 +37,12 @@ export type PhotoMeasure = {
   pitch: number;
   /** How open the eyes are (height ÷ width): low when looking down or eyes closed */
   eyes: number;
+  /** Gap between the lips ÷ mouth width: about 0 closed, larger when open */
+  mouth: number;
+  /** The less open eye ÷ the more open eye: well under 1 = a wink */
+  wink: number;
+  /** How plain the face is (0..1), and the strongest other expression */
+  neutral: number; happy: number; odd: number; oddName: string;
   brightness: number;
   sharpness: number;
   score: number;
@@ -46,13 +53,24 @@ export type PhotoMeasure = {
 // The light level is kept low on purpose, so darker skin in good light is never called a dark photo.
 // "Looking down" needs both signs together (eyes nearly shut AND the nose low on the face),
 // so narrow eyes or a smile alone never fail a photo.
-export const LIMITS = { size: 0.22, outside: 0.12, roll: 10, yaw: 0.3, eyes: 0.24, pitch: 0.6, brightness: 40, sharpness: 0.8 };
+// Expression: a wide-open mouth, a wink, or a face the reader is all but certain isn't plain.
+// An ordinary smile passes. The certainty asked for is high on purpose: the reader sometimes
+// calls a calm face "sad", and a real student must never be locked out for their resting face.
+export const LIMITS = { size: 0.22, outside: 0.12, roll: 10, yaw: 0.25, eyes: 0.24, pitch: 0.6, mouth: 0.28, wink: 0.6, odd: 0.95, plain: 0.05, brightness: 40, sharpness: 0.8 };
 
 type Pt = { x: number; y: number };
 const mid = (p: Pt[]) => ({ x: p.reduce((s, q) => s + q.x, 0) / p.length, y: p.reduce((s, q) => s + q.y, 0) / p.length });
 
+let exprReady: Promise<boolean> | null = null;
+/** The expression reader (small extra download); false if it can't be loaded. */
+function loadExpressions(api: Awaited<ReturnType<typeof loadFaceApi>>): Promise<boolean> {
+  exprReady ??= api.nets.faceExpressionNet.loadFromUri("/models").then(() => true, () => { exprReady = null; return false; });
+  return exprReady;
+}
+
 export async function measurePhoto(src: string): Promise<PhotoMeasure | null> {
   const api = await loadFaceApi();
+  const withExpr = await loadExpressions(api);
   const img = new Image();
   if (/^https?:/i.test(src)) img.crossOrigin = "anonymous"; // a saved picture's link: needed to read its pixels
   img.src = src;
@@ -103,10 +121,33 @@ export async function measurePhoto(src: string): Promise<PhotoMeasure | null> {
   const ear = (e: Pt[]) => (Math.hypot(e[1].x - e[5].x, e[1].y - e[5].y) + Math.hypot(e[2].x - e[4].x, e[2].y - e[4].y)) / (2 * Math.hypot(e[0].x - e[3].x, e[0].y - e[3].y) || 1);
   const eyesOpen = (ear(main.landmarks.getLeftEye()) + ear(main.landmarks.getRightEye())) / 2;
 
+  const gap = (a: number, c: number) => Math.hypot(pts[a].x - pts[c].x, pts[a].y - pts[c].y);
+  const mouth = (gap(61, 67) + gap(62, 66) + gap(63, 65)) / (3 * (gap(60, 64) || 1));
+  const eL = ear(main.landmarks.getLeftEye()), eR = ear(main.landmarks.getRightEye());
+  const wink = Math.min(eL, eR) / (Math.max(eL, eR) || 1);
+  let neutral = 1, happy = 0, odd = 0, oddName = "";
+  if (withExpr) {
+    try {
+      // Read from the face itself, cut out with a little room around it
+      const m = 0.15, fx = Math.max(0, b.x - b.width * m), fy = Math.max(0, b.y - b.height * m);
+      const fw = Math.min(side - fx, b.width * (1 + 2 * m)), fh = Math.min(side - fy, b.height * (1 + 2 * m));
+      const fc = document.createElement("canvas"); fc.width = Math.round(fw); fc.height = Math.round(fh);
+      fc.getContext("2d")!.drawImage(v.c, fx, fy, fw, fh, 0, 0, fc.width, fc.height);
+      // Read twice, the second time mirrored, and averaged: one reading alone can be wrong
+      const flip = document.createElement("canvas"); flip.width = fc.width; flip.height = fc.height;
+      const fg = flip.getContext("2d")!; fg.translate(fc.width, 0); fg.scale(-1, 1); fg.drawImage(fc, 0, 0);
+      const e1 = (await api.nets.faceExpressionNet.predictExpressions(fc)) as unknown as Record<string, number>;
+      const e2 = (await api.nets.faceExpressionNet.predictExpressions(flip)) as unknown as Record<string, number>;
+      const e = (k: string) => ((e1[k] ?? 0) + (e2[k] ?? 0)) / 2;
+      neutral = e("neutral"); happy = e("happy");
+      for (const k of ["surprised", "angry", "disgusted", "fearful", "sad"]) if (e(k) > odd) { odd = e(k); oddName = k; }
+    } catch { /* keep the plain values: the other checks still apply */ }
+  }
+
   const x0 = Math.max(v.ox, b.x), y0 = Math.max(v.oy, b.y);
   const x1 = Math.min(v.ox + v.w, b.x + b.width), y1 = Math.min(v.oy + v.h, b.y + b.height);
   const q = lightAndDetail(v.c, x0, y0, x1 - x0, y1 - y0);
-  return { faces, size: b.width / Math.min(v.w, v.h), outside, roll, yaw, pitch, eyes: eyesOpen, brightness: q.brightness, sharpness: q.sharpness, score: main.detection.score };
+  return { faces, size: b.width / Math.min(v.w, v.h), outside, roll, yaw, pitch, eyes: eyesOpen, mouth, wink, neutral, happy, odd, oddName, brightness: q.brightness, sharpness: q.sharpness, score: main.detection.score };
 }
 
 export function judgePhoto(m: PhotoMeasure | null): PhotoIssue | null {
@@ -118,18 +159,19 @@ export function judgePhoto(m: PhotoMeasure | null): PhotoIssue | null {
   if (m.roll > LIMITS.roll) return "tilted";
   if (Math.abs(m.yaw) > LIMITS.yaw) return "turned";
   if (m.eyes < LIMITS.eyes && m.pitch > LIMITS.pitch) return "looking_down";
+  if (m.mouth > LIMITS.mouth || m.wink < LIMITS.wink || (m.odd >= LIMITS.odd && m.neutral < LIMITS.plain)) return "expression";
   if (m.sharpness < LIMITS.sharpness) return "blurry";
   return null;
 }
 
 /**
- * The reason this photo can't be used, or null when it's fine. If the reader
- * itself can't run on this phone, the photo goes on to the face server's check.
+ * The reason this photo can't be used, null when it's fine, or "unchecked"
+ * when the reader couldn't run. An unchecked photo is NOT accepted: the same
+ * reader does the live scan, so a phone that can't run it can't go on anyway.
  */
-export async function checkPhotoQuality(src: string): Promise<PhotoIssue | null> {
-  // Never leave the student waiting on a slow phone: after 25 s the server's check takes over
-  const slow = new Promise<"slow">((res) => setTimeout(() => res("slow"), 25_000));
+export async function checkPhotoQuality(src: string): Promise<PhotoIssue | "unchecked" | null> {
+  const slow = new Promise<"slow">((res) => setTimeout(() => res("slow"), 45_000));
   let m: PhotoMeasure | null | "slow";
-  try { m = await Promise.race([measurePhoto(src), slow]); } catch { return null; }
-  return m === "slow" ? null : judgePhoto(m);
+  try { m = await Promise.race([measurePhoto(src), slow]); } catch { return "unchecked"; }
+  return m === "slow" ? "unchecked" : judgePhoto(m);
 }

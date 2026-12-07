@@ -85,7 +85,8 @@ export function PhotoPicker({ photo, onPicked, onSkip, confirmText = "Use this p
       const p = await preparePhoto(f);
       // Straight, clear, one face: checked here, before the live scan
       const issue = await checkPhotoQuality(p);
-      if (issue) { setRefused(p); setError(PHOTO_ISSUE[issue]); }
+      if (issue === "unchecked") setError("We couldn't check this photo on your phone. Check your internet, then choose the photo again.");
+      else if (issue) { setRefused(p); setError(PHOTO_ISSUE[issue]); }
       else onPicked(p);
     }
     catch (e) { setError(PREPARE_ERROR[(e as Error).message] ?? PREPARE_ERROR.not_image); }
