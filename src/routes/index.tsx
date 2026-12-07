@@ -6,6 +6,7 @@ import {
 import { ProfileCheck } from "@/components/ProfileCheck";
 import { PhotoReminder } from "@/components/ProfilePhoto";
 import { ReportReplyNotice } from "@/components/ReportReplyNotice";
+import { GetAppNudge } from "@/components/GetAppNudge";
 import { Button } from "@/components/ui/button";
 import studentWoman from "@/assets/creator-woman.jpg";
 import studentMan from "@/assets/creator-man.jpg";
@@ -419,6 +420,7 @@ function Landing() {
             </motion.div>
             {profileOpen && <ProfileCheck onClose={() => setProfileOpen(false)} />}
             <ReportReplyNotice className="mt-4 max-w-md" />
+            <GetAppNudge className="mt-4 max-w-md" />
             <PhotoReminder id={myMatric} className="mt-4 max-w-md" />
             {activeTest && (activeTest.courseCode || activeTest.title) && (
               <p className="mt-3 text-sm text-muted-foreground"><span className="font-medium text-primary">{activeTest.courseCode}</span> — {activeTest.title} is now open</p>

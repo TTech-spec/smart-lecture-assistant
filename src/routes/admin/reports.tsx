@@ -260,7 +260,7 @@ function Conversation({ file, onBack, onChanged }: { file: string; onBack: () =>
     try {
       const tk = await token();
       if (!tk) { toast.error(FAIL.not_lecturer); return false; }
-      const r = await updateReport({ data: { accessToken: tk, file, ...change, images: change.images?.length ? change.images : undefined } });
+      const r = await updateReport({ data: { accessToken: tk, file, ...change, images: change.images?.length ? change.images : undefined, origin: window.location.origin } });
       stamp.current++;
       if (!r.ok) { toast.error(r.message ?? FAIL[r.reason]); return false; }
       const from = t.status;

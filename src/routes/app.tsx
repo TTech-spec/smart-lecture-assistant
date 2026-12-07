@@ -31,7 +31,7 @@ function GetAppPage() {
     if (push === "on") { await turnOffNotifications(); toast.success("Notifications turned off on this phone."); }
     else {
       const r = await turnOnNotifications();
-      if (r.ok) toast.success("Notifications are on. You'll get notices from your lecturer here.");
+      if (r.ok) toast.success(r.hello ? "Notifications are on. We just sent a test notice to this phone." : "Notifications are on. You'll get notices from your lecturer here.");
       else toast.error(r.reason);
     }
     setPush(await pushState());
@@ -76,7 +76,7 @@ function GetAppPage() {
                   : push === "needs-install" ? "On iPhone, add Attendly to your home screen first, then open it from there and come back here."
                   : push === "blocked" ? "Blocked for this site. Allow notifications in your phone's settings, then try again."
                   : push === "unsupported" ? "This browser can't show notifications. Use Chrome on Android, or Safari on iPhone."
-                  : "Get a message when check-in opens or your lecturer posts a notice."}
+                  : "Get a message when check-in opens, your lecturer posts a notice, or replies to your report."}
               </p>
             </div>
           </div>

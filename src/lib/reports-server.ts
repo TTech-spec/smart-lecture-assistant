@@ -18,6 +18,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { adminClient } from "./payments-adapters.server";
 import { isLecturer } from "./lecturer-auth.server";
+import { pushToDevices } from "./push-core.server";
 
 const BUCKET = "student-reports";
 export const REPORT_STATUSES = ["new", "in_progress", "resolved"] as const;
@@ -432,7 +433,7 @@ export const studentMessage = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ deviceId: DeviceId, file: FileName, text: z.string().max(2000), images: Images })
     .refine((v) => v.text.trim().length > 0 || (v.images?.length ?? 0) > 0).parse(d))
   .handler(async ({ data }): Promise<{ ok: true; thread: ReportThread } | StudentFail> => {
-    if (tooMany(`msg:${data.deviceId}`, 60, 800)) return { ok: false, reason: "too_many" };
+    if (tooMany(`msg:${data.deviceId}`, 60, 300)) return { ok: false, reason: "too_many" };
     const db = await studentDb();
     if (!db) return { ok: false, reason: "not_configured" };
     const own = await ownThread(db, data.deviceId, data.file);
@@ -528,6 +529,7 @@ export const updateReport = createServerFn({ method: "POST" })
     images: Images,
     status: z.enum(REPORT_STATUSES).optional(),
     note: z.string().max(1000).optional(),
+    origin: z.string().url().max(200).optional(),
   }).parse(d))
   .handler(async ({ data }): Promise<{ ok: true; thread: ReportThread } | LecturerFail> => {
     const db = await lecturerDb(data.accessToken);
@@ -562,6 +564,8 @@ export const updateReport = createServerFn({ method: "POST" })
     t = await whole(db, t);
     await writeSeen(db, "lecturer", t.file, now);
     await withSeen(db, t);
+    // The student's phone gets a notice (if they turned notifications on). Never holds up the reply.
+    if (msg) await pushToDevices(db, [t.deviceHash, ...(t.devices ?? [])], { title: "Your lecturer replied", body: (msg.text || "Sent you a picture.").slice(0, 140), url: `/report?t=${encodeURIComponent(t.file)}`, tag: `report-${t.ref}` }, data.origin);
     if (t.status !== was) await setStatusMarker(db, t.file, was, t.status);
     await db.storage.from(BUCKET).remove([`unread/${t.file}`]);
     return { ok: true, thread: await forReading(db, t, "lecturer") };

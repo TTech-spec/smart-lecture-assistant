@@ -22,13 +22,18 @@ async function latestNotice() {
 
 self.addEventListener("push", (event) => {
   event.waitUntil((async () => {
-    const n = await latestNotice();
+    // The notice normally comes inside the push itself; older pushes were an
+    // empty wake-up, and for those the newest notice is fetched.
+    let n = null;
+    try { n = event.data ? event.data.json() : null; } catch (e) { n = null; }
+    if (!n || !n.title) n = await latestNotice();
     const title = (n && n.title) || "Attendly";
     await self.registration.showNotification(title, {
       body: (n && n.body) || "You have a new notice from your lecturer.",
       icon: "/icon-192.png",
       badge: "/icon-192.png",
-      tag: n && n.id ? "notice-" + n.id : "notice",
+      tag: (n && n.tag) || (n && n.id ? "notice-" + n.id : "notice"),
+      renotify: true,
       data: { url: (n && n.url) || "/" },
     });
   })());

@@ -1,4 +1,5 @@
 import { askConfirm } from "@/components/ConfirmHost";
+import { NotifyStudents } from "@/components/admin/NotifyStudents";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
@@ -111,6 +112,7 @@ function OverviewPage() {
           <p className="text-[13px] text-muted-foreground">{new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</p>
           <h1 className="mt-0.5 font-display text-2xl font-semibold sm:text-[28px]">{greeting()}</h1>
         </div>
+        <NotifyStudents defaultTitle="Notice from your lecturer" defaultBody="" defaultUrl="/" />
         <Button asChild className="h-11 rounded-xl px-5">
           <Link to="/admin/links"><Plus className="mr-2 h-4 w-4" /> Start check-in</Link>
         </Button>
