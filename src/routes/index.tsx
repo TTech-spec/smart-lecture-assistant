@@ -362,26 +362,26 @@ function Landing() {
     <MotionConfig reducedMotion="user"><div className="flex min-h-[100svh] flex-col bg-background lg:h-[100svh] lg:overflow-hidden">
       <div className="mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col bg-background">
         <motion.header initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}
-          className="relative z-10 flex items-center justify-between gap-6 px-6 pb-3 pt-6 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:px-14">
-          <Link to="/" className="flex items-center gap-2.5 font-display text-xl font-bold">
+          className="relative z-10 flex items-center justify-between gap-6 px-6 pb-3 pt-6 lg:px-14 xl:grid xl:grid-cols-[auto_1fr_auto]">
+          <Link to="/" className="flex shrink-0 items-center gap-2.5 font-display text-xl font-bold">
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-primary-foreground"><MapPin className="h-4 w-4" /></span>
             Attendly
           </Link>
-          <nav className={`${menuOpen ? "flex" : "hidden"} absolute inset-x-4 top-full flex-col gap-1 rounded-2xl border bg-background p-3 shadow-soft lg:static lg:flex lg:flex-row lg:justify-center lg:gap-8 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none`}>
+          <nav className={`${menuOpen ? "flex" : "hidden"} absolute inset-x-4 top-full flex-col gap-1 rounded-2xl border bg-background p-3 shadow-soft lg:left-auto lg:right-14 lg:w-72 xl:static xl:flex xl:w-auto xl:flex-row xl:items-center xl:justify-center xl:gap-1 xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none min-[1440px]:gap-3`}>
             {[["how", "How it works"], ["features", "Features"]].map(([id, label]) => (
-              <button key={id} onClick={() => scrollTo(id)} className="px-2 py-2 text-left text-sm hover:opacity-60">{label}</button>
+              <button key={id} onClick={() => scrollTo(id)} className="whitespace-nowrap px-2 py-2 text-left text-sm hover:opacity-60 xl:max-[1439px]:hidden">{label}</button>
             ))}
-            {registerOn && <Link to="/register" className="px-2 py-2 text-sm hover:opacity-60">Register</Link>}
-            <Link to="/me" className="px-2 py-2 text-sm hover:opacity-60">My attendance</Link>
-            <Link to="/profile-photo" search={{ id: "" }} className="px-2 py-2 text-sm hover:opacity-60">Profile picture</Link>
-            <Link to="/report" search={{ from: "Home" }} className="px-2 py-2 text-sm hover:opacity-60">Report a problem</Link>
-              <button type="button" onClick={() => { setMenuOpen(false); setProfileOpen(true); }} className="px-2 py-2 text-left text-sm hover:opacity-60">Check my profile</button>
-            <Link to="/materials" className="px-2 py-2 text-sm hover:opacity-60">Materials</Link>
-            <Link to="/app" className="px-2 py-2 text-sm font-medium text-primary hover:opacity-70">Get the app</Link>
+            {registerOn && <Link to="/register" className="whitespace-nowrap px-2 py-2 text-sm hover:opacity-60">Register</Link>}
+            <Link to="/me" className="whitespace-nowrap px-2 py-2 text-sm hover:opacity-60">My attendance</Link>
+            <Link to="/profile-photo" search={{ id: "" }} className="whitespace-nowrap px-2 py-2 text-sm hover:opacity-60">Profile picture</Link>
+            <Link to="/report" search={{ from: "Home" }} className="whitespace-nowrap px-2 py-2 text-sm hover:opacity-60">Report a problem</Link>
+            <button type="button" onClick={() => { setMenuOpen(false); setProfileOpen(true); }} className="whitespace-nowrap px-2 py-2 text-left text-sm hover:opacity-60">Check my profile</button>
+            <Link to="/materials" className="whitespace-nowrap px-2 py-2 text-sm hover:opacity-60">Materials</Link>
+            <Link to="/app" className="whitespace-nowrap px-2 py-2 text-sm font-medium text-primary hover:opacity-70">Get the app</Link>
           </nav>
           <div className="flex items-center justify-end gap-2">
-            <Button asChild className="hidden rounded-full bg-foreground text-background hover:bg-foreground/85 sm:inline-flex"><Link to="/attendance">Sign attendance</Link></Button>
-            <Button variant="ghost" size="icon" className="lg:hidden" aria-label={menuOpen ? "Close menu" : "Open menu"} onClick={() => setMenuOpen(!menuOpen)}>
+            <Button asChild className="hidden shrink-0 whitespace-nowrap rounded-full bg-foreground text-background hover:bg-foreground/85 sm:inline-flex"><Link to="/attendance">Sign attendance</Link></Button>
+            <Button variant="ghost" size="icon" className="xl:hidden" aria-label={menuOpen ? "Close menu" : "Open menu"} onClick={() => setMenuOpen(!menuOpen)}>
               {menuOpen ? <X /> : <Menu />}
             </Button>
           </div>
