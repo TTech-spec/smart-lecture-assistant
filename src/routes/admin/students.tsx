@@ -1,7 +1,7 @@
 import { askConfirm } from "@/components/ConfirmHost";
 import { createFileRoute } from "@tanstack/react-router";
 import { friendlyError } from "@/lib/friendly-error";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
 import { createPortal } from "react-dom";
 import { Camera, ChevronDown, FileUp, IdCard, Images, ScanFace, ToggleLeft, ToggleRight, UserPlus, Loader2, Pencil, RefreshCw, Search, Trash2, Upload, Users, X } from "lucide-react";
 import { toast } from "sonner";
@@ -527,10 +527,26 @@ function Avatar({ st, hasPic }: { st: StudentProfile; hasPic: boolean }) {
   const loaded = useStudentPhoto(st.matricNumber, seen);
   const pic = useProfilePhoto(st.matricNumber, st.utmeRegNo, seen && hasPic);
   const [picBroken, setPicBroken] = useState(false);
-  const photo = (hasPic && pic && !picBroken ? pic : null) ?? st.photo ?? loaded;
+  // An old scan picture that came out black (some iPhones) is no use: show the initials instead
+  const [blank, setBlank] = useState(false);
+  const old = blank ? null : st.photo ?? loaded;
+  const photo = (hasPic && pic && !picBroken ? pic : null) ?? old;
+  const onLoad = (e: SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    if (!img.src.startsWith("data:")) return;
+    try {
+      const c = document.createElement("canvas"); c.width = 8; c.height = 8;
+      const g = c.getContext("2d", { willReadFrequently: true })!;
+      g.drawImage(img, 0, 0, 8, 8);
+      const d = g.getImageData(0, 0, 8, 8).data;
+      let sum = 0; for (let i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
+      if (sum / (64 * 3) < 10) setBlank(true);
+    } catch { /* leave the picture as it is */ }
+  };
   const initials = st.fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
-  if (photo) return <span ref={ref} className="shrink-0"><img src={photo} alt={`${st.fullName}'s picture`} onError={() => { if (photo === pic) setPicBroken(true); }} className="h-12 w-12 rounded-full object-cover ring-2 ring-primary/30" /></span>;
+  if (photo) return <span ref={ref} className="shrink-0"><img src={photo} alt={`${st.fullName}'s picture`} onLoad={onLoad} onError={() => { if (photo === pic) setPicBroken(true); }} className="h-12 w-12 rounded-full object-cover ring-2 ring-primary/30" /></span>;
   if (photo === undefined) return <span ref={ref} aria-hidden className="block h-12 w-12 shrink-0 animate-pulse rounded-full bg-secondary" />;
+  if (blank) return <div title="Their scan picture came out blank. Their face is still on file." className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-muted-foreground">{initials || "?"}</div>;
   return (
     <div title="No face yet" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-amber-400 bg-amber-50 text-sm font-semibold text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
       {initials || "?"}

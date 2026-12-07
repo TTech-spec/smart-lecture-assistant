@@ -264,16 +264,26 @@ export function faceDistance(a: ArrayLike<number>, b: ArrayLike<number>): number
 /** Threshold used across the app: at or below = match. */
 export const FACE_MATCH_THRESHOLD = 0.55;
 
-/** Small square JPEG of the face area for the lecturer's list. */
+/**
+ * Small square JPEG of the face area for the lecturer's list.
+ * The area is wider than the face, so on a close-up it reaches past the edge of
+ * the camera frame. Only the part inside the frame is drawn: some iPhone
+ * browsers draw nothing at all (a black picture) when asked for more.
+ */
 export function cropFacePhoto(source: HTMLVideoElement | HTMLCanvasElement, box: FaceFrame["box"], size = 160): string {
   const w = source instanceof HTMLVideoElement ? source.videoWidth : source.width;
   const h = source instanceof HTMLVideoElement ? source.videoHeight : source.height;
   const pad = 0.35;
   const cx = (box.x + box.w / 2) * w;
   const cy = (box.y + box.h / 2) * h;
-  const side = Math.max(box.w * w, box.h * h) * (1 + pad * 2);
+  const side = Math.min(Math.max(box.w * w, box.h * h) * (1 + pad * 2), w, h) || Math.min(w, h);
+  // Keep the square inside the frame: slide it back in rather than cut the face
+  const sx = Math.min(Math.max(0, cx - side / 2), Math.max(0, w - side));
+  const sy = Math.min(Math.max(0, cy - side / 2), Math.max(0, h - side));
   const c = document.createElement("canvas");
   c.width = size; c.height = size;
-  c.getContext("2d")!.drawImage(source, cx - side / 2, cy - side / 2, side, side, 0, 0, size, size);
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#9ca3af"; g.fillRect(0, 0, size, size);
+  if (w > 0 && h > 0) g.drawImage(source, sx, sy, side, side, 0, 0, size, size);
   return c.toDataURL("image/jpeg", 0.75);
 }
