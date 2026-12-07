@@ -54,6 +54,7 @@ const mid = (p: Pt[]) => ({ x: p.reduce((s, q) => s + q.x, 0) / p.length, y: p.r
 export async function measurePhoto(src: string): Promise<PhotoMeasure | null> {
   const api = await loadFaceApi();
   const img = new Image();
+  if (/^https?:/i.test(src)) img.crossOrigin = "anonymous"; // a saved picture's link: needed to read its pixels
   img.src = src;
   await img.decode();
   const W = img.naturalWidth, H = img.naturalHeight;

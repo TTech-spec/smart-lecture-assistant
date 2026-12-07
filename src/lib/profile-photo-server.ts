@@ -9,6 +9,7 @@
  * Photos live in a private Storage bucket the server creates itself (no SQL):
  *   photos/<KEY>.jpg    the profile picture
  *   meta/<KEY>.json     when it was checked, and the match score
+ *   flags/<KEY>.json    the lecturer asked for a new photo (removed when a good one is saved)
  * KEY = the UTME number when the student has one (it never changes), else the
  * matric number; slashes become underscores.
  */
@@ -87,6 +88,18 @@ async function signedPhoto(d: Db, st: { matric_number: string; utme_reg_no: stri
   return data?.find((s) => s.signedUrl && !s.error)?.signedUrl ?? null;
 }
 
+/** The student's picture link (null = none) and whether the lecturer asked for a new one. */
+async function photoState(d: Db, st: { matric_number: string; utme_reg_no: string | null }): Promise<{ url: string | null; reverify: boolean }> {
+  const keys = photoKeys(st.matric_number, st.utme_reg_no);
+  const paths = [...keys.map((k) => `photos/${k}.jpg`), ...keys.map((k) => `flags/${k}.json`)];
+  const { data } = await d.storage.from(BUCKET).createSignedUrls(paths, 60 * 60);
+  const there = (data ?? []).filter((s) => s.signedUrl && !s.error);
+  return {
+    url: there.find((s) => (s.path ?? "").startsWith("photos/"))?.signedUrl ?? null,
+    reverify: there.some((s) => (s.path ?? "").startsWith("flags/")),
+  };
+}
+
 const euclid = (a: number[], b: number[]) => Math.sqrt(a.reduce((s, v, i) => s + (v - b[i]) ** 2, 0));
 
 export type SavePhotoResult = { ok: true; url: string | null; score: number } | { ok: false; reason: PhotoReject };
@@ -147,6 +160,8 @@ export const saveProfilePhoto = createServerFn({ method: "POST" })
     await store.upload(`meta/${key}.json`, new TextEncoder().encode(JSON.stringify({ at: new Date().toISOString(), score })), { contentType: "application/json", upsert: true });
     // An older picture saved under the other number would otherwise shadow this one
     if (other) await store.remove([`photos/${other}.jpg`, `meta/${other}.json`]).catch(() => null);
+    // A good new photo answers the lecturer's request for one
+    await store.remove([key, other].filter(Boolean).map((k) => `flags/${k}.json`)).catch(() => null);
     const { data: signed } = await store.createSignedUrl(`photos/${key}.jpg`, 60 * 60);
     return { ok: true, url: signed?.signedUrl ?? null, score };
   });
@@ -179,43 +194,82 @@ export const matchProfilePhoto = createServerFn({ method: "POST" })
 /** The student's own picture (their registered phone only). has=false when they haven't added one. */
 export const myProfilePhoto = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ id: z.string().trim().min(5).max(40), device: z.string().trim().min(1).max(80) }).parse(d))
-  .handler(async ({ data }): Promise<{ ok: true; has: boolean; url: string | null } | { ok: false; reason: "not_found" | "wrong_phone" | "error" }> => {
+  .handler(async ({ data }): Promise<{ ok: true; has: boolean; url: string | null; reverify: boolean } | { ok: false; reason: "not_found" | "wrong_phone" | "error" }> => {
     const d = await db();
     if (!d) return { ok: false, reason: "error" };
     const st = await findStudent(d, data.id);
     if (st === "error") return { ok: false, reason: "error" };
     if (!st) return { ok: false, reason: "not_found" };
     if (!st.device_id || st.device_id !== data.device) return { ok: false, reason: "wrong_phone" };
-    const url = await signedPhoto(d, st);
-    return { ok: true, has: !!url, url };
+    const { url, reverify } = await photoState(d, st);
+    return { ok: true, has: !!url, url, reverify };
   });
 
 /** Has this number got a profile picture? Yes/no only, to decide what to ask for in Check my profile. */
 export const profilePhotoStatus = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ id: z.string().trim().min(5).max(40) }).parse(d))
-  .handler(async ({ data }): Promise<{ ok: true; has: boolean } | { ok: false }> => {
+  .handler(async ({ data }): Promise<{ ok: true; has: boolean; reverify: boolean } | { ok: false }> => {
     const d = await db();
     if (!d) return { ok: false };
     const st = await findStudent(d, data.id);
     if (!st || st === "error") return { ok: false };
-    return { ok: true, has: !!(await signedPhoto(d, st)) };
+    const { url, reverify } = await photoState(d, st);
+    return { ok: true, has: !!url, reverify };
   });
 
 /** Lecturer: the keys of every student with a profile picture (for the count and "missing" filter). */
 export const listProfilePhotos = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ accessToken: z.string().min(20).max(4000) }).parse(d))
-  .handler(async ({ data }): Promise<{ ok: true; keys: string[] } | { ok: false; reason: "not_lecturer" | "not_configured" }> => {
+  .handler(async ({ data }): Promise<{ ok: true; keys: string[]; flagged: string[] } | { ok: false; reason: "not_lecturer" | "not_configured" }> => {
     if (!(await isLecturer(data.accessToken))) return { ok: false, reason: "not_lecturer" };
     const d = await db();
     if (!d) return { ok: false, reason: "not_configured" };
-    const keys: string[] = [];
-    for (let offset = 0; ; offset += 1000) {
-      const { data: files, error } = await d.storage.from(BUCKET).list("photos", { limit: 1000, offset });
-      if (error) return { ok: false, reason: "not_configured" };
-      for (const f of files ?? []) if (f.name.endsWith(".jpg")) keys.push(f.name.slice(0, -4));
-      if (!files || files.length < 1000) break;
+    const names = async (folder: string, ext: string): Promise<string[] | null> => {
+      const out: string[] = [];
+      for (let offset = 0; ; offset += 1000) {
+        const { data: files, error } = await d.storage.from(BUCKET).list(folder, { limit: 1000, offset });
+        if (error) return null;
+        for (const f of files ?? []) if (f.name.endsWith(ext)) out.push(f.name.slice(0, -ext.length));
+        if (!files || files.length < 1000) break;
+      }
+      return out;
+    };
+    const [keys, flagged] = await Promise.all([names("photos", ".jpg"), names("flags", ".json")]);
+    if (!keys) return { ok: false, reason: "not_configured" };
+    return { ok: true, keys, flagged: flagged ?? [] };
+  });
+
+/**
+ * Lecturer: ask students for a new profile picture (their page then shows
+ * "Re-verify"), or take the request back. The request ends by itself when the
+ * student saves a good photo.
+ */
+export const flagProfilePhotos = createServerFn({ method: "POST" })
+  .validator((d: unknown) => {
+    const who = z.object({ matric: z.string().trim().min(1).max(40), utme: z.string().max(40).nullable().optional() });
+    return z.object({
+      accessToken: z.string().min(20).max(4000),
+      ask: z.array(who.extend({ reason: z.string().max(40) })).max(200).default([]),
+      clear: z.array(who).max(200).default([]),
+    }).parse(d);
+  })
+  .handler(async ({ data }): Promise<{ ok: true; asked: number; cleared: number } | { ok: false; reason: "not_lecturer" | "not_configured" | "error" }> => {
+    if (!(await isLecturer(data.accessToken))) return { ok: false, reason: "not_lecturer" };
+    const d = await db();
+    if (!d) return { ok: false, reason: "not_configured" };
+    const store = d.storage.from(BUCKET);
+    let asked = 0;
+    for (const a of data.ask) {
+      const key = photoKeys(a.matric, a.utme ?? null)[0];
+      if (!key) continue;
+      const body = new TextEncoder().encode(JSON.stringify({ at: new Date().toISOString(), reason: a.reason }));
+      const { error } = await store.upload(`flags/${key}.json`, body, { contentType: "application/json", upsert: true });
+      if (error) return { ok: false, reason: "error" };
+      asked++;
     }
-    return { ok: true, keys };
+    const gone = data.clear.flatMap((c) => photoKeys(c.matric, c.utme ?? null).map((k) => `flags/${k}.json`));
+    if (gone.length) { const { error } = await store.remove(gone); if (error) return { ok: false, reason: "error" }; }
+    return { ok: true, asked, cleared: data.clear.length };
   });
 
 /** Lecturer: view links for these students' pictures (missing ones are left out). */

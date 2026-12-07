@@ -7,7 +7,7 @@ import { fetchSettingsFromSupabase, loadSettings } from "@/lib/attendance-store"
 import { preparePhoto, PREPARE_ERROR, REJECT, type PhotoReject } from "@/lib/profile-photo";
 import { checkPhotoQuality, PHOTO_ISSUE } from "@/lib/profile-photo-quality";
 import { preloadFaceModels } from "@/lib/face";
-import { saveProfilePhoto } from "@/lib/profile-photo-server";
+import { profilePhotoStatus, saveProfilePhoto } from "@/lib/profile-photo-server";
 
 const primary = "h-[52px] w-full rounded-full bg-foreground text-base font-semibold text-background hover:bg-foreground/85";
 
@@ -20,6 +20,40 @@ export function usePhotoRequired(): boolean {
     return () => { alive = false; };
   }, []);
   return required;
+}
+
+/**
+ * Shown on a registered student's pages while they have no good profile
+ * picture: none yet, or the lecturer asked for a new one. Nothing is shown
+ * when all is well or when the answer can't be read.
+ */
+export function PhotoReminder({ id, className = "" }: { id: string | null | undefined; className?: string }) {
+  const [need, setNeed] = useState<"add" | "reverify" | null>(null);
+  // With "Profile picture required" switched off, only a lecturer's own request is shown
+  const required = usePhotoRequired();
+  useEffect(() => {
+    let alive = true;
+    setNeed(null);
+    const n = (id ?? "").trim();
+    if (n.length < 5) return;
+    profilePhotoStatus({ data: { id: n } }).then((r) => {
+      if (alive && r.ok) setNeed(r.reverify ? "reverify" : r.has ? null : "add");
+    }, () => {});
+    return () => { alive = false; };
+  }, [id]);
+  if (!need || !id || (need === "add" && !required)) return null;
+  return (
+    <Link to="/profile-photo" search={{ id: id.trim().toUpperCase() }} data-testid="photo-reminder"
+      className={`flex items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-left text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100 ${className}`}>
+      <span>
+        <strong className="block text-[15px]">Re-verify your profile picture</strong>
+        {need === "reverify"
+          ? "Your picture isn't clear enough. Add a new one: your face straight, in good light, then a quick face scan."
+          : "You haven't added a profile picture yet. Add a clear photo of your face, then a quick face scan."}
+      </span>
+      <span className="shrink-0 rounded-full bg-amber-900 px-3 py-1.5 text-xs font-semibold text-amber-50 dark:bg-amber-200 dark:text-amber-950">Re-verify</span>
+    </Link>
+  );
 }
 
 /** Choose the picture: take one now or pick from the gallery, see it, then confirm. */

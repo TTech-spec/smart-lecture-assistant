@@ -16,7 +16,8 @@ import {
 } from "@/lib/student-import";
 import { fetchDrivePhoto } from "@/lib/drive-server";
 import { setStudentPhoto, useStudentPhoto } from "@/lib/student-photos";
-import { hasProfilePhoto, useProfilePhoto, useProfilePhotoKeys } from "@/lib/profile-photos-admin";
+import { askForNewPhoto, auditProfilePhotos, hasProfilePhoto, useProfilePhoto, useProfilePhotoKeys } from "@/lib/profile-photos-admin";
+import { PHOTO_ISSUE } from "@/lib/profile-photo-quality";
 import { makeMatcher, personInFileName, readPicked, type Match, type PhotoEntry } from "@/lib/photo-zip";
 import { supabase } from "@/lib/supabase";
 
@@ -25,7 +26,7 @@ export const Route = createFileRoute("/admin/students")({
   component: StudentsPage,
 });
 
-type Filter = "all" | "no_matric" | "by_student" | "no_face" | "mismatch" | "no_photo";
+type Filter = "all" | "no_matric" | "by_student" | "no_face" | "mismatch" | "no_photo" | "reverify";
 
 const NO_DEPT = "__none__";
 /** "Computer  Science " and "computer science" are the same department. */
@@ -42,7 +43,9 @@ function StudentsPage() {
   const [panel, setPanel] = useState<"import" | "matric" | "photos" | "faces" | null>(null);
   // Profile pictures (proven with a live scan): re-read with every refresh
   const [photoReload, setPhotoReload] = useState(0);
-  const photoKeys = useProfilePhotoKeys(photoReload);
+  const photoLists = useProfilePhotoKeys(photoReload);
+  const photoKeys = photoLists?.keys ?? null;
+  const [audit, setAudit] = useState<{ done: number; total: number } | null>(null);
 
   async function load() {
     setLoading(true);
@@ -89,7 +92,23 @@ function StudentsPage() {
   // Check faces: no face yet, or a face read from a photo the lecturer uploaded
   const mismatch = students.filter((s) => s.faceSource === "mismatch");
   const noPhoto = photoKeys ? students.filter((s) => !hasProfilePhoto(photoKeys, s.matricNumber, s.utmeRegNo)) : [];
+  const reverify = photoLists ? students.filter((s) => hasProfilePhoto(photoLists.flagged, s.matricNumber, s.utmeRegNo)) : [];
   const toCheck = students;
+
+  /** Look at every saved profile picture and ask for a new one where it isn't good enough. */
+  async function checkPictures() {
+    if (!photoKeys || audit) return;
+    const withPhoto = students.filter((s) => hasProfilePhoto(photoKeys, s.matricNumber, s.utmeRegNo)).map((s) => ({ matric: s.matricNumber, utme: s.utmeRegNo || null }));
+    if (!withPhoto.length) { toast.info("No student has added a profile picture yet. Students without one are already asked for it."); return; }
+    setAudit({ done: 0, total: withPhoto.length });
+    const r = await auditProfilePhotos(withPhoto, (done, total) => setAudit({ done, total })).catch(() => null);
+    setAudit(null);
+    setPhotoReload((n) => n + 1);
+    if (!r) return toast.error("We couldn't finish checking the pictures. Check your internet and try again.");
+    if (r.bad.length) { toast.success(`Checked ${r.checked} pictures. ${r.bad.length} ${r.bad.length === 1 ? "is" : "are"} not good enough: ${r.bad.length === 1 ? "that student is" : "those students are"} now asked to re-verify.`); setFilter("reverify"); }
+    else toast.success(`Checked ${r.checked} pictures. All are good.`);
+    if (r.unread) toast.info(`${r.unread} could not be opened and were left as they are.`);
+  }
   // Departments as typed on the list, grouped ignoring case and extra spaces
   const departments = useMemo(() => {
     const m = new Map<string, { label: string; n: number }>();
@@ -110,7 +129,7 @@ function StudentsPage() {
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const base = filter === "no_matric" ? noMatric : filter === "by_student" ? byStudent : filter === "no_face" ? noFace : filter === "mismatch" ? mismatch : filter === "no_photo" ? noPhoto : students;
+    const base = filter === "no_matric" ? noMatric : filter === "by_student" ? byStudent : filter === "no_face" ? noFace : filter === "mismatch" ? mismatch : filter === "no_photo" ? noPhoto : filter === "reverify" ? reverify : students;
     return base.filter((st) =>
       (!dept || (dept === NO_DEPT ? !deptKey(st.department) : deptKey(st.department) === dept))
       && (!gender || (st.gender || "") === gender)
@@ -189,6 +208,10 @@ function StudentsPage() {
         <p className="mt-4 text-sm text-muted-foreground">
           <Camera className="mr-1.5 inline h-4 w-4 align-[-3px] text-primary" />
           <strong className="text-foreground">Profile pictures: {students.length - noPhoto.length} of {students.length}</strong> students, each proven with a live face scan.
+          {reverify.length > 0 && <> <strong className="text-amber-700 dark:text-amber-400">{reverify.length} asked to re-verify.</strong></>}
+          <Button type="button" variant="outline" size="sm" className="ml-3 h-8 rounded-full align-middle" onClick={checkPictures} disabled={!!audit}>
+            {audit ? <><Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Checking {audit.done} of {audit.total}…</> : <><ScanFace className="mr-1.5 h-3.5 w-3.5" /> Check profile pictures</>}
+          </Button>
         </p>
       )}
       <div className="mt-5 grid gap-3 lg:grid-cols-3">
@@ -198,7 +221,7 @@ function StudentsPage() {
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-2">
-        {([["all", `All (${students.length})`], ["no_matric", `No matric yet (${noMatric.length})`], ["by_student", `Added by student (${byStudent.length})`], ["no_face", `No face yet (${noFace.length})`], ...(mismatch.length ? [["mismatch", `Face didn't match (${mismatch.length})`]] : []), ...(photoKeys ? [["no_photo", `No profile picture (${noPhoto.length})`]] : [])] as [Filter, string][]).map(([k, label]) => (
+        {([["all", `All (${students.length})`], ["no_matric", `No matric yet (${noMatric.length})`], ["by_student", `Added by student (${byStudent.length})`], ["no_face", `No face yet (${noFace.length})`], ...(mismatch.length ? [["mismatch", `Face didn't match (${mismatch.length})`]] : []), ...(photoKeys ? [["no_photo", `No profile picture (${noPhoto.length})`]] : []), ...(reverify.length ? [["reverify", `Asked to re-verify (${reverify.length})`]] : [])] as [Filter, string][]).map(([k, label]) => (
           <button key={k} type="button" onClick={() => setFilter(k)} aria-pressed={filter === k}
             className={`h-9 rounded-full px-3.5 text-sm ${filter === k ? "bg-foreground font-semibold text-background" : "border bg-card"}`}>{label}</button>
         ))}
@@ -252,7 +275,7 @@ function StudentsPage() {
         <section className="mt-6">
           <p className="text-sm font-semibold text-amber-700 dark:text-amber-400">Reset requested ({resets.length})</p>
           <div className="mt-2 divide-y rounded-xl border bg-card">
-            {resets.map((st) => <Row key={st.matricNumber} st={st} onReset={reset} onChanged={load} label="Approve reset" />)}
+            {resets.map((st) => <Row key={st.matricNumber} st={st} onReset={reset} onChanged={load} asked={!!photoLists && hasProfilePhoto(photoLists.flagged, st.matricNumber, st.utmeRegNo)} onPhotoAsked={() => setPhotoReload((n) => n + 1)} label="Approve reset" />)}
           </div>
         </section>
       )}
@@ -270,7 +293,7 @@ function StudentsPage() {
           </div>
         ) : (
           <div className="divide-y rounded-xl border bg-card">
-            {filtered.filter((s) => s.status !== "reset_requested").map((st) => <Row key={st.matricNumber} st={st} onReset={reset} onChanged={load} label="Remove" />)}
+            {filtered.filter((s) => s.status !== "reset_requested").map((st) => <Row key={st.matricNumber} st={st} onReset={reset} onChanged={load} asked={!!photoLists && hasProfilePhoto(photoLists.flagged, st.matricNumber, st.utmeRegNo)} onPhotoAsked={() => setPhotoReload((n) => n + 1)} label="Remove" />)}
           </div>
         )}
       </section>
@@ -384,7 +407,18 @@ function Tag({ st }: { st: StudentProfile }) {
   return <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${cls}`}>{text}</span>;
 }
 
-function Row({ st, onReset, onChanged, label }: { st: StudentProfile; onReset: (s: StudentProfile) => void; onChanged: () => void; label: string }) {
+function Row({ st, onReset, onChanged, label, asked, onPhotoAsked }: { st: StudentProfile; onReset: (s: StudentProfile) => void; onChanged: () => void; label: string; asked: boolean; onPhotoAsked: () => void }) {
+  const [asking, setAsking] = useState(false);
+  /** Ask this student for a new profile picture, or take the request back. */
+  async function askPhoto(on: boolean) {
+    setAsking(true);
+    const who = { matric: st.matricNumber, utme: st.utmeRegNo || null };
+    const ok = await askForNewPhoto(on ? [{ ...who, reason: "lecturer" }] : [], on ? [] : [who]).catch(() => false);
+    setAsking(false);
+    if (!ok) return toast.error("We couldn't save that. Check your internet and try again.");
+    toast.success(on ? `${st.fullName.split(" ")[0]} will be asked to re-verify their profile picture.` : "Request taken back.");
+    onPhotoAsked();
+  }
   const [open, setOpen] = useState(false);
   const shownPhoto = useStudentPhoto(st.matricNumber, open);
   const profilePhoto = useProfilePhoto(st.matricNumber, st.utmeRegNo, open);
@@ -438,8 +472,14 @@ function Row({ st, onReset, onChanged, label }: { st: StudentProfile; onReset: (
               : <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border-2 border-dashed text-muted-foreground">{profilePhoto === undefined ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-5 w-5" />}</div>}
             <div>
               <p className="text-xs text-muted-foreground">Profile picture</p>
-              <p className="font-medium">{profilePhoto ? "Added, proven with a live face scan" : profilePhoto === undefined ? "Loading…" : "Not added yet"}</p>
-              {profilePhoto === null && <p className="text-xs text-muted-foreground">They can add it from the home page: Profile picture.</p>}
+              <p className="font-medium">{asked ? "Asked to re-verify" : profilePhoto ? "Added, proven with a live face scan" : profilePhoto === undefined ? "Loading…" : "Not added yet"}</p>
+              {asked && <p className="text-xs text-amber-700 dark:text-amber-400">Their page shows "Re-verify your profile picture" until they add a good one.</p>}
+              {!asked && profilePhoto === null && <p className="text-xs text-muted-foreground">Their page already asks them to add it.</p>}
+              {(asked || profilePhoto) && (
+                <Button type="button" variant="outline" size="sm" className="mt-2 h-8 rounded-full" disabled={asking} onClick={() => askPhoto(!asked)}>
+                  {asking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : asked ? "Take the request back" : "Ask for a new photo"}
+                </Button>
+              )}
             </div>
           </div>
           <Detail k="UTME reg number" v={st.utmeRegNo || "—"} mono />

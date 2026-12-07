@@ -123,7 +123,7 @@ async function lookupWithFace(id: string): Promise<ProfileCheckResult | null> {
     profilePhotoStatus({ data: { id: p.key } }).catch(() => null),
   ]);
   if (face?.ok && face.face === "confirm") p.faceFromUpload = true;
-  if (photo?.ok) p.hasPhoto = photo.has;
+  if (photo?.ok) p.hasPhoto = photo.has && !photo.reverify; // asked for a new one = not done yet
   return p;
 }
 

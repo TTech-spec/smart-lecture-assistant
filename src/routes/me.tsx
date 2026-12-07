@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { useEffect, useState } from "react";
+import { PhotoReminder } from "@/components/ProfilePhoto";
 import { ArrowLeft, Camera, CheckCircle2, Clock, Loader2, Lock, MapPin, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -77,6 +78,7 @@ function MyAttendancePage() {
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Show"}
           </Button>
         </form>
+        <PhotoReminder id={lookedUp} className="mt-5" />
 
         {error && <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">{error}</p>}
 

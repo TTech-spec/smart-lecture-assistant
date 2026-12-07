@@ -28,6 +28,8 @@ function ProfilePhotoPage() {
   const [id, setId] = useState(fromLink || getRegisteredMatric() || "");
   const [student, setStudent] = useState<StudentProfile | null>(null);
   const [current, setCurrent] = useState<string | null>(null);
+  /** The lecturer asked for a new picture */
+  const [reverify, setReverify] = useState(false);
   const [step, setStep] = useState<"number" | "current" | "flow">("number");
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +49,7 @@ function ProfilePhotoPage() {
       if (!mine.ok) return setError(FIND_ERROR[mine.reason]);
       setStudent(p);
       preloadFaceModels({ strong: true });
+      setReverify(mine.reverify);
       if (mine.has) { setCurrent(mine.url); setStep("current"); }
       else setStep("flow");
     } catch {
@@ -78,12 +81,12 @@ function ProfilePhotoPage() {
 
           {step === "current" && (
             <div className="flex flex-grow flex-col">
-              <h1 className="font-display text-[28px] font-bold leading-8 tracking-tight">{first ? `${first}, you` : "You"} already have a profile picture</h1>
+              <h1 className="font-display text-[28px] font-bold leading-8 tracking-tight">{reverify ? "Re-verify your profile picture" : `${first ? `${first}, you` : "You"} already have a profile picture`}</h1>
               {current && <img src={current} alt="Your profile picture" className="mx-auto mt-8 h-40 w-40 rounded-full object-cover ring-4 ring-primary/30" />}
-              <p className="mt-6 text-center text-sm text-muted-foreground">You can change it. The new photo goes through the same live-scan check.</p>
+              <p className={`mt-6 text-center text-sm ${reverify ? "font-medium text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`}>{reverify ? "This picture isn't clear enough. Add a new one: only you, face straight, looking at the camera, in good light." : "You can change it. The new photo goes through the same live-scan check."}</p>
               <div className="flex-grow" />
-              <Button className="mt-8 h-[52px] w-full rounded-full bg-foreground text-base font-semibold text-background hover:bg-foreground/85" onClick={() => setStep("flow")}>Change my photo</Button>
-              <Button asChild variant="ghost" className="mt-2 h-12 w-full rounded-full text-base"><Link to="/">Keep this one</Link></Button>
+              <Button className="mt-8 h-[52px] w-full rounded-full bg-foreground text-base font-semibold text-background hover:bg-foreground/85" onClick={() => setStep("flow")}>{reverify ? "Add a new photo" : "Change my photo"}</Button>
+              {!reverify && <Button asChild variant="ghost" className="mt-2 h-12 w-full rounded-full text-base"><Link to="/">Keep this one</Link></Button>}
             </div>
           )}
 

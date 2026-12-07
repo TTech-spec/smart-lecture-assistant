@@ -4,6 +4,7 @@ import {
   MapPin, ShieldCheck, Clock, Sparkles,
   FileQuestion, KeyRound, X, UserPlus, ArrowRight, Check, Menu, Plus, ScanFace, IdCard } from "lucide-react";
 import { ProfileCheck } from "@/components/ProfileCheck";
+import { PhotoReminder } from "@/components/ProfilePhoto";
 import { Button } from "@/components/ui/button";
 import studentWoman from "@/assets/creator-woman.jpg";
 import studentMan from "@/assets/creator-man.jpg";
@@ -11,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { motion, AnimatePresence, MotionConfig, animate as animateValue, useInView, type Variants } from "framer-motion";
 import * as THREE from "three";
 import { toast } from "sonner";
-import { getActiveTest, loadSettings, lookupStudentRemote, hasUsedClassCode, markClassCodeUsed, findStudentByMatric, updateStudentClassCode, generateStudentClassCode, getStudentCode, claimClassCode, fetchActiveTestFromSupabase, fetchSettingsFromSupabase, pollActiveTest, type TestConfig, type AdminSettings } from "@/lib/attendance-store";
+import { getRegisteredMatric, getActiveTest, loadSettings, lookupStudentRemote, hasUsedClassCode, markClassCodeUsed, findStudentByMatric, updateStudentClassCode, generateStudentClassCode, getStudentCode, claimClassCode, fetchActiveTestFromSupabase, fetchSettingsFromSupabase, pollActiveTest, type TestConfig, type AdminSettings } from "@/lib/attendance-store";
 import { supabase } from "@/lib/supabase";
 
 export const Route = createFileRoute("/")({
@@ -196,6 +197,9 @@ function CountUp({ to }: { to: number }) {
 }
 
 function Landing() {
+  // The number registered on this phone (read after the page loads, never on the server)
+  const [myMatric, setMyMatric] = useState<string | null>(null);
+  useEffect(() => { setMyMatric(getRegisteredMatric()); }, []);
   const [activeTest, setActiveTest] = useState<TestConfig | null>(() => getActiveTest());
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeFeature, setActiveFeature] = useState("Live GPS check");
@@ -392,6 +396,7 @@ function Landing() {
               )}
             </motion.div>
             {profileOpen && <ProfileCheck onClose={() => setProfileOpen(false)} />}
+            <PhotoReminder id={myMatric} className="mt-4 max-w-md" />
             {activeTest && (activeTest.courseCode || activeTest.title) && (
               <p className="mt-3 text-sm text-muted-foreground"><span className="font-medium text-primary">{activeTest.courseCode}</span> — {activeTest.title} is now open</p>
             )}

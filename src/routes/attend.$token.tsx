@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { studentError } from "@/lib/friendly-error";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PhotoReminder } from "@/components/ProfilePhoto";
 import {
   CheckCircle2, XCircle, Loader2, ArrowLeft, ArrowRight, MapPin, ChevronDown, KeyRound, Copy, RotateCcw,
   ScanFace, IdCard, X,
@@ -669,6 +670,8 @@ function AttendTokenPage() {
               has been recorded via "{(link as AttendanceLink).title}".
             </p>
           </div>
+
+          <PhotoReminder id={form.matricNumber} className="mt-6" />
 
           {/* Class code reveal — only shown if the link had assignClassCode=true */}
           {assignedCode && (
