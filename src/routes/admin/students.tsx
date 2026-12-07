@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  defaultSettings, deleteStudent, deleteStudents, fetchSettingsFromSupabase, fetchStudents, importStudents, loadSettings, matricErrorText, saveSettings, saveStudentPhoto, setMatricNumbers, fetchStudentsChangedSince, fetchStudentPhotoMap, saveStudentDescriptor, clearUploadedFace, clearFaces,
+  defaultSettings, deleteStudent, deleteStudents, fetchSettingsFromSupabase, fetchStudents, importStudents, loadSettings, matricErrorText, saveSettingsLocal, saveStudentPhoto, setMatricNumbers, fetchStudentsChangedSince, fetchStudentPhotoMap, saveStudentDescriptor, clearUploadedFace, clearFaces,
   type AdminSettings, type ImportStudent, type MatricProblem, type StudentProfile,
 } from "@/lib/attendance-store";
 import {
@@ -20,6 +20,7 @@ import { askForNewPhoto, auditProfilePhotos, hasProfilePhoto, useProfilePhoto, u
 import { PHOTO_ISSUE } from "@/lib/profile-photo-quality";
 import { makeMatcher, personInFileName, readPicked, type Match, type PhotoEntry } from "@/lib/photo-zip";
 import { supabase } from "@/lib/supabase";
+import { getLiveSwitches, setLiveSwitch, type LiveSwitches } from "@/lib/live-switches";
 
 export const Route = createFileRoute("/admin/students")({
   head: () => ({ meta: [{ title: "Students — Attendly" }] }),
@@ -311,6 +312,9 @@ type SwitchKey = "profileCheckEnabled" | "registrationEnabled" | "profilePhotoRe
 const readSwitch = (s: Partial<AdminSettings> | null | undefined, key: SwitchKey) =>
   key === "profileCheckEnabled" ? s?.profileCheckEnabled === true : s?.[key] !== false;
 
+const fromServer = (sw: LiveSwitches, key: SwitchKey) =>
+  key === "profileCheckEnabled" ? sw.profile : key === "registrationEnabled" ? sw.register : sw.photoRequired;
+
 const SWITCH_TEXT: Record<SwitchKey, { title: string; on: string; off: string; toastOn: string; toastOff: string; icon: typeof IdCard; tour: string }> = {
   profileCheckEnabled: {
     title: "Check my profile", icon: IdCard, tour: "students-profile-check-toggle",
@@ -347,6 +351,9 @@ function SettingSwitch({ setting }: { setting: SwitchKey }) {
   useEffect(() => {
     let alive = true;
     const read = async () => {
+      // What is really in the database (read by the server), not this device's copy
+      const sw = await getLiveSwitches().catch(() => null);
+      if (sw?.ok) { if (alive) setOn(fromServer(sw, setting)); return; }
       const remote = await fetchSettingsFromSupabase();
       if (alive) setOn(readSwitch(remote ?? loadSettings(), setting));
     };
@@ -366,11 +373,17 @@ function SettingSwitch({ setting }: { setting: SwitchKey }) {
     if (setting === "registrationEnabled" && !next && !(await askConfirm("Close registration? New students won't be able to register until you turn it back on. Students already registered can still check in.", { okText: "Close registration" }))) return;
     setBusy(true);
     try {
-      // Start from the database copy so no other setting is overwritten with an old value
-      const remote = await fetchSettingsFromSupabase();
-      const base = { ...defaultSettings, ...loadSettings(), ...(remote ?? {}) };
-      saveSettings({ ...base, [setting]: next });
-      setOn(next);
+      // The server saves it and reads it back, so "Active" here means students really get it
+      const { data: auth } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
+      const token = auth.session?.access_token;
+      if (!token) { toast.error("Your sign-in has expired. Sign in again, then change it."); return; }
+      const saved = await setLiveSwitch({ data: { accessToken: token, setting, value: next } });
+      if (!saved.ok) { toast.error(saved.reason === "not_lecturer" ? "Your sign-in has expired. Sign in again, then change it." : "Couldn't save it to the database. Try again."); return; }
+      const now = fromServer(saved, setting);
+      // Only this one switch changes, and only on the server: nothing else can be overwritten
+      saveSettingsLocal({ ...defaultSettings, ...loadSettings(), [setting]: now });
+      setOn(now);
+      if (now !== next) { toast.error("The database didn't keep the change. Try again."); return; }
       toast.success(next ? t.toastOn : t.toastOff);
     } catch (e) {
       toast.error(friendlyError(e, "Couldn't change it. Try again."));

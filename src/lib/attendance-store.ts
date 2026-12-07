@@ -445,6 +445,12 @@ export function loadSettings(): AdminSettings {
   }
 }
 
+/** Keep this device's copy in step without writing to the database (the server already saved it). */
+export function saveSettingsLocal(s: AdminSettings) {
+  localStorage.setItem(SET_KEY, JSON.stringify(s));
+  window.dispatchEvent(new Event("att:settings"));
+}
+
 export function saveSettings(s: AdminSettings) {
   localStorage.setItem(SET_KEY, JSON.stringify(s));
   window.dispatchEvent(new Event("att:settings"));

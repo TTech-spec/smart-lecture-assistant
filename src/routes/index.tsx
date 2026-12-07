@@ -15,6 +15,7 @@ import * as THREE from "three";
 import { toast } from "sonner";
 import { getRegisteredMatric, getActiveTest, loadSettings, lookupStudentRemote, hasUsedClassCode, markClassCodeUsed, findStudentByMatric, updateStudentClassCode, generateStudentClassCode, getStudentCode, claimClassCode, fetchActiveTestFromSupabase, fetchSettingsFromSupabase, pollActiveTest, type TestConfig, type AdminSettings } from "@/lib/attendance-store";
 import { supabase } from "@/lib/supabase";
+import { getLiveSwitches } from "@/lib/live-switches";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -244,16 +245,23 @@ function Landing() {
     let retry: ReturnType<typeof setTimeout> | null = null;
     let fails = 0;
     const pollSettings = async () => {
-      const remote = await fetchSettingsFromSupabase();
-      if (!remote) {
+      // The server reads the switches with its own key, so the answer is the
+      // same on every phone; the phone's own read is the fallback.
+      const apply = (profile: boolean, register: boolean) => {
+        fails = 0;
+        try { localStorage.setItem(LIVE_SWITCHES_KEY, JSON.stringify({ profile, register })); } catch { /* private mode */ }
+        setProfileOn(profile);
+        setRegisterOn(register);
+      };
+      const direct = fetchSettingsFromSupabase();
+      const sw = await getLiveSwitches().then((r) => (r.ok ? r : null)).catch(() => null);
+      if (sw) apply(sw.profile, sw.register); // shown at once, without waiting for the phone's own read
+      const remote = await direct;
+      if (!sw && remote) apply(remote.profileCheckEnabled === true, remote.registrationEnabled !== false);
+      if (!sw && !remote) {
         // Weak network or a busy database: try again soon instead of waiting a minute
         if (fails < 6 && !retry) retry = setTimeout(() => { retry = null; pollSettings(); }, Math.min(20_000, 2_000 * 2 ** fails++));
-        return;
       }
-      fails = 0;
-      try { localStorage.setItem(LIVE_SWITCHES_KEY, JSON.stringify({ profile: remote.profileCheckEnabled === true, register: remote.registrationEnabled !== false })); } catch { /* private mode */ }
-      if (remote) setProfileOn(remote.profileCheckEnabled === true);
-      if (remote) setRegisterOn(remote.registrationEnabled !== false);
       if (remote) {
         setSettings((current) => {
           const remoteStr = JSON.stringify(remote);
