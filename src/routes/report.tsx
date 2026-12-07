@@ -322,17 +322,32 @@ function ThreadView({ file, linkKey, onBack }: { file: string; linkKey?: string;
   const [thread, setThread] = useState<ReportThread | null>(null);
   const [missing, setMissing] = useState(false);
   const opened = useRef(false);
+  const lastChange = useRef(Date.now());
 
   const load = useCallback(async () => {
     // The link from the lecturer opens the chat on this phone once; after that this phone is remembered
     const r = await myThread({ data: { deviceId: getDeviceId(), file, key: opened.current ? undefined : linkKey } }).catch(() => null);
-    if (r?.ok) { opened.current = true; setThread(r.thread); try { localStorage.setItem("att.report.has", "1"); } catch { /* private mode */ } }
+    if (r?.ok) {
+      opened.current = true;
+      // Keep what is on screen unless something changed (picture links are new on every read)
+      setThread((old) => {
+        const same = old && old.messages.length === r.thread.messages.length && old.status === r.thread.status;
+        if (!same) lastChange.current = Date.now();
+        return same ? old : r.thread;
+      }); try { localStorage.setItem("att.report.has", "1"); } catch { /* private mode */ }
+    }
     else if (r && r.reason === "not_found") setMissing(true);
   }, [file, linkKey]);
   useEffect(() => {
     load();
     // New replies show up while the page is open
-    const t = setInterval(() => { if (document.visibilityState === "visible") load(); }, 15_000);
+    // Checked every 3 seconds while the chat is active, every 10 once it has been quiet for 5 minutes
+    let n = 0;
+    const t = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      n++;
+      if (Date.now() - lastChange.current < 5 * 60_000 || n % 3 === 0) load();
+    }, 3_300);
     const back = () => { if (document.visibilityState === "visible") load(); };
     document.addEventListener("visibilitychange", back);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", back); };
@@ -340,7 +355,7 @@ function ThreadView({ file, linkKey, onBack }: { file: string; linkKey?: string;
 
   async function send(text: string, images: string[]) {
     const r = await studentMessage({ data: { deviceId: getDeviceId(), file, text, images: images.length ? images : undefined } }).catch(() => null);
-    if (r?.ok) { setThread(r.thread); return true; }
+    if (r?.ok) { lastChange.current = Date.now(); setThread(r.thread); return true; }
     toast.error(r && r.reason === "too_many" ? "Slow down a little, then send again." : "Not sent. Check your internet and try again.");
     return false;
   }

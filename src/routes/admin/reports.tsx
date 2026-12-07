@@ -114,7 +114,7 @@ function ReportsPage() {
   useEffect(() => { setThreads(null); setSelected(follow.current); follow.current = null; load(tab); }, [tab, load]);
   // New student messages show up without refreshing
   useEffect(() => {
-    const t = setInterval(() => { if (document.visibilityState === "visible") load(tab, true); }, 30_000);
+    const t = setInterval(() => { if (document.visibilityState === "visible") load(tab, true); }, 12_000);
     return () => clearInterval(t);
   }, [tab, load]);
 
@@ -245,7 +245,7 @@ function Conversation({ file, onBack, onChanged }: { file: string; onBack: () =>
   }, [file]);
   useEffect(() => {
     load();
-    const timer = setInterval(() => { if (document.visibilityState === "visible") load(true); }, 15_000);
+    const timer = setInterval(() => { if (document.visibilityState === "visible") load(true); }, 4_000);
     return () => clearInterval(timer);
   }, [load]);
   useLayoutEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [t?.messages.length]);

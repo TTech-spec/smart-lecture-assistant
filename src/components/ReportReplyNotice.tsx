@@ -23,7 +23,8 @@ export function ReportReplyNotice({ className = "" }: { className?: string }) {
     check();
     const back = () => { if (document.visibilityState === "visible") check(); };
     document.addEventListener("visibilitychange", back);
-    return () => { alive = false; document.removeEventListener("visibilitychange", back); };
+    const timer = setInterval(back, 20_000);
+    return () => { alive = false; clearInterval(timer); document.removeEventListener("visibilitychange", back); };
   }, []);
   if (!reply) return null;
   return (
