@@ -369,8 +369,8 @@ function Landing() {
             <motion.p custom={0} variants={hero} initial="hidden" animate="show" className="mb-4 flex items-center gap-2 text-[11px] font-bold tracking-widest text-muted-foreground">
               <span className="h-2 w-2 animate-pulse rounded-full bg-primary" /> EKSU · GPS-VERIFIED ATTENDANCE
             </motion.p>
-            <motion.h1 custom={0.1} variants={hero} initial="hidden" animate="show" className="font-display text-[40px] font-bold leading-[0.99] tracking-tight sm:text-6xl xl:text-7xl lg:[@media(max-height:760px)]:text-5xl lg:[@media(max-height:600px)]:text-4xl">
-              Attendance<br />that can't<br />be faked{" "}
+            <motion.h1 custom={0.1} variants={hero} initial="hidden" animate="show" className="max-w-[11ch] text-balance font-display text-[40px] font-bold leading-[1.02] tracking-tight sm:text-6xl xl:text-7xl lg:[@media(max-height:760px)]:text-5xl lg:[@media(max-height:600px)]:text-4xl">
+              Advanced Lecture Attendance Platform{" "}
               <span className="inline-flex h-9 w-9 -translate-y-1 items-center justify-center rounded-full bg-accent align-middle"><ShieldCheck className="h-5 w-5 text-primary" /></span>
             </motion.h1>
             <motion.p custom={0.2} variants={hero} initial="hidden" animate="show" className="mt-5 max-w-sm text-sm leading-relaxed text-muted-foreground lg:[@media(max-height:600px)]:mt-3 lg:[@media(max-height:600px)]:text-xs">
