@@ -7,12 +7,12 @@ export type PhotoReject =
 
 /** What the student is told, and what they should do next. */
 export const REJECT: Record<PhotoReject, { text: string; next: "photo" | "scan" | "wait" | "stop" }> = {
-  no_face_photo: { text: "We couldn't find a face in your photo. Choose a clear photo of your face, looking at the camera.", next: "photo" },
-  many_faces_photo: { text: "Your photo has more than one face. Choose a photo with only you in it.", next: "photo" },
-  small_face_photo: { text: "Your face is too small in the photo. Choose a closer photo, from the shoulders up.", next: "photo" },
-  unclear_photo: { text: "Your photo isn't clear enough. Choose a sharper, brighter photo of your face.", next: "photo" },
+  no_face_photo: { text: "We couldn't find a face in your photo. Take a clear photo of your face, looking at the camera.", next: "photo" },
+  many_faces_photo: { text: "Your photo has more than one face. Take a photo with only you in it.", next: "photo" },
+  small_face_photo: { text: "Your face is too small in the photo. Take a closer photo, from the shoulders up.", next: "photo" },
+  unclear_photo: { text: "Your photo isn't clear enough. Take a sharper, brighter photo of your face.", next: "photo" },
   no_face_scan: { text: "We couldn't read your face in the live scan. Scan again in good light, facing the camera.", next: "scan" },
-  no_match: { text: "Your photo doesn't look like the person in the live scan. Choose a recent, clear photo of yourself, facing the camera.", next: "photo" },
+  no_match: { text: "Your photo doesn't look like the person in the live scan. Take the photo again, facing the camera.", next: "photo" },
   not_you: { text: "The live scan doesn't match the face registered for this number. Scan again yourself, in good light, facing the camera.", next: "scan" },
   face_exists: { text: "This face is already registered to another student. If that's a mistake, tell your lecturer.", next: "stop" },
   server_busy: { text: "The photo checker is starting up. Wait a minute, then try again.", next: "wait" },

@@ -270,9 +270,9 @@ function RegisterPage() {
         <div className="flex-grow" />
         <div className="mt-8 flex flex-col gap-2">
           {why.next === "photo"
-            ? <Button className={primary} onClick={newPhoto}>Choose another photo</Button>
+            ? <Button className={primary} onClick={newPhoto}>Take another photo</Button>
             : <Button className={primary} onClick={() => setPhotoFail(null)}>{why.next === "wait" ? "Try again" : "Scan my face again"}</Button>}
-          {why.next !== "photo" && <Button variant="ghost" className="h-12 w-full rounded-full text-base" onClick={newPhoto}>Use a different photo</Button>}
+          {why.next !== "photo" && <Button variant="ghost" className="h-12 w-full rounded-full text-base" onClick={newPhoto}>Take a different photo</Button>}
         </div>
       </Shell>
     );

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { AlertTriangle, Camera, CheckCircle2, ImagePlus, Loader2, RotateCcw, ScanFace, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Camera, CheckCircle2, Loader2, RotateCcw, ScanFace, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FaceScan, type FaceScanResult } from "@/components/FaceScan";
 import { fetchSettingsFromSupabase, loadSettings } from "@/lib/attendance-store";
-import { preparePhoto, PREPARE_ERROR, REJECT, type PhotoReject } from "@/lib/profile-photo";
+import { REJECT, type PhotoReject } from "@/lib/profile-photo";
 import { checkPhotoQuality, PHOTO_ISSUE } from "@/lib/profile-photo-quality";
 import { preloadFaceModels } from "@/lib/face";
 import { profilePhotoStatus, saveProfilePhoto } from "@/lib/profile-photo-server";
@@ -56,7 +56,11 @@ export function PhotoReminder({ id, className = "" }: { id: string | null | unde
   );
 }
 
-/** Choose the picture: take one now or pick from the gallery, see it, then confirm. */
+/**
+ * The profile picture is taken here, live, with the phone's camera. There is
+ * no way to pick an old picture from the gallery. Each shot is checked at once
+ * (one face, straight, plain, clear) and must pass before the student goes on.
+ */
 export function PhotoPicker({ photo, onPicked, onSkip, confirmText = "Use this photo" , onConfirm }: {
   photo: string | null;
   onPicked: (photo: string | null) => void;
@@ -64,68 +68,95 @@ export function PhotoPicker({ photo, onPicked, onSkip, confirmText = "Use this p
   onSkip?: () => void;
   confirmText?: string;
 }) {
-  const camera = useRef<HTMLInputElement>(null);
-  const gallery = useRef<HTMLInputElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const stream = useRef<MediaStream | null>(null);
+  const [cam, setCam] = useState<"off" | "starting" | "on" | "blocked">("off");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** The photo just turned away, shown faded so the student sees which one it was */
-  const [refused, setRefused] = useState<string | null>(null);
 
-  // Have the face reader ready before a photo is chosen
+  // Have the face reader ready before the first shot
   useEffect(() => { preloadFaceModels(); }, []);
 
-  async function choose(files: FileList | null) {
-    const f = files?.[0];
-    if (camera.current) camera.current.value = "";
-    if (gallery.current) gallery.current.value = "";
-    if (!f) return;
-    setBusy(true); setError(null); setRefused(null);
-    onPicked(null);
+  function stop() {
+    stream.current?.getTracks().forEach((t) => t.stop());
+    stream.current = null;
+  }
+  useEffect(() => stop, []);
+
+  async function start() {
+    setError(null); onPicked(null); setCam("starting");
     try {
-      const p = await preparePhoto(f);
-      // Straight, clear, one face: checked here, before the live scan
-      const issue = await checkPhotoQuality(p);
-      if (issue === "unchecked") setError("We couldn't check this photo on your phone. Check your internet, then choose the photo again.");
-      else if (issue) { setRefused(p); setError(PHOTO_ISSUE[issue]); }
-      else onPicked(p);
+      stop();
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 960 }, height: { ideal: 1280 } }, audio: false });
+      stream.current = s;
+      setCam("on");
+    } catch {
+      setCam("blocked");
     }
-    catch (e) { setError(PREPARE_ERROR[(e as Error).message] ?? PREPARE_ERROR.not_image); }
-    finally { setBusy(false); }
+  }
+  // The <video> only exists once the camera is on: connect it then
+  useEffect(() => {
+    if (cam === "on" && video.current && stream.current) {
+      video.current.srcObject = stream.current;
+      video.current.play().catch(() => {});
+    }
+  }, [cam]);
+
+  async function shoot() {
+    const v = video.current;
+    if (!v || !v.videoWidth) return;
+    setBusy(true); setError(null);
+    try {
+      const scale = Math.min(1, 960 / Math.max(v.videoWidth, v.videoHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale);
+      c.getContext("2d")!.drawImage(v, 0, 0, c.width, c.height);
+      const p = c.toDataURL("image/jpeg", 0.85);
+      const issue = await checkPhotoQuality(p);
+      if (issue === "unchecked") setError("We couldn't check that photo on your phone. Check your internet and take it again.");
+      else if (issue) setError(PHOTO_ISSUE[issue]);
+      else { stop(); setCam("off"); onPicked(p); }
+    } catch {
+      setError("We couldn't take the photo. Try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
     <div className="flex flex-grow flex-col">
-      <input ref={camera} type="file" accept="image/*" capture="user" className="hidden" onChange={(e) => choose(e.target.files)} data-testid="photo-camera" />
-      <input ref={gallery} type="file" accept="image/*" className="hidden" onChange={(e) => choose(e.target.files)} data-testid="photo-gallery" />
-
-      <div className="mx-auto mt-2 flex h-56 w-56 items-center justify-center overflow-hidden rounded-[28px] border-2 border-dashed border-border bg-secondary/50">
-        {busy ? <div className="flex flex-col items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-6 w-6 animate-spin" />Checking your photo…</div>
-          : refused ? <img src={refused} alt="The photo that can't be used" className="h-full w-full object-cover opacity-40 grayscale" />
+      <div className="mx-auto mt-2 flex h-72 w-56 items-center justify-center overflow-hidden rounded-[28px] border-2 border-dashed border-border bg-secondary/50">
+        {cam === "on" ? <video ref={video} playsInline muted className="h-full w-full -scale-x-100 object-cover" data-testid="photo-video" />
+          : cam === "starting" ? <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           : photo ? <img src={photo} alt="Your chosen profile picture" className="h-full w-full object-cover" />
-          : <div className="flex flex-col items-center gap-2 px-6 text-center text-sm text-muted-foreground"><ImagePlus className="h-8 w-8" />No photo yet</div>}
+          : <div className="flex flex-col items-center gap-2 px-6 text-center text-sm text-muted-foreground"><Camera className="h-8 w-8" />No photo yet</div>}
       </div>
 
       <ul className="mt-5 space-y-1.5 text-[14px] leading-5 text-muted-foreground">
         <li>• Only you, looking straight at the camera, head upright</li>
-        <li>• Your whole face clear: good light, no sunglasses or face cover</li>
-        <li>• A recent photo, from the shoulders up. No side views or poses</li>
+        <li>• A plain face, like an ID card. No funny faces or poses</li>
+        <li>• Good light, no sunglasses or face cover, from the shoulders up</li>
       </ul>
-      {error && <p role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950/30 dark:text-red-300">{refused ? "This photo can't be used. " : ""}{error}</p>}
+      {cam === "blocked" && <p role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950/30 dark:text-red-300">The camera is blocked. Allow the camera for this site in your browser settings, then tap Open camera again.</p>}
+      {error && <p role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950/30 dark:text-red-300">That photo can't be used. {error}</p>}
       <p className="mt-4 flex gap-2 text-[13px] leading-[18px] text-muted-foreground">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-        Next, a quick live face scan proves the photo is you. Only your profile picture is kept, for attendance only. The live scan is not saved.
+        The photo is taken now, with your camera. Next, a quick live face scan proves it is you. Only your profile picture is kept, for attendance only.
       </p>
 
       <div className="flex-grow" />
       <div className="mt-6 flex flex-col gap-2">
-        {photo ? (<>
-          <Button type="button" className={primary} onClick={onConfirm} disabled={busy}>{confirmText}</Button>
-          <Button type="button" variant="ghost" className="h-12 w-full rounded-full text-base" onClick={() => gallery.current?.click()} disabled={busy}>Choose another photo</Button>
-        </>) : (<>
-          <Button type="button" className={primary} onClick={() => camera.current?.click()} disabled={busy}><Camera className="mr-2 h-4 w-4" /> Take a photo</Button>
-          <Button type="button" variant="outline" className="h-12 w-full rounded-full text-base" onClick={() => gallery.current?.click()} disabled={busy}><ImagePlus className="mr-2 h-4 w-4" /> Choose from gallery</Button>
-        </>)}
-        {onSkip && <Button type="button" variant="ghost" className="h-12 w-full rounded-full text-base text-muted-foreground" onClick={onSkip}>Skip for now</Button>}
+        {cam === "on" ? (
+          <Button type="button" className={primary} onClick={shoot} disabled={busy}>
+            {busy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Checking your photo…</> : <><Camera className="mr-2 h-4 w-4" /> Take photo</>}
+          </Button>
+        ) : photo ? (<>
+          <Button type="button" className={primary} onClick={onConfirm}>{confirmText}</Button>
+          <Button type="button" variant="ghost" className="h-12 w-full rounded-full text-base" onClick={start}>Retake photo</Button>
+        </>) : (
+          <Button type="button" className={primary} onClick={start} disabled={cam === "starting"}><Camera className="mr-2 h-4 w-4" /> Open camera</Button>
+        )}
+        {onSkip && <Button type="button" variant="ghost" className="h-12 w-full rounded-full text-base text-muted-foreground" onClick={() => { stop(); onSkip(); }}>Skip for now</Button>}
       </div>
     </div>
   );
@@ -235,10 +266,10 @@ export function ProfilePhotoFlow({ id, deviceId, required, start, onFinished, do
       )}
       <div className="flex-grow" />
       <div className="mt-8 flex flex-col gap-2">
-        {r.next === "photo" && <Button type="button" className={primary} onClick={() => { setPhoto(null); setPhase("pick"); }}><ImagePlus className="mr-2 h-4 w-4" /> Choose another photo</Button>}
+        {r.next === "photo" && <Button type="button" className={primary} onClick={() => { setPhoto(null); setPhase("pick"); }}><Camera className="mr-2 h-4 w-4" /> Take another photo</Button>}
         {r.next === "scan" && <Button type="button" className={primary} onClick={() => setPhase("scan")}><ScanFace className="mr-2 h-4 w-4" /> Scan my face again</Button>}
         {infra && photo && scan && <Button type="button" className={primary} onClick={() => check(photo, scan)}><RotateCcw className="mr-2 h-4 w-4" /> Try again</Button>}
-        {r.next !== "stop" && r.next !== "photo" && <Button type="button" variant="ghost" className="h-12 w-full rounded-full text-base" onClick={() => { setPhoto(null); setPhase("pick"); }}>Use a different photo</Button>}
+        {r.next !== "stop" && r.next !== "photo" && <Button type="button" variant="ghost" className="h-12 w-full rounded-full text-base" onClick={() => { setPhoto(null); setPhase("pick"); }}>Take a different photo</Button>}
         {/* The checker itself is down: never block a student for that */}
         {(infra || !required) && <Button type="button" variant="outline" className="h-12 w-full rounded-full text-base" onClick={() => onFinished({ kind: infra ? "later" : "skipped" })}>{infra ? "Finish now, add my photo later" : "Skip for now"}</Button>}
         {r.next === "stop" && <Button asChild variant="outline" className="h-12 w-full rounded-full text-base"><Link to="/">Back to home</Link></Button>}
