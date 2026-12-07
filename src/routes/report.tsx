@@ -12,7 +12,7 @@ import { TOPICS, topicLabel } from "@/lib/report-topics";
 import { chatTime, shrinkPicture } from "@/lib/chat-images";
 import { APP_VERSION } from "@/lib/version";
 
-type Search = { topic?: ReportTopic; code?: string; from?: string; t?: string };
+type Search = { topic?: ReportTopic; code?: string; from?: string; t?: string; k?: string };
 const TOPIC_IDS: ReportTopic[] = ["checkin", "face", "location", "register", "record", "code", "app", "other"];
 
 export const Route = createFileRoute("/report")({
@@ -27,6 +27,7 @@ export const Route = createFileRoute("/report")({
     code: typeof s.code === "string" ? s.code.slice(0, 40) : undefined,
     from: typeof s.from === "string" ? s.from.slice(0, 200) : undefined,
     t: typeof s.t === "string" && /^\d{10,16}-[A-Z0-9]{6}\.json$/.test(s.t) ? s.t : undefined,
+    k: typeof s.k === "string" && /^[A-Z0-9]{20}$/.test(s.k) ? s.k : undefined,
   }),
   component: ReportPage,
 });
@@ -66,7 +67,7 @@ function ReportPage() {
 
   const open = (file: string) => { setNewChat(false); navigate({ to: "/report", search: { t: file } }); };
 
-  if (search.t) return <ThreadView file={search.t} onBack={() => navigate({ to: "/report", search: {} })} />;
+  if (search.t) return <ThreadView file={search.t} linkKey={search.k} onBack={() => navigate({ to: "/report", search: {} })} />;
   if (newChat) return <NewReportChat search={search} onBack={threads?.length ? () => setNewChat(false) : undefined} onSent={open} />;
 
   return (
@@ -204,7 +205,7 @@ function NewReportChat({ search, onBack, onSent }: { search: Search; onBack?: ()
           page: search.from, errorCode: search.code, appVersion: APP_VERSION, device: describeDevice(), website: website || undefined,
         },
       });
-      if (r.ok) { try { if (answers.matric) localStorage.setItem("att.report.matric", answers.matric); } catch { /* ignore */ } onSent(r.file); return; }
+      if (r.ok) { try { localStorage.setItem("att.report.has", "1"); if (answers.matric) localStorage.setItem("att.report.matric", answers.matric); } catch { /* ignore */ } onSent(r.file); return; }
       toast.error(r.reason === "too_many" ? "You've sent several reports just now. Wait a little, then try again." : "It couldn't be sent. Check your internet and try again.");
     } catch {
       toast.error("It couldn't be sent. Check your internet and try again.");
@@ -317,15 +318,17 @@ function PicturesStep({ onPictures, onSkip }: { onPictures: (imgs: string[]) => 
 
 // ── One conversation ───────────────────────────────────────────────────────
 
-function ThreadView({ file, onBack }: { file: string; onBack: () => void }) {
+function ThreadView({ file, linkKey, onBack }: { file: string; linkKey?: string; onBack: () => void }) {
   const [thread, setThread] = useState<ReportThread | null>(null);
   const [missing, setMissing] = useState(false);
+  const opened = useRef(false);
 
   const load = useCallback(async () => {
-    const r = await myThread({ data: { deviceId: getDeviceId(), file } }).catch(() => null);
-    if (r?.ok) setThread(r.thread);
+    // The link from the lecturer opens the chat on this phone once; after that this phone is remembered
+    const r = await myThread({ data: { deviceId: getDeviceId(), file, key: opened.current ? undefined : linkKey } }).catch(() => null);
+    if (r?.ok) { opened.current = true; setThread(r.thread); try { localStorage.setItem("att.report.has", "1"); } catch { /* private mode */ } }
     else if (r && r.reason === "not_found") setMissing(true);
-  }, [file]);
+  }, [file, linkKey]);
   useEffect(() => {
     load();
     // New replies show up while the page is open

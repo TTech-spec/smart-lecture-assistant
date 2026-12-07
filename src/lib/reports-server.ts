@@ -54,6 +54,10 @@ export type ReportThread = {
   messages: ChatMessage[];
   studentSeenAt: string;
   lecturerSeenAt: string;
+  /** Secret in the chat link the lecturer can send the student (lecturer only). */
+  key?: string;
+  /** Other phones or browsers the student opened that link on (never sent to a browser). */
+  devices?: string[];
 };
 
 /** What the lists show: no messages, just the latest one. */
@@ -87,6 +91,11 @@ function ensureBucket(db: Db): Promise<void> {
 async function sha(s: string): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`attendly-report:${s}`));
   return Array.from(new Uint8Array(buf).slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+/** The secret part of a chat link: 20 characters from the system's random source. */
+function linkKey(): string {
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  return Array.from(crypto.getRandomValues(new Uint8Array(20)), (b) => abc[b % 32]).join("");
 }
 const newId = (n = 6) => {
   const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -143,6 +152,8 @@ async function forReading(db: Db, t: ReportThread, who: "student" | "lecturer"):
     ...t,
     note: who === "lecturer" ? t.note : "",
     deviceHash: "",
+    key: who === "lecturer" ? t.key ?? "" : "",
+    devices: [],
     messages: t.messages.map((m) => ({ ...m, imageUrls: m.images.map((p) => links.get(p) ?? ""), images: [] })),
   };
 }
@@ -200,14 +211,38 @@ async function lecturerDb(token: string): Promise<Db | "not_lecturer" | "not_con
 async function studentDb(): Promise<Db | null> {
   try { const db = adminClient(); await ensureBucket(db); return db; } catch { return null; }
 }
-async function ownThread(db: Db, deviceId: string, file: string): Promise<ReportThread | null> {
+/**
+ * The student's own conversation: started on this phone, or opened here with
+ * the chat link their lecturer sent (which then adds this phone, up to 5).
+ */
+async function ownThread(db: Db, deviceId: string, file: string, key?: string): Promise<ReportThread | null> {
   const t = await readThread(db, file);
-  return t && t.deviceHash && t.deviceHash === (await sha(deviceId)) ? t : null;
+  if (!t) return null;
+  const h = await sha(deviceId);
+  if ((t.deviceHash && t.deviceHash === h) || t.devices?.includes(h)) return t;
+  if (key && t.key && key === t.key && (t.devices?.length ?? 0) < 5) {
+    t.devices = [...(t.devices ?? []), h];
+    if (!(await writeThread(db, t))) return null;
+    await mark(db, `device/${h}/${file}`);
+    return t;
+  }
+  return null;
+}
+
+/** Every stored file that belongs to one conversation. */
+function threadPaths(file: string, t: ReportThread | null): string[] {
+  const paths = [`threads/${file}`, `unread/${file}`, ...REPORT_STATUSES.map((st) => `status/${st}/${file}`)];
+  if (t) {
+    paths.push(...t.messages.flatMap((m) => m.images));
+    for (const h of [t.deviceHash, ...(t.devices ?? [])]) if (h) paths.push(`device/${h}/${file}`);
+  }
+  return paths;
 }
 
 const FileName = z.string().regex(/^\d{10,16}-[A-Z0-9]{6}\.json$/);
 const Images = z.array(z.string().max(900_000).regex(/^data:image\/(jpeg|png|webp);base64,/)).max(MAX_IMAGES).optional();
 const DeviceId = z.string().trim().min(8).max(80);
+const LinkKey = z.string().regex(/^[A-Z0-9]{20}$/).optional();
 
 type Fail<R extends string> = { ok: false; reason: R; message?: string };
 type LecturerFail = Fail<"not_lecturer" | "not_configured" | "error">;
@@ -245,7 +280,7 @@ export const startReport = createServerFn({ method: "POST" })
         ref, file, status: "new", topic: data.topic, matric: clean(data.matric, 40).toUpperCase(), name: clean(data.name, 120),
         contact: clean(data.contact, 60), page: clean(data.page, 200), errorCode: clean(data.errorCode, 40),
         appVersion: clean(data.appVersion, 80), device: clean(data.device, 300), deviceHash: await sha(data.deviceId),
-        createdAt: now, updatedAt: now, note: "",
+        createdAt: now, updatedAt: now, note: "", key: linkKey(),
         messages: [
           { id: newId(), from: "student", text: clean(data.text, 2000), images, at: now },
           { id: newId(), from: "system", text: "Sent to your lecturer. Their reply will appear here.", images: [], at: now },
@@ -275,11 +310,12 @@ export const myReports = createServerFn({ method: "POST" })
 
 /** Student: open one of their conversations (marks the lecturer's replies as read). */
 export const myThread = createServerFn({ method: "POST" })
-  .validator((d: unknown) => z.object({ deviceId: DeviceId, file: FileName }).parse(d))
+  .validator((d: unknown) => z.object({ deviceId: DeviceId, file: FileName, key: LinkKey }).parse(d))
   .handler(async ({ data }): Promise<{ ok: true; thread: ReportThread } | StudentFail> => {
+    if (data.key && tooMany(`key:${data.deviceId}`, 30, 500)) return { ok: false, reason: "too_many" };
     const db = await studentDb();
     if (!db) return { ok: false, reason: "not_configured" };
-    const t = await ownThread(db, data.deviceId, data.file);
+    const t = await ownThread(db, data.deviceId, data.file, data.key);
     if (!t) return { ok: false, reason: "not_found" };
     const lastLecturer = [...t.messages].reverse().find((m) => m.from === "lecturer")?.at ?? "";
     if (lastLecturer > (t.studentSeenAt || "")) { t.studentSeenAt = new Date().toISOString(); await writeThread(db, t); }
@@ -355,10 +391,11 @@ export const getReport = createServerFn({ method: "POST" })
     const t = await readThread(db, data.file);
     if (!t) return { ok: false, reason: "error", message: "That report was deleted. Refresh the list." };
     const lastStudent = [...t.messages].reverse().find((m) => m.from === "student")?.at ?? "";
-    if (lastStudent > (t.lecturerSeenAt || "")) {
-      t.lecturerSeenAt = new Date().toISOString();
-      await writeThread(db, t);
-    }
+    const fresh = lastStudent > (t.lecturerSeenAt || "");
+    if (fresh) t.lecturerSeenAt = new Date().toISOString();
+    const noKey = !t.key; // reports from before chat links existed
+    if (noKey) t.key = linkKey();
+    if (fresh || noKey) await writeThread(db, t);
     await db.storage.from(BUCKET).remove([`unread/${t.file}`]);
     return { ok: true, thread: await forReading(db, t, "lecturer") };
   });
@@ -407,9 +444,7 @@ export const deleteReport = createServerFn({ method: "POST" })
     const db = await lecturerDb(data.accessToken);
     if (typeof db === "string") return { ok: false, reason: db };
     const t = await readThread(db, data.file);
-    const paths = [`threads/${data.file}`, `unread/${data.file}`, ...REPORT_STATUSES.map((s) => `status/${s}/${data.file}`)];
-    if (t) { paths.push(...t.messages.flatMap((m) => m.images)); if (t.deviceHash) paths.push(`device/${t.deviceHash}/${data.file}`); }
-    const { error } = await db.storage.from(BUCKET).remove(paths);
+    const { error } = await db.storage.from(BUCKET).remove(threadPaths(data.file, t));
     return error ? { ok: false, reason: "error", message: error.message } : { ok: true };
   });
 
@@ -432,9 +467,7 @@ export const deleteResolvedReports = createServerFn({ method: "POST" })
     for (const file of batch) {
       const t = await readThread(db, file);
       if (t && t.status !== "resolved") { await store.remove([`status/resolved/${file}`]); continue; } // reopened: only the stale marker goes
-      const paths = [`threads/${file}`, `unread/${file}`, ...REPORT_STATUSES.map((st) => `status/${st}/${file}`)];
-      if (t) { paths.push(...t.messages.flatMap((m) => m.images)); if (t.deviceHash) paths.push(`device/${t.deviceHash}/${file}`); }
-      const r = await store.remove(paths);
+      const r = await store.remove(threadPaths(file, t));
       if (r.error) return { ok: false, reason: "error", message: r.error.message };
       deleted++; pictures += t ? t.messages.reduce((n, m) => n + m.images.length, 0) : 0;
     }

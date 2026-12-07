@@ -1,7 +1,7 @@
 import { askConfirm } from "@/components/ConfirmHost";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, ChevronDown, Clock, Inbox, Loader2, MessageCircle, Phone, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Clock, Inbox, Loader2, Link2, MessageCircle, Phone, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -287,6 +287,13 @@ function Conversation({ file, onBack, onChanged }: { file: string; onBack: () =>
 
   const pill = STATUS_PILL[t.status];
   const wa = t.contact ? whatsapp(t.contact) : null;
+  // A link that opens this chat on the student's phone, in any browser
+  const chatLink = t.key && typeof window !== "undefined" ? `${window.location.origin}/report?t=${encodeURIComponent(t.file)}&k=${t.key}` : null;
+  const tellText = chatLink ? `Hello${t.name ? ` ${t.name.split(/\s+/)[0]}` : ""}, your lecturer replied to your Attendly report R-${t.ref}. Open this link to read it and reply: ${chatLink}` : "";
+  const copyLink = async () => {
+    try { await navigator.clipboard.writeText(tellText); toast.success("Copied. Paste it in a message to the student."); }
+    catch { toast.error("Couldn't copy. Use the WhatsApp button instead."); }
+  };
   const info: [string, string][] = [
     ["Reference", `R-${t.ref}`],
     ["Started", new Date(t.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })],
@@ -324,7 +331,8 @@ function Conversation({ file, onBack, onChanged }: { file: string; onBack: () =>
             </Button>
           )}
           {t.contact && <Button asChild size="sm" variant="outline"><a href={`tel:${t.contact.replace(/[^\d+]/g, "")}`}><Phone className="mr-1.5 h-3.5 w-3.5" />Call</a></Button>}
-          {wa && <Button asChild size="sm" variant="outline"><a href={wa} target="_blank" rel="noreferrer"><MessageCircle className="mr-1.5 h-3.5 w-3.5" />WhatsApp</a></Button>}
+          {wa && <Button asChild size="sm" variant="outline"><a href={chatLink ? `${wa}?text=${encodeURIComponent(tellText)}` : wa} target="_blank" rel="noreferrer" data-testid="tell-whatsapp"><MessageCircle className="mr-1.5 h-3.5 w-3.5" />{chatLink ? "Tell them on WhatsApp" : "WhatsApp"}</a></Button>}
+          {chatLink && <Button size="sm" variant="outline" onClick={copyLink} data-testid="copy-chat-link"><Link2 className="mr-1.5 h-3.5 w-3.5" />Copy chat link</Button>}
           <Button size="sm" variant="ghost" onClick={() => setShowInfo((v) => !v)} aria-expanded={showInfo}>
             Details & note <ChevronDown className={`ml-1 h-3.5 w-3.5 transition-transform ${showInfo ? "rotate-180" : ""}`} />
           </Button>
