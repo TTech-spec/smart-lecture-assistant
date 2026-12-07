@@ -323,10 +323,14 @@ function ThreadView({ file, linkKey, onBack }: { file: string; linkKey?: string;
   const [missing, setMissing] = useState(false);
   const opened = useRef(false);
   const lastChange = useRef(Date.now());
+  const stamp = useRef(0); // goes up whenever this phone sends a message
 
   const load = useCallback(async () => {
     // The link from the lecturer opens the chat on this phone once; after that this phone is remembered
+    const at = stamp.current;
     const r = await myThread({ data: { deviceId: getDeviceId(), file, key: opened.current ? undefined : linkKey } }).catch(() => null);
+    // A send finished while this was on its way: its answer is older than what is on screen
+    if (at !== stamp.current) return;
     if (r?.ok) {
       opened.current = true;
       // Keep what is on screen unless something changed (picture links are new on every read)
@@ -355,6 +359,7 @@ function ThreadView({ file, linkKey, onBack }: { file: string; linkKey?: string;
 
   async function send(text: string, images: string[]) {
     const r = await studentMessage({ data: { deviceId: getDeviceId(), file, text, images: images.length ? images : undefined } }).catch(() => null);
+    stamp.current++;
     if (r?.ok) { lastChange.current = Date.now(); setThread(r.thread); return true; }
     toast.error(r && r.reason === "too_many" ? "Slow down a little, then send again." : "Not sent. Check your internet and try again.");
     return false;
@@ -391,7 +396,7 @@ function ThreadView({ file, linkKey, onBack }: { file: string; linkKey?: string;
           <CheckCircle2 className="h-4 w-4 shrink-0" /> Marked resolved. Still a problem? Send a message and it reopens.
         </p>
       )}
-      <Composer mode={{ kind: "text", placeholder: "Message your lecturer…", attach: true, onSend: async (t, imgs) => { await send(t, imgs); } }} keepOpen />
+      <Composer mode={{ kind: "text", placeholder: "Message your lecturer…", attach: true, onSend: (t, imgs) => send(t, imgs) }} keepOpen />
     </Screen>
   );
 }

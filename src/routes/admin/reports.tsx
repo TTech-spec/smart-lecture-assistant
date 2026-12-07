@@ -232,11 +232,15 @@ function Conversation({ file, onBack, onChanged }: { file: string; onBack: () =>
   const [showInfo, setShowInfo] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const first = useRef(true);
+  const stamp = useRef(0); // goes up whenever this screen sends or changes something
 
   const load = useCallback(async (quiet = false) => {
     const tk = await token();
     if (!tk) { setFailed(FAIL.not_lecturer); return; }
+    const at = stamp.current;
     const r = await getReport({ data: { accessToken: tk, file } }).catch(() => null);
+    // A send finished while this was on its way: its answer is older than what is on screen
+    if (at !== stamp.current) return;
     if (r?.ok) {
       setT((old) => (old && old.messages.length === r.thread.messages.length && old.status === r.thread.status && old.studentSeenAt === r.thread.studentSeenAt ? old : r.thread));
       if (first.current) { setNote(r.thread.note); first.current = false; onChanged(r.thread, r.thread.status); }
@@ -257,6 +261,7 @@ function Conversation({ file, onBack, onChanged }: { file: string; onBack: () =>
       const tk = await token();
       if (!tk) { toast.error(FAIL.not_lecturer); return false; }
       const r = await updateReport({ data: { accessToken: tk, file, ...change, images: change.images?.length ? change.images : undefined } });
+      stamp.current++;
       if (!r.ok) { toast.error(r.message ?? FAIL[r.reason]); return false; }
       const from = t.status;
       setT(r.thread);
@@ -376,7 +381,7 @@ function Conversation({ file, onBack, onChanged }: { file: string; onBack: () =>
         ))}
       </div>
       <div className="pb-[env(safe-area-inset-bottom)] lg:pb-0 lg:pr-[7.5rem]">{/* laptop: keeps Send clear of the floating Ask AI button */}
-      <Composer keepOpen mode={{ kind: "text", placeholder: `Reply to ${t.name?.split(" ")[0] || "the student"}…`, attach: true, onSend: async (text, images) => { await act("send", { text, images }); } }} />
+      <Composer keepOpen mode={{ kind: "text", placeholder: `Reply to ${t.name?.split(" ")[0] || "the student"}…`, attach: true, onSend: (text, images) => act("send", { text, images }) }} />
       </div>
     </Panel>
   );

@@ -39,7 +39,7 @@ export function SystemNote({ text, at }: { text: string; at?: string }) {
 
 export type ComposerMode =
   | { kind: "none" }
-  | { kind: "text"; placeholder: string; attach?: boolean; minText?: number; upper?: boolean; tel?: boolean; onSend: (text: string, images: string[]) => void | Promise<void>; skip?: () => void };
+  | { kind: "text"; placeholder: string; attach?: boolean; minText?: number; upper?: boolean; tel?: boolean; onSend: (text: string, images: string[]) => void | boolean | Promise<void | boolean>; skip?: () => void };
 
 /** Bottom bar: text box, 📎 pictures (with previews), send. Also used on the lecturer's page. */
 export function Composer({ mode, keepOpen }: { mode: Extract<ComposerMode, { kind: "text" }>; keepOpen?: boolean }) {
@@ -76,8 +76,9 @@ export function Composer({ mode, keepOpen }: { mode: Extract<ComposerMode, { kin
     if (mode.minText && t.length < mode.minText) { toast.error(`Tell your lecturer a little more (at least ${mode.minText} characters).`); box.current?.focus(); return; }
     setSending(true);
     try {
-      await mode.onSend(t, images);
-      if (keepOpen) { setText(""); setImages([]); }
+      // A send that failed keeps what was typed, so it can be sent again
+      const sent = await mode.onSend(t, images);
+      if (keepOpen && sent !== false) { setText(""); setImages([]); }
     } finally { setSending(false); }
   }
 

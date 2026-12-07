@@ -124,6 +124,88 @@ async function writeThread(db: Db, t: ReportThread): Promise<boolean> {
   const { error } = await db.storage.from(BUCKET).upload(`threads/${t.file}`, JSON.stringify(t), { contentType: "application/json", upsert: true });
   return !error;
 }
+
+/**
+ * Change a conversation safely. The file store has no locking, so two saves at
+ * the same moment (student and lecturer both sending) could wipe one another.
+ * So: read the newest copy, apply the change, save, then read it back; if the
+ * change isn't there (someone else's save landed on top), do it again.
+ * `apply` runs on a fresh copy each time, so it must add a message only once.
+ */
+async function changeThread(db: Db, file: string, apply: (t: ReportThread) => void, kept: (t: ReportThread) => boolean): Promise<ReportThread | null> {
+  for (let i = 0; i < 5; i++) {
+    const t = await readThread(db, file);
+    if (!t) return null;
+    apply(t);
+    if (!(await writeThread(db, t))) continue;
+    await new Promise((r) => setTimeout(r, 150 + i * 200 + Math.random() * 150));
+    const now = await readThread(db, file);
+    if (now && kept(now)) return now;
+  }
+  return null;
+}
+const addOnce = (t: ReportThread, m: ChatMessage) => { if (!t.messages.some((x) => x.id === m.id)) t.messages.push(m); };
+
+/**
+ * Every message is first saved in a small file of its own (inbox/<file>/<id>.json).
+ * That save can't be overwritten by anyone, so a message is never lost; whoever
+ * opens the chat next puts back any message the conversation file is missing.
+ */
+async function keepMessage(db: Db, file: string, m: ChatMessage): Promise<boolean> {
+  const { error } = await db.storage.from(BUCKET).upload(`inbox/${file}/${m.id}.json`, JSON.stringify(m), { contentType: "application/json", upsert: true });
+  return !error;
+}
+async function inboxNames(db: Db, file: string): Promise<string[]> {
+  const { data } = await db.storage.from(BUCKET).list(`inbox/${file}`, { limit: 200 });
+  return (data ?? []).map((f) => f.name).filter((n) => n.endsWith(".json"));
+}
+async function repair(db: Db, t: ReportThread): Promise<ReportThread> {
+  const names = await inboxNames(db, t.file);
+  if (!names.length) return t;
+  const have = new Set(t.messages.map((m) => m.id));
+  const missing: ChatMessage[] = [];
+  for (const n of names.filter((x) => !have.has(x.slice(0, -5)))) {
+    const { data } = await db.storage.from(BUCKET).download(`inbox/${t.file}/${n}`);
+    try { if (data) missing.push(JSON.parse(await data.text()) as ChatMessage); } catch { /* unreadable: skip */ }
+  }
+  let out = t;
+  if (missing.length) {
+    out = (await changeThread(db, t.file, (x) => {
+      for (const m of missing) addOnce(x, m);
+      x.messages = x.messages.map((m, i) => ({ m, i })).sort((a, b) => a.m.at.localeCompare(b.m.at) || a.i - b.i).map((v) => v.m);
+      const newest = x.messages[x.messages.length - 1]?.at ?? "";
+      x.updatedAt = later(x.updatedAt, newest);
+    }, (x) => missing.every((m) => x.messages.some((y) => y.id === m.id)))) ?? t;
+    if (missing.some((m) => m.from === "student")) await mark(db, `unread/${t.file}`);
+  }
+  // Safely inside the conversation for a while: the spare copy can go
+  const cutoff = new Date(Date.now() - 60_000).toISOString();
+  const done = out.messages.filter((m) => m.at < cutoff && names.includes(`${m.id}.json`)).map((m) => `inbox/${t.file}/${m.id}.json`);
+  if (done.length) await db.storage.from(BUCKET).remove(done);
+  return out;
+}
+
+/**
+ * "Seen" times live in their own tiny files, one per side, so opening a chat
+ * (which happens every few seconds) never rewrites the conversation itself.
+ */
+type Side = "student" | "lecturer";
+async function readSeen(db: Db, who: Side, file: string): Promise<string> {
+  const { data } = await db.storage.from(BUCKET).download(`seen/${who}/${file}`);
+  if (!data) return "";
+  try { const v = JSON.parse(await data.text()); return typeof v === "string" ? v : ""; } catch { return ""; }
+}
+async function writeSeen(db: Db, who: Side, file: string, at: string) {
+  await db.storage.from(BUCKET).upload(`seen/${who}/${file}`, JSON.stringify(at), { contentType: "application/json", upsert: true });
+}
+const later = (a: string | undefined, b: string) => ((a || "") > b ? a || "" : b);
+/** Fill in the newest seen times (older conversations still carry them inside the file). */
+async function withSeen(db: Db, t: ReportThread): Promise<ReportThread> {
+  const [s, l] = await Promise.all([readSeen(db, "student", t.file), readSeen(db, "lecturer", t.file)]);
+  t.studentSeenAt = later(t.studentSeenAt, s);
+  t.lecturerSeenAt = later(t.lecturerSeenAt, l);
+  return t;
+}
 async function setStatusMarker(db: Db, file: string, from: ReportStatus | null, to: ReportStatus) {
   await mark(db, `status/${to}/${file}`);
   if (from && from !== to) await db.storage.from(BUCKET).remove([`status/${from}/${file}`]);
@@ -221,17 +303,17 @@ async function ownThread(db: Db, deviceId: string, file: string, key?: string): 
   const h = await sha(deviceId);
   if ((t.deviceHash && t.deviceHash === h) || t.devices?.includes(h)) return t;
   if (key && t.key && key === t.key && (t.devices?.length ?? 0) < 5) {
-    t.devices = [...(t.devices ?? []), h];
-    if (!(await writeThread(db, t))) return null;
+    const u = await changeThread(db, file, (x) => { if (!x.devices?.includes(h)) x.devices = [...(x.devices ?? []), h]; }, (x) => !!x.devices?.includes(h));
+    if (!u) return null;
     await mark(db, `device/${h}/${file}`);
-    return t;
+    return u;
   }
   return null;
 }
 
 /** Every stored file that belongs to one conversation. */
 function threadPaths(file: string, t: ReportThread | null): string[] {
-  const paths = [`threads/${file}`, `unread/${file}`, ...REPORT_STATUSES.map((st) => `status/${st}/${file}`)];
+  const paths = [`threads/${file}`, `unread/${file}`, `seen/student/${file}`, `seen/lecturer/${file}`, ...REPORT_STATUSES.map((st) => `status/${st}/${file}`)];
   if (t) {
     paths.push(...t.messages.flatMap((m) => m.images));
     for (const h of [t.deviceHash, ...(t.devices ?? [])]) if (h) paths.push(`device/${h}/${file}`);
@@ -304,7 +386,7 @@ export const myReports = createServerFn({ method: "POST" })
     const { data: files, error } = await db.storage.from(BUCKET).list(`device/${await sha(data.deviceId)}`, { limit: 100 });
     if (error) return { ok: false, reason: "error" };
     const names = (files ?? []).map((f) => f.name).filter((n) => n.endsWith(".json")).sort().reverse().slice(0, 30);
-    const threads = (await Promise.all(names.map((n) => readThread(db, n)))).filter((t): t is ReportThread => !!t);
+    const threads = (await Promise.all(names.map(async (n) => { const t = await readThread(db, n); return t ? withSeen(db, t) : null; }))).filter((t): t is ReportThread => !!t);
     return { ok: true, threads: threads.map((t) => summary(t, "student")).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) };
   });
 
@@ -315,10 +397,12 @@ export const myThread = createServerFn({ method: "POST" })
     if (data.key && tooMany(`key:${data.deviceId}`, 30, 500)) return { ok: false, reason: "too_many" };
     const db = await studentDb();
     if (!db) return { ok: false, reason: "not_configured" };
-    const t = await ownThread(db, data.deviceId, data.file, data.key);
-    if (!t) return { ok: false, reason: "not_found" };
+    const own = await ownThread(db, data.deviceId, data.file, data.key);
+    if (!own) return { ok: false, reason: "not_found" };
+    const t = await repair(db, own);
+    await withSeen(db, t);
     const lastLecturer = [...t.messages].reverse().find((m) => m.from === "lecturer")?.at ?? "";
-    if (lastLecturer > (t.studentSeenAt || "")) { t.studentSeenAt = new Date().toISOString(); await writeThread(db, t); }
+    if (lastLecturer > (t.studentSeenAt || "")) { t.studentSeenAt = new Date().toISOString(); await writeSeen(db, "student", t.file, t.studentSeenAt); }
     return { ok: true, thread: await forReading(db, t, "student") };
   });
 
@@ -330,18 +414,23 @@ export const studentMessage = createServerFn({ method: "POST" })
     if (tooMany(`msg:${data.deviceId}`, 40, 2_000)) return { ok: false, reason: "too_many" };
     const db = await studentDb();
     if (!db) return { ok: false, reason: "not_configured" };
-    const t = await ownThread(db, data.deviceId, data.file);
-    if (!t) return { ok: false, reason: "not_found" };
+    const own = await ownThread(db, data.deviceId, data.file);
+    if (!own) return { ok: false, reason: "not_found" };
     const now = new Date().toISOString();
-    const images = await saveImages(db, t.ref, data.images);
-    t.messages.push({ id: newId(), from: "student", text: clean(data.text, 2000), images, at: now });
-    const was = t.status;
-    if (was === "resolved") {
-      t.status = "new";
-      t.messages.push({ id: newId(), from: "system", text: "Reopened: sent back to your lecturer.", images: [], at: now });
-    }
-    t.updatedAt = now; t.studentSeenAt = now;
-    if (!(await writeThread(db, t))) return { ok: false, reason: "error" };
+    const images = await saveImages(db, own.ref, data.images);
+    const msg: ChatMessage = { id: newId(10), from: "student", text: clean(data.text, 2000), images, at: now };
+    const reopened: ChatMessage = { id: newId(10), from: "system", text: "Reopened: sent back to your lecturer.", images: [], at: now };
+    if (!(await keepMessage(db, data.file, msg))) return { ok: false, reason: "error" };
+    let was: ReportStatus = own.status;
+    const t = await changeThread(db, data.file, (x) => {
+      was = x.messages.some((m) => m.id === reopened.id) ? "resolved" : x.status;
+      addOnce(x, msg);
+      if (x.status === "resolved") { x.status = "new"; addOnce(x, reopened); }
+      x.updatedAt = later(x.updatedAt, now);
+    }, (x) => x.messages.some((m) => m.id === msg.id));
+    if (!t) return { ok: false, reason: "error" };
+    await writeSeen(db, "student", t.file, now);
+    await withSeen(db, t);
     await mark(db, `unread/${t.file}`);
     if (was !== t.status) await setStatusMarker(db, t.file, was, t.status);
     return { ok: true, thread: await forReading(db, t, "student") };
@@ -378,8 +467,12 @@ export const listReports = createServerFn({ method: "POST" })
     const { data: files, error } = await db.storage.from(BUCKET).list(`status/${data.status}`, { limit: 1000 });
     if (error) return { ok: false, reason: "error", message: error.message };
     const names = (files ?? []).map((f) => f.name).filter((n) => n.endsWith(".json")).sort().reverse().slice(0, 100);
-    const threads = (await Promise.all(names.map((n) => readThread(db, n)))).filter((t): t is ReportThread => !!t);
-    return { ok: true, threads: threads.map((t) => summary(t, "lecturer")).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) };
+    const [threads, waiting] = await Promise.all([
+      Promise.all(names.map((n) => readThread(db, n))).then((all) => all.filter((t): t is ReportThread => !!t)),
+      db.storage.from(BUCKET).list("unread", { limit: 1000 }).then((r) => new Set((r.data ?? []).map((f) => f.name))),
+    ]);
+    // "Unread" = the student wrote and the lecturer hasn't opened it since (its marker file is still there)
+    return { ok: true, threads: threads.map((t) => ({ ...summary(t, "lecturer"), unread: waiting.has(t.file) })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) };
   });
 
 /** Lecturer: open a conversation (marks the student's messages as read). */
@@ -388,14 +481,16 @@ export const getReport = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ ok: true; thread: ReportThread } | LecturerFail> => {
     const db = await lecturerDb(data.accessToken);
     if (typeof db === "string") return { ok: false, reason: db };
-    const t = await readThread(db, data.file);
+    let t = await readThread(db, data.file);
     if (!t) return { ok: false, reason: "error", message: "That report was deleted. Refresh the list." };
+    if (!t.key) { // reports from before chat links existed
+      const k = linkKey();
+      t = (await changeThread(db, data.file, (x) => { if (!x.key) x.key = k; }, (x) => !!x.key)) ?? t;
+    }
+    t = await repair(db, t);
+    await withSeen(db, t);
     const lastStudent = [...t.messages].reverse().find((m) => m.from === "student")?.at ?? "";
-    const fresh = lastStudent > (t.lecturerSeenAt || "");
-    if (fresh) t.lecturerSeenAt = new Date().toISOString();
-    const noKey = !t.key; // reports from before chat links existed
-    if (noKey) t.key = linkKey();
-    if (fresh || noKey) await writeThread(db, t);
+    if (lastStudent > (t.lecturerSeenAt || "")) { t.lecturerSeenAt = new Date().toISOString(); await writeSeen(db, "lecturer", t.file, t.lecturerSeenAt); }
     await db.storage.from(BUCKET).remove([`unread/${t.file}`]);
     return { ok: true, thread: await forReading(db, t, "lecturer") };
   });
@@ -413,25 +508,34 @@ export const updateReport = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ ok: true; thread: ReportThread } | LecturerFail> => {
     const db = await lecturerDb(data.accessToken);
     if (typeof db === "string") return { ok: false, reason: db };
-    const t = await readThread(db, data.file);
-    if (!t) return { ok: false, reason: "error", message: "That report was deleted. Refresh the list." };
+    const first = await readThread(db, data.file);
+    if (!first) return { ok: false, reason: "error", message: "That report was deleted. Refresh the list." };
     const now = new Date().toISOString();
     const text = clean(data.text, 2000);
-    const images = await saveImages(db, t.ref, data.images);
-    if (text || images.length) {
-      t.messages.push({ id: newId(), from: "lecturer", text, images, at: now });
+    const images = await saveImages(db, first.ref, data.images);
+    const msg: ChatMessage | null = text || images.length ? { id: newId(10), from: "lecturer", text, images, at: now } : null;
+    const sysId = newId(10);
+    const note = data.note !== undefined ? clean(data.note, 1000) : undefined;
+    if (msg && !(await keepMessage(db, data.file, msg))) return { ok: false, reason: "error", message: "Couldn't send. Try again." };
+    let was: ReportStatus = first.status;
+    let want: ReportStatus | undefined = data.status;
+    const t = await changeThread(db, data.file, (x) => {
+      const done = x.messages.some((m) => m.id === sysId); // an earlier try already changed the status
+      if (!done) was = x.status;
+      if (msg) addOnce(x, msg);
       // Replying to a new report means the lecturer is on it
-      if (t.status === "new" && !data.status) data.status = "in_progress";
-    }
-    const was = t.status;
-    if (data.status && data.status !== was) {
-      t.status = data.status;
-      const say = { new: "Moved back to new.", in_progress: "Your lecturer is looking into this.", resolved: "Marked as resolved. Still a problem? Send a message to reopen it." }[data.status];
-      t.messages.push({ id: newId(), from: "system", text: say, images: [], at: now });
-    }
-    if (data.note !== undefined) t.note = clean(data.note, 1000);
-    t.updatedAt = now; t.lecturerSeenAt = now;
-    if (!(await writeThread(db, t))) return { ok: false, reason: "error" };
+      want = data.status ?? (msg && x.status === "new" ? "in_progress" : undefined);
+      if (want && want !== x.status && !done) {
+        x.status = want;
+        const say = { new: "Moved back to new.", in_progress: "Your lecturer is looking into this.", resolved: "Marked as resolved. Still a problem? Send a message to reopen it." }[want];
+        x.messages.push({ id: sysId, from: "system", text: say, images: [], at: now });
+      }
+      if (note !== undefined) x.note = note;
+      x.updatedAt = later(x.updatedAt, now);
+    }, (x) => (!msg || x.messages.some((m) => m.id === msg.id)) && (note === undefined || x.note === note) && (!data.status || x.status === data.status || x.messages.some((m) => m.id === sysId)));
+    if (!t) return { ok: false, reason: "error", message: "Couldn't save. Try again." };
+    await writeSeen(db, "lecturer", t.file, now);
+    await withSeen(db, t);
     if (t.status !== was) await setStatusMarker(db, t.file, was, t.status);
     await db.storage.from(BUCKET).remove([`unread/${t.file}`]);
     return { ok: true, thread: await forReading(db, t, "lecturer") };
@@ -444,7 +548,7 @@ export const deleteReport = createServerFn({ method: "POST" })
     const db = await lecturerDb(data.accessToken);
     if (typeof db === "string") return { ok: false, reason: db };
     const t = await readThread(db, data.file);
-    const { error } = await db.storage.from(BUCKET).remove(threadPaths(data.file, t));
+    const { error } = await db.storage.from(BUCKET).remove([...threadPaths(data.file, t), ...(await inboxNames(db, data.file)).map((n) => `inbox/${data.file}/${n}`)]);
     return error ? { ok: false, reason: "error", message: error.message } : { ok: true };
   });
 
@@ -467,7 +571,7 @@ export const deleteResolvedReports = createServerFn({ method: "POST" })
     for (const file of batch) {
       const t = await readThread(db, file);
       if (t && t.status !== "resolved") { await store.remove([`status/resolved/${file}`]); continue; } // reopened: only the stale marker goes
-      const r = await store.remove(threadPaths(file, t));
+      const r = await store.remove([...threadPaths(file, t), ...(await inboxNames(db, file)).map((n) => `inbox/${file}/${n}`)]);
       if (r.error) return { ok: false, reason: "error", message: r.error.message };
       deleted++; pictures += t ? t.messages.reduce((n, m) => n + m.images.length, 0) : 0;
     }
