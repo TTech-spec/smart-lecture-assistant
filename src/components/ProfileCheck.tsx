@@ -10,6 +10,7 @@ import { addMyMatric, looksLikeUtme, UTME_NOT_MATRIC, getDeviceId, lookupProfile
 
 type View =
   | { kind: "ask" }
+  | { kind: "loading" }
   | { kind: "found"; p: ProfileCheckResult }
   | { kind: "missing"; id: string }
   | { kind: "off" };
@@ -19,9 +20,14 @@ type View =
  * database on every check (nothing is kept on the phone), and only the
  * student's name and department are shown.
  */
-export function ProfileCheck({ onClose }: { onClose: () => void }) {
-  const [view, setView] = useState<View>({ kind: "ask" });
-  const [id, setId] = useState("");
+export function ProfileCheck({ onClose, startId, fromRegister }: {
+  onClose: () => void;
+  /** Open straight on this number's profile (the Register page does this when the number is already on file). */
+  startId?: string;
+  fromRegister?: boolean;
+}) {
+  const [view, setView] = useState<View>(startId ? { kind: "loading" } : { kind: "ask" });
+  const [id, setId] = useState(startId ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -49,6 +55,16 @@ export function ProfileCheck({ onClose }: { onClose: () => void }) {
     }
   }
 
+  // Opened with a number already typed (from Register): look it up straight away
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!startId || opened.current) return;
+    opened.current = true;
+    lookupWithFace(startId.trim())
+      .then((p) => setView(p ? { kind: "found", p } : { kind: "missing", id: startId.trim() }))
+      .catch(() => { setView({ kind: "ask" }); setErr("Couldn't reach the server. Check your connection and try again."); });
+  }, [startId]);
+
   function again() { setView({ kind: "ask" }); setErr(null); setTimeout(() => inputRef.current?.focus(), 50); }
 
   return createPortal(
@@ -59,6 +75,13 @@ export function ProfileCheck({ onClose }: { onClose: () => void }) {
         <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 rounded-full p-2 text-muted-foreground hover:bg-secondary">
           <X className="h-5 w-5" />
         </button>
+
+        {view.kind === "loading" && (
+          <div className="flex flex-col items-center py-10 text-center" data-testid="pc-loading">
+            <Loader2 className="h-7 w-7 animate-spin text-primary" />
+            <h2 id="pc-title" className="mt-3 font-display text-lg font-bold">Checking your profile</h2>
+          </div>
+        )}
 
         {view.kind === "ask" && (
           <form onSubmit={check} noValidate>
@@ -102,7 +125,7 @@ export function ProfileCheck({ onClose }: { onClose: () => void }) {
         )}
 
         {view.kind === "found" && (
-          <Found p={view.p} onAgain={again} onClose={onClose}
+          <Found p={view.p} onAgain={fromRegister ? onClose : again} onClose={onClose} fromRegister={!!fromRegister}
             onRefresh={async () => { const p = await lookupWithFace(view.p.key).catch(() => null); if (p) setView({ kind: "found", p }); }} />
         )}
       </div>
@@ -131,7 +154,7 @@ const STEP_TITLE: Record<Step, string> = { gender: "Choose your gender", level: 
  * One step per screen. Gender and level can't be skipped; the matric number
  * can be added later. Each screen re-reads the profile after saving.
  */
-function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAgain: () => void; onClose: () => void; onRefresh: () => Promise<void> }) {
+function Found({ p, onAgain, onClose, onRefresh, fromRegister }: { p: ProfileCheckResult; onAgain: () => void; onClose: () => void; onRefresh: () => Promise<void>; fromRegister: boolean }) {
   const needed: Step[] = [
     ...(p.needsGender ? ["gender" as const] : []),
     ...(p.needsLevel ? ["level" as const] : []),
@@ -213,7 +236,7 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
           </>
         )}
         {(step === "gender" || step === "level") && (
-          <button type="button" onClick={onAgain} className="mt-1 h-11 w-full rounded-full text-sm text-muted-foreground hover:bg-secondary">Not you? Check another number</button>
+          <button type="button" onClick={onAgain} className="mt-1 h-11 w-full rounded-full text-sm text-muted-foreground hover:bg-secondary">{fromRegister ? "Not you? Change the number" : "Not you? Check another number"}</button>
         )}
       </div>
     );
@@ -223,6 +246,14 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
   const done = left.length === 0;
   return (
     <div>
+      {fromRegister && (
+        <div className="mb-3 pr-10" data-testid="pc-already">
+          <p className="font-display text-xl font-bold">{needed.length > 0 && !started ? "You're already registered" : "You're all set"}</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">{needed.length > 0 && !started
+            ? `No need to register again. Just ${needed.length === 1 ? "1 thing" : `${needed.length} things`} left on your profile.`
+            : "You are already registered. No need to register again."}</p>
+        </div>
+      )}
       {header(false)}
       {!started && needed.length > 0 ? (
         <>
@@ -237,9 +268,9 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
           </ol>
           <button type="button" onClick={() => setStarted(true)}
             className="mt-5 flex h-12 w-full items-center justify-center gap-1.5 rounded-full bg-foreground text-[15px] font-semibold text-background">
-            Start <ArrowRight className="h-4 w-4" />
+            {fromRegister ? "Finish now" : "Start"} <ArrowRight className="h-4 w-4" />
           </button>
-          <button type="button" onClick={onAgain} className="mt-2 h-11 w-full rounded-full text-sm text-muted-foreground hover:bg-secondary">Not you? Check another number</button>
+          <button type="button" onClick={onAgain} className="mt-2 h-11 w-full rounded-full text-sm text-muted-foreground hover:bg-secondary">{fromRegister ? "Not you? Change the number" : "Not you? Check another number"}</button>
         </>
       ) : (
         <>
@@ -251,10 +282,10 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
             ))}
             <p className="pt-1 text-center text-sm text-muted-foreground">{done && !later.length ? "You're all set. Nothing else to do." : "Done for now. Add your matric number any time here."}</p>
           </div>
-          <Link to="/me" onClick={onClose} className="mt-4 flex h-12 w-full items-center justify-center gap-1.5 rounded-full bg-foreground text-[15px] font-semibold text-background">
-            See my check-ins <ArrowRight className="h-4 w-4" />
+          <Link to={fromRegister ? "/attendance" : "/me"} onClick={onClose} className="mt-4 flex h-12 w-full items-center justify-center gap-1.5 rounded-full bg-foreground text-[15px] font-semibold text-background">
+            {fromRegister ? "Sign my attendance" : "See my check-ins"} <ArrowRight className="h-4 w-4" />
           </Link>
-          <button type="button" onClick={onAgain} className="mt-2 h-11 w-full rounded-full text-sm text-muted-foreground hover:bg-secondary">Check another number</button>
+          <button type="button" onClick={onAgain} className="mt-2 h-11 w-full rounded-full text-sm text-muted-foreground hover:bg-secondary">{fromRegister ? "Not you? Change the number" : "Check another number"}</button>
         </>
       )}
     </div>

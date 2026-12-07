@@ -16,6 +16,7 @@ import { matchProfilePhoto } from "@/lib/profile-photo-server";
 import { REJECT, type PhotoReject } from "@/lib/profile-photo";
 import { preloadFaceModels } from "@/lib/face";
 import { APP_VERSION } from "@/lib/version";
+import { ProfileCheck } from "@/components/ProfileCheck";
 import {
   addMyFace, getDeviceId, fetchSettingsFromSupabase, getRegisteredMatric, loadSettings, lookupProfileLive, registerStudent, RegisterError, type Gender,
 } from "@/lib/attendance-store";
@@ -72,6 +73,8 @@ function RegisterPage() {
 
   const update = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
 
+  const [onFile, setOnFile] = useState<string | null>(null); // number that is already registered: show its profile
+
   async function next(e: React.FormEvent) {
     e.preventDefault();
     if (screen === 1) {
@@ -90,12 +93,8 @@ function RegisterPage() {
         return toast.error("We couldn't check your number just now. Check your internet and try again.");
       }
       setCheckingMatric(false);
-      if (existing && !existing.hasFace) {
-        // On the lecturer's list already: only the face is missing
-        window.location.href = `/face?id=${encodeURIComponent(m)}`;
-        return;
-      }
-      if (existing) return toast.error("If you are already on your lecturer's list, or your matric / UTME details are already there, you don't need to register again. Simply go to the home page and tap Check my profile to update your profile.", { duration: 10000 });
+      // Already on file: open their profile right here instead of sending them away to find it
+      if (existing) return setOnFile(m);
       return setScreen(3);
     }
     if (screen === 3) {
@@ -325,6 +324,7 @@ function RegisterPage() {
 
   return (
     <Shell screen={screen}>
+      {onFile && <ProfileCheck startId={onFile} fromRegister onClose={() => setOnFile(null)} />}
       {screen === 1 && already && (
         <p className="mb-4 rounded-2xl bg-amber-50 p-4 text-[13px] leading-[18px] text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
           This phone is already registered to <strong>{already}</strong>. Each phone can hold one student.
