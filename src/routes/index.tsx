@@ -197,6 +197,9 @@ function CountUp({ to }: { to: number }) {
   return <span ref={ref}>{n}</span>;
 }
 
+/** The lecturer's on/off switches as last read from the database on this phone (never from saved settings). */
+const LIVE_SWITCHES_KEY = "att.liveSwitches.v1";
+
 function Landing() {
   // The number registered on this phone (read after the page loads, never on the server)
   const [myMatric, setMyMatric] = useState<string | null>(null);
@@ -232,8 +235,23 @@ function Landing() {
 
     // Poll settings so the "Get class code" button appears/disappears as the
     // lecturer activates/deactivates the class code on their own device.
+    // What the database said last time on this phone: shown at once, so a slow
+    // or failed check doesn't hide "Check my profile" from the student.
+    try {
+      const last = localStorage.getItem(LIVE_SWITCHES_KEY);
+      if (last) { const v = JSON.parse(last); setProfileOn(v.profile === true); setRegisterOn(v.register !== false); }
+    } catch { /* private mode */ }
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    let fails = 0;
     const pollSettings = async () => {
       const remote = await fetchSettingsFromSupabase();
+      if (!remote) {
+        // Weak network or a busy database: try again soon instead of waiting a minute
+        if (fails < 6 && !retry) retry = setTimeout(() => { retry = null; pollSettings(); }, Math.min(20_000, 2_000 * 2 ** fails++));
+        return;
+      }
+      fails = 0;
+      try { localStorage.setItem(LIVE_SWITCHES_KEY, JSON.stringify({ profile: remote.profileCheckEnabled === true, register: remote.registrationEnabled !== false })); } catch { /* private mode */ }
       if (remote) setProfileOn(remote.profileCheckEnabled === true);
       if (remote) setRegisterOn(remote.registrationEnabled !== false);
       if (remote) {
@@ -258,6 +276,7 @@ function Landing() {
       window.removeEventListener("att:tests", syncTests);
       window.removeEventListener("att:settings", syncSettings);
       clearInterval(pollInterval);
+      if (retry) clearTimeout(retry);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
