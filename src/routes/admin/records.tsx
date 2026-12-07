@@ -1075,7 +1075,7 @@ function FaceServerSummary({ records }: { records: AttendanceRecord[] }) {
   return (
     <p className={`mt-4 rounded-2xl border px-4 py-2.5 text-sm ${tone}`}>
       <strong>Face server:</strong> answered {answered} of {marks.length} check-in{marks.length === 1 ? "" : "s"} shown.
-      {answered === 0 ? " It isn't answering: check the Space is running and FACE_SERVER_URL / FACE_SERVER_KEY are set in Vercel." : answered < marks.length ? " The rest got no answer in time (the server may have been asleep)." : " It's connected."}
+      {answered === 0 ? " It was asleep or slow at that moment, so the phone's own face check was used. See the sign above for whether it is connected now." : answered < marks.length ? " The rest got no answer in time (the server may have been asleep), so the phone's own face check was used." : " It's connected."}
     </p>
   );
 }
