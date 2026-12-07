@@ -95,7 +95,7 @@ function RegisterPage() {
         window.location.href = `/face?id=${encodeURIComponent(m)}`;
         return;
       }
-      if (existing) return toast.error("This number is already registered. If it's yours and you changed phones, speak to your lecturer.");
+      if (existing) return toast.error("If you are already on your lecturer's list, or your matric / UTME details are already there, you don't need to register again. Simply go to the home page and tap Check my profile to update your profile.", { duration: 10000 });
       return setScreen(3);
     }
     if (screen === 3) {
@@ -496,8 +496,8 @@ function describeFailure(e: RegisterError) {
   switch (e.code) {
     case "matric_taken":
       return {
-        title: "This matric number is already registered",
-        body: "A face is already saved for this matric number. If that was you on another phone, ask your lecturer to reset it. If it wasn't you, tell your lecturer right away.",
+        title: "This number is already registered",
+        body: "If you are already on your lecturer's list, or your matric / UTME details are already there, you don't need to register again. Simply go to the home page and tap Check my profile to update your profile. If this number isn't yours, tell your lecturer.",
         action: "Go back",
       };
     case "device_taken":
@@ -509,7 +509,7 @@ function describeFailure(e: RegisterError) {
     case "on_list":
       return {
         title: "You're already on your lecturer's list",
-        body: `Your face matches ${e.message || "a student"} on the list${e.hint ? ` (${e.hint})` : ""}. You don't need to register again. Go to the home page, open Check my profile and enter your UTME reg number to verify your face and add your matric number.`,
+        body: `Your face matches ${e.message || "a student"} on the list${e.hint ? ` (${e.hint})` : ""}. If you are already on your lecturer's list, or your matric / UTME details are already there, you don't need to register again. Simply go to the home page and tap Check my profile to update your profile.`,
         action: "Go back",
       };
     case "face_exists":
