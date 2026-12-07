@@ -170,7 +170,9 @@ type Phase = "pick" | "scan" | "checking" | "added" | "rejected";
  * result, with retries. `start` jumps straight to the check (Register passes
  * the photo chosen earlier and its own face scan).
  */
-export function ProfilePhotoFlow({ id, deviceId, required, start, onFinished, doneText = "Continue" }: {
+export function ProfilePhotoFlow({ id, deviceId, required, start, onFinished, doneText = "Continue", reverify = false }: {
+  /** The lecturer asked for a new picture: say "Re-verify" instead of "Add". */
+  reverify?: boolean;
   id: string;
   deviceId: string;
   required: boolean;
@@ -207,7 +209,7 @@ export function ProfilePhotoFlow({ id, deviceId, required, start, onFinished, do
 
   if (phase === "pick") {
     return (
-      <Section title="Add your profile picture" sub="Your lecturer will see it next to your check-ins.">
+      <Section title={reverify ? "Re-verify your profile picture" : "Add your profile picture"} sub={reverify ? "Take a new, clear photo. Your lecturer will see it next to your check-ins." : "Your lecturer will see it next to your check-ins."}>
         <PhotoPicker photo={photo} onPicked={setPhoto} onConfirm={() => { setScan(null); setPhase("scan"); }}
           confirmText="Use this photo, then scan my face" onSkip={required ? undefined : () => onFinished({ kind: "skipped" })} />
       </Section>
@@ -239,7 +241,7 @@ export function ProfilePhotoFlow({ id, deviceId, required, start, onFinished, do
 
   if (phase === "added") {
     return (
-      <Section title="Profile picture added" sub="Your photo matched your live scan.">
+      <Section title={reverify ? "Profile picture re-verified" : "Profile picture added"} sub="Your photo matched your live scan.">
         <div className="mt-6 flex flex-col items-center text-center">
           <div className="relative">
             <img src={url ?? photo ?? ""} alt="Your profile picture" className="h-36 w-36 rounded-full object-cover ring-4 ring-primary/30" />

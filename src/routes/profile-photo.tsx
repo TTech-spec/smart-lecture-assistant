@@ -86,13 +86,13 @@ function ProfilePhotoPage() {
               {current && <img src={current} alt="Your profile picture" className="mx-auto mt-8 h-40 w-40 rounded-full object-cover ring-4 ring-primary/30" />}
               <p className={`mt-6 text-center text-sm ${reverify ? "font-medium text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`}>{reverify ? "This picture isn't clear enough. Add a new one: only you, face straight, looking at the camera, in good light." : "You can change it. The new photo goes through the same live-scan check."}</p>
               <div className="flex-grow" />
-              <Button className="mt-8 h-[52px] w-full rounded-full bg-foreground text-base font-semibold text-background hover:bg-foreground/85" onClick={() => setStep("flow")}>{reverify ? "Add a new photo" : "Change my photo"}</Button>
+              <Button className="mt-8 h-[52px] w-full rounded-full bg-foreground text-base font-semibold text-background hover:bg-foreground/85" onClick={() => setStep("flow")}>{reverify ? "Take a new photo" : "Change my photo"}</Button>
               {!reverify && <Button asChild variant="ghost" className="mt-2 h-12 w-full rounded-full text-base"><Link to="/">Keep this one</Link></Button>}
             </div>
           )}
 
           {step === "flow" && (
-            <ProfilePhotoFlow id={student?.matricNumber || id.trim().toUpperCase()} deviceId={deviceId} required={required} doneText="Done"
+            <ProfilePhotoFlow id={student?.matricNumber || id.trim().toUpperCase()} deviceId={deviceId} required={required} doneText="Done" reverify={reverify}
               onFinished={() => navigate({ to: "/" })} />
           )}
 

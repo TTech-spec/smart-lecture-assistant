@@ -1883,6 +1883,8 @@ export type ProfileCheckResult = {
   faceFromUpload?: boolean;
   /** false = no profile picture yet (undefined = couldn't tell) */
   hasPhoto?: boolean;
+  /** The lecturer asked for a new profile picture. */
+  photoReverify?: boolean;
 };
 
 /**

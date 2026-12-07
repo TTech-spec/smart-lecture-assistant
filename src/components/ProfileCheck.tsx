@@ -123,7 +123,7 @@ async function lookupWithFace(id: string): Promise<ProfileCheckResult | null> {
     profilePhotoStatus({ data: { id: p.key } }).catch(() => null),
   ]);
   if (face?.ok && face.face === "confirm") p.faceFromUpload = true;
-  if (photo?.ok) p.hasPhoto = photo.has && !photo.reverify; // asked for a new one = not done yet
+  if (photo?.ok) { p.hasPhoto = photo.has && !photo.reverify; p.photoReverify = photo.reverify; } // asked for a new one = not done yet
   return p;
 }
 
@@ -151,6 +151,7 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
   const [later, setLater] = useState<Step[]>([]);    // only the matric number can wait
   const left = needed.filter((s) => !later.includes(s));
   const step = started ? left[0] : undefined;
+  const title = (s: Step) => (s === "photo" && p.photoReverify ? "Re-verify your profile picture" : STEP_TITLE[s]);
   const initials = p.fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 
   const header = (small: boolean) => (
@@ -176,7 +177,7 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
         <div className="mt-1.5 flex gap-1">
           {Array.from({ length: total }, (_, i) => <span key={i} className={`h-1.5 flex-1 rounded-full ${i < at ? "bg-primary" : "bg-secondary"}`} />)}
         </div>
-        <h3 className="mt-4 font-display text-xl font-bold">{STEP_TITLE[step]}</h3>
+        <h3 className="mt-4 font-display text-xl font-bold">{title(step)}</h3>
 
         {step === "gender" && <GenderBox id={p.key} onSaved={onRefresh} />}
         {step === "level" && <LevelBox id={p.key} onSaved={onRefresh} />}
@@ -202,10 +203,12 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
         )}
         {step === "photo" && (
           <>
-            <p className="mt-1 text-sm text-muted-foreground">Add a photo of yourself. A quick live face scan proves it's you. Your lecturer sees it next to your check-ins.</p>
+            <p className="mt-1 text-sm text-muted-foreground">{p.photoReverify
+              ? "Your picture isn't clear enough. Take a new one: only you, face straight, in good light. A quick live face scan then proves it's you."
+              : "Add a photo of yourself. A quick live face scan proves it's you. Your lecturer sees it next to your check-ins."}</p>
             <Link to="/profile-photo" search={{ id: p.key }} onClick={onClose}
               className="mt-5 flex h-12 w-full items-center justify-center gap-1.5 rounded-full bg-primary text-[15px] font-semibold text-primary-foreground">
-              <Camera className="h-4 w-4" /> Add my profile picture
+              <Camera className="h-4 w-4" /> {p.photoReverify ? "Re-verify my profile picture" : "Add my profile picture"}
             </Link>
             <button type="button" onClick={onClose} className="mt-1 h-11 w-full rounded-full text-sm font-medium text-muted-foreground hover:bg-secondary">Later</button>
           </>
@@ -228,7 +231,7 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
           <ol className="mt-2 space-y-2">
             {needed.map((s, i) => (
               <li key={s} className="flex items-center gap-2.5 rounded-xl border bg-card px-3 py-2.5 text-sm">
-                <Num n={i + 1} tone={s === "gender" || s === "level" ? "violet" : s === "matric" ? "blue" : "amber"} /> {STEP_TITLE[s]}
+                <Num n={i + 1} tone={s === "gender" || s === "level" ? "violet" : s === "matric" ? "blue" : "amber"} /> {title(s)}
                 {(s === "gender" || s === "level") && <span className="ml-auto text-xs font-semibold text-red-700 dark:text-red-400">Required</span>}
               </li>
             ))}
