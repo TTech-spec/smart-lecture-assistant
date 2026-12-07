@@ -641,6 +641,8 @@ function AttendTokenPage() {
         onState={setHelpState}
         onApproved={(res) => {
           if (res?.classCode) { markClassCodeUsed(form.matricNumber.trim()); setAssignedCode(res.classCode); }
+          // GPS-help check-ins are saved when the lecturer scans: give them the face server's check too
+          if (res?.id && serverImageRef.current) void attachServerFace({ data: { recordId: res.id, image: serverImageRef.current } }).catch(() => null);
           setHelpId(null); setFailure(null); setProofNeeded(false); setDone(true);
           toast.success("Your lecturer confirmed you. Attendance marked!");
         }}
