@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { PageHeader, Panel, StatusPill } from "@/components/admin/ui";
 import { ChatBubble, Composer, SystemNote } from "@/components/ReportChat";
 import { supabase } from "@/lib/supabase";
-import { countReports, deleteReport, getReport, listReports, updateReport, type ReportStatus, type ReportThread, type ThreadSummary } from "@/lib/reports-server";
+import { countReports, deleteReport, deleteResolvedReports, getReport, listReports, updateReport, type ReportStatus, type ReportThread, type ThreadSummary } from "@/lib/reports-server";
 import { TOPICS, topicLabel } from "@/lib/report-topics";
 import { chatTime } from "@/lib/chat-images";
 
@@ -88,6 +88,28 @@ function ReportsPage() {
     }
   }, []);
 
+  // Free storage: delete every resolved report and its pictures
+  const [clearing, setClearing] = useState(false);
+  async function clearResolved() {
+    const n = counts?.resolved ?? threads?.length ?? 0;
+    if (!(await askConfirm(`Delete all ${n} resolved report${n === 1 ? "" : "s"} and their pictures? This frees storage and can't be undone. Students won't see them any more. New and In progress reports are kept.`, { okText: "Delete all" }))) return;
+    setClearing(true);
+    let deleted = 0, pictures = 0, failed = false;
+    try {
+      for (let i = 0; i < 60; i++) {
+        const tk = await token();
+        const r = tk ? await deleteResolvedReports({ data: { accessToken: tk } }).catch(() => null) : null;
+        if (!r?.ok) { failed = true; break; }
+        deleted += r.deleted; pictures += r.pictures;
+        if (r.left <= 0) break;
+      }
+    } finally { setClearing(false); }
+    setSelected(null);
+    await load(tab);
+    if (failed) toast.error(deleted ? `Deleted ${deleted}, then it stopped. Tap the button again for the rest.` : "Couldn't delete them. Try again in a minute.");
+    else toast.success(`Deleted ${deleted} resolved report${deleted === 1 ? "" : "s"}${pictures ? ` and ${pictures} picture${pictures === 1 ? "" : "s"}` : ""}.`);
+  }
+
   const follow = useRef<string | null>(null); // keep a conversation open when it moves tab
   useEffect(() => { setThreads(null); setSelected(follow.current); follow.current = null; load(tab); }, [tab, load]);
   // New student messages show up without refreshing
@@ -131,6 +153,11 @@ function ReportsPage() {
             {counts && <span className={`rounded-full px-1.5 text-xs font-bold ${tab === t.id ? "bg-background/20" : t.id === "new" && counts.new ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200" : "bg-secondary"}`}>{counts[t.id]}</span>}
           </button>
         ))}
+        {tab === "resolved" && !!threads?.length && (
+          <Button variant="outline" size="sm" className="ml-auto h-9 rounded-full text-destructive hover:text-destructive" onClick={clearResolved} disabled={clearing}>
+            {clearing ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Trash2 className="mr-1.5 h-3.5 w-3.5" />}{clearing ? "Deleting…" : "Delete all resolved"}
+          </Button>
+        )}
       </div>
 
       {error && <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">{error}</p>}

@@ -412,3 +412,31 @@ export const deleteReport = createServerFn({ method: "POST" })
     const { error } = await db.storage.from(BUCKET).remove(paths);
     return error ? { ok: false, reason: "error", message: error.message } : { ok: true };
   });
+
+/**
+ * Lecturer: delete resolved conversations and their pictures, to free storage.
+ * Works through them a batch at a time; call again while `left` is above zero.
+ * A report the student reopened in the meantime is no longer resolved and is kept.
+ */
+export const deleteResolvedReports = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({ accessToken: z.string().min(10) }).parse(d))
+  .handler(async ({ data }): Promise<{ ok: true; deleted: number; pictures: number; left: number } | LecturerFail> => {
+    const db = await lecturerDb(data.accessToken);
+    if (typeof db === "string") return { ok: false, reason: db };
+    const store = db.storage.from(BUCKET);
+    const { data: files, error } = await store.list("status/resolved", { limit: 1000 });
+    if (error) return { ok: false, reason: "error", message: error.message };
+    const names = (files ?? []).map((f) => f.name).filter((n) => n.endsWith(".json"));
+    const batch = names.slice(0, 40);
+    let deleted = 0, pictures = 0;
+    for (const file of batch) {
+      const t = await readThread(db, file);
+      if (t && t.status !== "resolved") { await store.remove([`status/resolved/${file}`]); continue; } // reopened: only the stale marker goes
+      const paths = [`threads/${file}`, `unread/${file}`, ...REPORT_STATUSES.map((st) => `status/${st}/${file}`)];
+      if (t) { paths.push(...t.messages.flatMap((m) => m.images)); if (t.deviceHash) paths.push(`device/${t.deviceHash}/${file}`); }
+      const r = await store.remove(paths);
+      if (r.error) return { ok: false, reason: "error", message: r.error.message };
+      deleted++; pictures += t ? t.messages.reduce((n, m) => n + m.images.length, 0) : 0;
+    }
+    return { ok: true, deleted, pictures, left: names.length - batch.length };
+  });
