@@ -1258,6 +1258,10 @@ function AddMatricCard({ id, deviceId }: { id: string; deviceId: string }) {
         <motion.form key="f" onSubmit={save} initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
           transition={{ duration: 0.3, ease }} className="border-t">
           <div className="space-y-2 p-3">
+            <p className="text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">UTME reg only</p>
+            <p data-testid="utme-sign" className="!mt-1 flex h-11 items-center justify-between gap-2 rounded-lg border border-dashed bg-secondary/60 px-3 font-mono text-[15px] text-muted-foreground"><span className="truncate">{id.toUpperCase()}</span><span className="shrink-0 font-sans text-xs font-semibold">Already saved</span></p>
+            <p data-testid="matric-sign" className="!mt-4 inline-flex rounded-md bg-amber-300 px-2 py-1 text-[12px] font-extrabold uppercase tracking-widest text-amber-950">Matric number only</p>
+            <p className="!mt-1 text-xs font-medium text-amber-800 dark:text-amber-300">Do not type your UTME reg number in the boxes below.</p>
             <Input value={a} onChange={(e) => setA(e.target.value)} autoCapitalize="characters" placeholder="Matric number" aria-label="Matric number" className="h-11 rounded-lg text-[15px]" />
             <Input value={b} onChange={(e) => setB(e.target.value)} autoCapitalize="characters" placeholder="Type it again" aria-label="Type it again" className="h-11 rounded-lg text-[15px]" />
             {err && <p className="text-[13px] font-medium text-red-700 dark:text-red-400">{err}</p>}
