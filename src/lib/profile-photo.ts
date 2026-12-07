@@ -3,7 +3,7 @@
 export type PhotoReject =
   | "no_face_photo" | "many_faces_photo" | "small_face_photo" | "unclear_photo"
   | "no_face_scan" | "no_match" | "not_you" | "face_exists"
-  | "server_busy" | "wrong_phone" | "not_found" | "too_many" | "not_configured" | "error";
+  | "server_busy" | "wrong_phone" | "no_face_on_file" | "not_found" | "too_many" | "not_configured" | "error";
 
 /** What the student is told, and what they should do next. */
 export const REJECT: Record<PhotoReject, { text: string; next: "photo" | "scan" | "wait" | "stop" }> = {
@@ -17,6 +17,7 @@ export const REJECT: Record<PhotoReject, { text: string; next: "photo" | "scan" 
   face_exists: { text: "This face is already registered to another student. If that's a mistake, tell your lecturer.", next: "stop" },
   server_busy: { text: "The photo checker is starting up. Wait a minute, then try again.", next: "wait" },
   wrong_phone: { text: "Use the phone you registered with. If you changed phones, ask your lecturer to reset it.", next: "stop" },
+  no_face_on_file: { text: "Your face isn't registered for this number yet. Add your face first, then your profile picture.", next: "stop" },
   not_found: { text: "We can't find that number. Register first, then add your photo.", next: "stop" },
   too_many: { text: "You've tried many times in the last hour. Take a short break, then try again.", next: "wait" },
   not_configured: { text: "Profile pictures aren't set up yet. Tell your lecturer.", next: "wait" },

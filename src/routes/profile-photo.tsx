@@ -16,7 +16,6 @@ export const Route = createFileRoute("/profile-photo")({
 
 const FIND_ERROR = {
   not_found: "We can't find that number. Check it, or register first.",
-  wrong_phone: "Use the phone you registered with. If you changed phones, ask your lecturer to reset it.",
   error: "We couldn't check just now. Check your internet and try again.",
 };
 
@@ -49,6 +48,7 @@ function ProfilePhotoPage() {
       if (!mine.ok) return setError(FIND_ERROR[mine.reason]);
       setStudent(p);
       preloadFaceModels({ strong: true });
+      if (mine.needsFace) { window.location.href = `/face?id=${encodeURIComponent(n)}`; return; } // no face on file yet: that page adds the face, then the photo
       setReverify(mine.reverify);
       if (mine.has) { setCurrent(mine.url); setStep("current"); }
       else setStep("flow");
@@ -68,7 +68,7 @@ function ProfilePhotoPage() {
           {step === "number" && (
             <form onSubmit={find} className="flex flex-grow flex-col">
               <h1 className="font-display text-[28px] font-bold leading-8 tracking-tight">Your profile picture</h1>
-              <p className="mt-2 text-base leading-6 text-muted-foreground">Add a photo of yourself. A quick live face scan proves it's you. Use the phone you registered with.</p>
+              <p className="mt-2 text-base leading-6 text-muted-foreground">Take a photo of yourself. A quick live face scan then proves it's you.</p>
               <label htmlFor="pp-id" className="mt-6 block text-sm font-medium">Matric number or UTME reg number</label>
               <Input id="pp-id" value={id} onChange={(e) => { setId(e.target.value.toUpperCase()); setError(null); }} autoCapitalize="characters" autoComplete="off" className="mt-1 h-12 rounded-xl font-mono text-base" />
               {error && <p role="alert" className="mt-3 text-sm font-medium text-red-700 dark:text-red-400">{error}</p>}
@@ -82,6 +82,7 @@ function ProfilePhotoPage() {
           {step === "current" && (
             <div className="flex flex-grow flex-col">
               <h1 className="font-display text-[28px] font-bold leading-8 tracking-tight">{reverify ? "Re-verify your profile picture" : `${first ? `${first}, you` : "You"} already have a profile picture`}</h1>
+              {!current && <div className="mx-auto mt-8 flex h-40 w-40 items-center justify-center rounded-full bg-secondary text-center text-sm text-muted-foreground">Picture saved</div>}
               {current && <img src={current} alt="Your profile picture" className="mx-auto mt-8 h-40 w-40 rounded-full object-cover ring-4 ring-primary/30" />}
               <p className={`mt-6 text-center text-sm ${reverify ? "font-medium text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`}>{reverify ? "This picture isn't clear enough. Add a new one: only you, face straight, looking at the camera, in good light." : "You can change it. The new photo goes through the same live-scan check."}</p>
               <div className="flex-grow" />

@@ -202,7 +202,7 @@ function Found({ p, onAgain, onClose, onRefresh }: { p: ProfileCheckResult; onAg
         )}
         {step === "photo" && (
           <>
-            <p className="mt-1 text-sm text-muted-foreground">Add a photo of yourself. A quick live face scan proves it's you. Your lecturer sees it next to your check-ins. Use the phone you registered with.</p>
+            <p className="mt-1 text-sm text-muted-foreground">Add a photo of yourself. A quick live face scan proves it's you. Your lecturer sees it next to your check-ins.</p>
             <Link to="/profile-photo" search={{ id: p.key }} onClick={onClose}
               className="mt-5 flex h-12 w-full items-center justify-center gap-1.5 rounded-full bg-primary text-[15px] font-semibold text-primary-foreground">
               <Camera className="h-4 w-4" /> Add my profile picture

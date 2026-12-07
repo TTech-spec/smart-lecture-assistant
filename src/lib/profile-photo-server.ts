@@ -124,10 +124,12 @@ export const saveProfilePhoto = createServerFn({ method: "POST" })
     const st = await findStudent(d, data.id);
     if (st === "error") return fail("error");
     if (!st) return fail("not_found");
-    if (!st.device_id || st.device_id !== data.device) return fail("wrong_phone");
+    // Any phone may be used: what proves it is this student is the live scan
+    // matching the face registered for this number. So a face must be on file.
+    if (!isEmb(st.descriptor)) return fail("no_face_on_file");
 
     // 1. The live scan must be the student on file (phone reader)
-    if (isEmb(st.descriptor) && euclid(data.descriptor, st.descriptor) > PHONE_SAME) return fail("not_you");
+    if (euclid(data.descriptor, st.descriptor) > PHONE_SAME) return fail("not_you");
 
     // 2. The face server reads both pictures
     const [p, l] = await Promise.all([
@@ -191,18 +193,20 @@ export const matchProfilePhoto = createServerFn({ method: "POST" })
     return score < SFACE_MATCH ? fail("no_match") : { ok: true, score };
   });
 
-/** The student's own picture (their registered phone only). has=false when they haven't added one. */
+/** The student's picture state. has=false when they haven't added one. */
 export const myProfilePhoto = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({ id: z.string().trim().min(5).max(40), device: z.string().trim().min(1).max(80) }).parse(d))
-  .handler(async ({ data }): Promise<{ ok: true; has: boolean; url: string | null; reverify: boolean } | { ok: false; reason: "not_found" | "wrong_phone" | "error" }> => {
+  .handler(async ({ data }): Promise<{ ok: true; has: boolean; url: string | null; reverify: boolean; needsFace: boolean } | { ok: false; reason: "not_found" | "error" }> => {
     const d = await db();
     if (!d) return { ok: false, reason: "error" };
     const st = await findStudent(d, data.id);
     if (st === "error") return { ok: false, reason: "error" };
     if (!st) return { ok: false, reason: "not_found" };
-    if (!st.device_id || st.device_id !== data.device) return { ok: false, reason: "wrong_phone" };
     const { url, reverify } = await photoState(d, st);
-    return { ok: true, has: !!url, url, reverify };
+    // The picture itself is only shown on the student's own registered phone;
+    // on any other phone they can still replace it, after the live scan proves who they are.
+    const own = !!st.device_id && st.device_id === data.device;
+    return { ok: true, has: !!url, url: own ? url : null, reverify, needsFace: !isEmb(st.descriptor) };
   });
 
 /** Has this number got a profile picture? Yes/no only, to decide what to ask for in Check my profile. */
