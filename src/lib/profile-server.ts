@@ -258,3 +258,32 @@ export const changeStudentUtme = createServerFn({ method: "POST" })
     if (!done?.length) return { ok: false, reason: "not_found" };
     return { ok: true, missed: old ? await moveRest(old, next, onUtme) : [] };
   });
+
+
+/**
+ * Lecturer: every listed student whose "matric number" is really a JAMB number
+ * (typed at registration) gets it filed as their JAMB number, so they show as
+ * "no matric number yet". Nothing moves; check-ins stay under the same number.
+ */
+export const fileJambNumbers = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({
+    accessToken: z.string().min(20).max(4000),
+    matrics: z.array(z.string().trim().min(5).max(40)).min(1).max(100),
+  }).parse(d))
+  .handler(async ({ data }): Promise<{ ok: true; fixed: number } | { ok: false; reason: "not_lecturer" | "not_configured" | "error" }> => {
+    if (!(await isLecturer(data.accessToken))) return { ok: false, reason: "not_lecturer" };
+    let admin;
+    try { admin = adminClient(); } catch { return { ok: false, reason: "not_configured" }; }
+    const list = [...new Set(data.matrics)].filter((m) => /^\d{10,12}[A-Z]{2}$/.test(m.toUpperCase().replace(/\s+/g, "")));
+    let fixed = 0;
+    for (const m of list) {
+      // Only when no JAMB number is on file, and nobody else has this number as theirs
+      const { data: clash } = await admin.from("students").select("matric_number").eq("utme_reg_no", m).neq("matric_number", m).limit(1);
+      if (clash?.length) continue;
+      const { data: done, error } = await admin.from("students").update({ utme_reg_no: m, updated_at: new Date().toISOString() })
+        .eq("matric_number", m).is("utme_reg_no", null).select("matric_number");
+      if (error) return fixed ? { ok: true, fixed } : { ok: false, reason: "error" };
+      fixed += done?.length ?? 0;
+    }
+    return { ok: true, fixed };
+  });

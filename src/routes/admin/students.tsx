@@ -22,7 +22,7 @@ import { makeMatcher, personInFileName, readPicked, type Match, type PhotoEntry 
 import { supabase } from "@/lib/supabase";
 import { getLiveSwitches, setLiveSwitch, type LiveSwitches } from "@/lib/live-switches";
 import { remindProfiles } from "@/lib/push-server";
-import { changeStudentUtme, editStudentDetails, LEVELS } from "@/lib/profile-server";
+import { changeStudentUtme, editStudentDetails, fileJambNumbers, LEVELS } from "@/lib/profile-server";
 
 export const Route = createFileRoute("/admin/students")({
   head: () => ({ meta: [{ title: "Students — Attendly" }] }),
@@ -109,6 +109,29 @@ function StudentsPage() {
   const [reminding, setReminding] = useState<{ done: number; total: number } | null>(null);
 
   /** Send each of them a notice on their phone that opens their own profile check. */
+  // Students who typed their JAMB number as a matric number when registering
+  const jambAsMatric = students.filter((s) => !s.utmeRegNo && !s.needsMatric && /^\d{10,12}[A-Z]{2}$/.test(s.matricNumber.toUpperCase().replace(/\s+/g, "")));
+  const [fixingJamb, setFixingJamb] = useState<{ done: number; total: number } | null>(null);
+  async function fixJamb() {
+    const all = jambAsMatric.map((s) => s.matricNumber);
+    if (fixingJamb || !all.length) return;
+    if (!(await askConfirm(`${all.length} ${all.length === 1 ? "student has" : "students have"} a JAMB number saved as their matric number. Save it as their JAMB number instead? They will show as "No matric number yet", and they or you can then add the real matric number. Their check-ins stay.`, { okText: all.length === 1 ? "Fix it" : `Fix all ${all.length}`, danger: false }))) return;
+    const { data: sess } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
+    const token = sess.session?.access_token;
+    if (!token) return toast.error("Sign in again to do this.");
+    setFixingJamb({ done: 0, total: all.length });
+    let fixed = 0;
+    for (let i = 0; i < all.length; i += 50) {
+      const r = await fileJambNumbers({ data: { accessToken: token, matrics: all.slice(i, i + 50) } }).catch(() => null);
+      if (!r || !r.ok) { setFixingJamb(null); void load(); return toast.error(`Stopped after ${fixed} students. Check your internet and tap the button again to finish.`); }
+      fixed += r.fixed;
+      setFixingJamb({ done: Math.min(i + 50, all.length), total: all.length });
+    }
+    setFixingJamb(null);
+    toast.success(`${fixed} ${fixed === 1 ? "student" : "students"} fixed. They now show as "No matric number yet".${fixed < all.length ? ` ${all.length - fixed} could not be changed.` : ""}`);
+    void load();
+  }
+
   async function remind() {
     if (reminding || !toRemind.length) return;
     if (!(await askConfirm(`Send a reminder to ${toRemind.length} ${toRemind.length === 1 ? "student" : "students"}? Each one gets a notice on their phone asking them to verify their face or fix their profile picture. Only students who turned on notifications will receive it.`, { okText: "Send reminders", danger: false }))) return;
@@ -253,6 +276,14 @@ function StudentsPage() {
           <strong className="text-foreground">{toRemind.length} {toRemind.length === 1 ? "student needs" : "students need"} to verify their face or fix their picture.</strong>
           <Button type="button" variant="outline" size="sm" className="ml-3 h-8 rounded-full align-middle" onClick={remind} disabled={!!reminding}>
             {reminding ? <><Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Sending {reminding.done} of {reminding.total}…</> : "Send them a reminder"}
+          </Button>
+        </p>
+      )}
+      {jambAsMatric.length > 0 && (
+        <p className="mt-3 text-sm text-muted-foreground" data-testid="jamb-row">
+          <strong className="text-foreground">{jambAsMatric.length} {jambAsMatric.length === 1 ? "student has" : "students have"} a JAMB number saved as their matric number.</strong>
+          <Button type="button" variant="outline" size="sm" className="ml-3 h-8 rounded-full align-middle" onClick={fixJamb} disabled={!!fixingJamb}>
+            {fixingJamb ? <><Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Fixing {fixingJamb.done} of {fixingJamb.total}…</> : jambAsMatric.length === 1 ? "Fix it" : "Fix all"}
           </Button>
         </p>
       )}
