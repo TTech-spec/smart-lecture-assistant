@@ -6,6 +6,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { isLecturer } from "./lecturer-auth.server";
 import { adminClient } from "./payments-adapters.server";
 
 type Result = { ok: true } | { ok: false; reason: "not_found" | "already_set" | "not_configured" | "error" };
@@ -125,4 +126,40 @@ export const confirmMyFace = createServerFn({ method: "POST" })
       ? { descriptor: data.descriptor, photo: data.photo, device_id: st.device_id || data.device, face_source: "student", status: "active", updated_at: now }
       : { face_source: "registered", updated_at: now }).eq("matric_number", st.matric_number);
     return e2 ? { ok: false, reason: "error" } : done;
+  });
+
+
+/**
+ * Lecturer: correct a student's details. The matric and UTME numbers are not
+ * changed here: check-ins, the face and the profile picture all hang on them.
+ */
+export const editStudentDetails = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({
+    accessToken: z.string().min(20).max(4000),
+    matric: z.string().trim().min(1).max(40),
+    fullName: z.string().trim().min(3).max(120),
+    department: z.string().trim().max(120),
+    level: z.enum(LEVELS).or(z.literal("")),
+    gender: z.enum(["male", "female", ""]),
+    phone: z.string().trim().max(30),
+    hostel: z.string().trim().max(200),
+    nextOfKin: z.string().trim().max(120),
+    nextOfKinPhone: z.string().trim().max(30),
+  }).parse(d))
+  .handler(async ({ data }): Promise<{ ok: true } | { ok: false; reason: "not_lecturer" | "not_found" | "not_configured" | "error" }> => {
+    if (!(await isLecturer(data.accessToken))) return { ok: false, reason: "not_lecturer" };
+    let admin;
+    try { admin = adminClient(); } catch { return { ok: false, reason: "not_configured" }; }
+    const one = (v: string) => v.replace(/\s+/g, " ").trim();
+    const change: Record<string, string> = {
+      full_name: one(data.fullName), department: one(data.department), phone: one(data.phone), whatsapp: one(data.phone),
+      hostel: one(data.hostel), next_of_kin: one(data.nextOfKin), next_of_kin_phone: one(data.nextOfKinPhone),
+      updated_at: new Date().toISOString(),
+    };
+    // Level and gender are only written when chosen, so an empty box never wipes what is on file
+    if (data.level) change.level = data.level;
+    if (data.gender) change.gender = data.gender;
+    const { data: rows, error } = await admin.from("students").update(change).eq("matric_number", data.matric).select("matric_number");
+    if (error) return { ok: false, reason: "error" };
+    return rows?.length ? { ok: true } : { ok: false, reason: "not_found" };
   });

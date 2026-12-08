@@ -22,6 +22,7 @@ import { makeMatcher, personInFileName, readPicked, type Match, type PhotoEntry 
 import { supabase } from "@/lib/supabase";
 import { getLiveSwitches, setLiveSwitch, type LiveSwitches } from "@/lib/live-switches";
 import { remindProfiles } from "@/lib/push-server";
+import { editStudentDetails, LEVELS } from "@/lib/profile-server";
 
 export const Route = createFileRoute("/admin/students")({
   head: () => ({ meta: [{ title: "Students — Attendly" }] }),
@@ -490,6 +491,27 @@ function Row({ st, onReset, onChanged, label, asked, hasPic, onPhotoAsked }: { s
     } finally { setSaving(false); }
   }
 
+  // Correct this student's details
+  const blank = () => ({ fullName: st.fullName, department: st.department || "", level: st.level || "", gender: st.gender === "male" || st.gender === "female" ? st.gender : "",
+    phone: st.whatsapp || st.phone || "", hostel: st.hostel || "", nextOfKin: st.nextOfKin || "", nextOfKinPhone: st.nextOfKinPhone || "" });
+  const [form, setForm] = useState<ReturnType<typeof blank> | null>(null);
+  const [savingForm, setSavingForm] = useState(false);
+  const set = (k: keyof ReturnType<typeof blank>, v: string) => setForm((f) => (f ? { ...f, [k]: v } : f));
+  async function saveDetails() {
+    if (!form || savingForm) return;
+    if (form.fullName.trim().split(/\s+/).length < 2) return toast.error("Enter the student's first and last name.");
+    const { data: sess } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
+    const token = sess.session?.access_token;
+    if (!token) return toast.error("Sign in again to save changes.");
+    setSavingForm(true);
+    const r = await editStudentDetails({ data: { accessToken: token, matric: st.matricNumber, ...form, level: form.level as (typeof LEVELS)[number] | "", gender: form.gender as "male" | "female" | "" } }).catch(() => null);
+    setSavingForm(false);
+    if (!r) return toast.error("Couldn't reach the server. Check your internet and try again.");
+    if (!r.ok) return toast.error(r.reason === "not_configured" ? "This can't be saved right now (server key missing)." : r.reason === "not_found" ? "This student is no longer on the list. Refresh the page." : r.reason === "not_lecturer" ? "Sign in again to save changes." : "Couldn't save it. Try again.");
+    toast.success(`${form.fullName.trim().split(" ")[0]}'s details saved.`);
+    setForm(null); onChanged();
+  }
+
   const matricShown = st.needsMatric ? "—" : st.matricNumber;
   return (
     <div className="px-4 py-3">
@@ -559,11 +581,45 @@ function Row({ st, onReset, onChanged, label, asked, hasPic, onPhotoAsked }: { s
               )}
             </div>
           )}
+          <div className="sm:col-span-2" data-testid="edit-details">
+            {form ? (
+              <form className="grid gap-3 rounded-lg border bg-background p-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void saveDetails(); }}>
+                <p className="font-semibold sm:col-span-2">Edit details</p>
+                <EditField id={`ed-name-${st.matricNumber}`} label="Full name" className="sm:col-span-2"><Input id={`ed-name-${st.matricNumber}`} value={form.fullName} onChange={(e) => set("fullName", e.target.value)} className="h-10" maxLength={120} /></EditField>
+                <EditField id={`ed-dept-${st.matricNumber}`} label="Department"><Input id={`ed-dept-${st.matricNumber}`} value={form.department} onChange={(e) => set("department", e.target.value)} className="h-10" maxLength={120} /></EditField>
+                <EditField id={`ed-level-${st.matricNumber}`} label="Level">
+                  <select id={`ed-level-${st.matricNumber}`} value={form.level} onChange={(e) => set("level", e.target.value)} className="h-10 w-full rounded-md border bg-background px-3 text-sm">
+                    <option value="">Not set</option>{LEVELS.map((l) => <option key={l} value={l}>{l} level</option>)}
+                  </select>
+                </EditField>
+                <EditField id={`ed-gender-${st.matricNumber}`} label="Gender">
+                  <select id={`ed-gender-${st.matricNumber}`} value={form.gender} onChange={(e) => set("gender", e.target.value)} className="h-10 w-full rounded-md border bg-background px-3 text-sm">
+                    <option value="">Not set</option><option value="male">Male</option><option value="female">Female</option>
+                  </select>
+                </EditField>
+                <EditField id={`ed-phone-${st.matricNumber}`} label="Phone / WhatsApp"><Input id={`ed-phone-${st.matricNumber}`} type="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} className="h-10" maxLength={30} /></EditField>
+                <EditField id={`ed-hostel-${st.matricNumber}`} label="Hostel address" className="sm:col-span-2"><Input id={`ed-hostel-${st.matricNumber}`} value={form.hostel} onChange={(e) => set("hostel", e.target.value)} className="h-10" maxLength={200} /></EditField>
+                <EditField id={`ed-kin-${st.matricNumber}`} label="Next of kin"><Input id={`ed-kin-${st.matricNumber}`} value={form.nextOfKin} onChange={(e) => set("nextOfKin", e.target.value)} className="h-10" maxLength={120} /></EditField>
+                <EditField id={`ed-kinphone-${st.matricNumber}`} label="Next of kin's number"><Input id={`ed-kinphone-${st.matricNumber}`} type="tel" value={form.nextOfKinPhone} onChange={(e) => set("nextOfKinPhone", e.target.value)} className="h-10" maxLength={30} /></EditField>
+                <p className="text-xs text-muted-foreground sm:col-span-2">The matric and UTME numbers can't be changed here, because the student's check-ins, face and picture are tied to them.</p>
+                <div className="flex gap-2 sm:col-span-2">
+                  <Button type="submit" className="h-10" disabled={savingForm}>{savingForm ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save changes"}</Button>
+                  <Button type="button" variant="ghost" className="h-10" onClick={() => setForm(null)} disabled={savingForm}>Cancel</Button>
+                </div>
+              </form>
+            ) : (
+              <Button type="button" variant="outline" size="sm" onClick={() => setForm(blank())}><Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit details</Button>
+            )}
+          </div>
           <p className="sm:col-span-2 text-xs text-muted-foreground">Only lecturers can see these details.</p>
         </div>
       )}
     </div>
   );
+}
+
+function EditField({ id, label, className = "", children }: { id: string; label: string; className?: string; children: React.ReactNode }) {
+  return <div className={className}><label htmlFor={id} className="mb-1 block text-xs font-medium text-muted-foreground">{label}</label>{children}</div>;
 }
 
 /** The student's profile picture when they have one, else their face-scan photo (loaded once the row is on screen); a dashed circle with initials when there's none. */
