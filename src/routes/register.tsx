@@ -1,4 +1,4 @@
-import { confirmMyFace } from "@/lib/profile-server";
+import { confirmMyFace, fileMyJamb } from "@/lib/profile-server";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { studentError } from "@/lib/friendly-error";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -75,8 +75,7 @@ function RegisterPage() {
 
   const update = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
 
-  const [onFile, setOnFile] = useState<string | null>(null);
-  const [jambTyped, setJambTyped] = useState(false); // number that is already registered: show its profile
+  const [onFile, setOnFile] = useState<string | null>(null); // number that is already registered: show its profile
 
   async function next(e: React.FormEvent) {
     e.preventDefault();
@@ -86,7 +85,7 @@ function RegisterPage() {
     }
     if (screen === 2) {
       const m = form.matricNumber.trim();
-      if (m.length < 5) return toast.error("Enter your full matric number, e.g. CSC/2021/001.");
+      if (m.length < 5) return toast.error("Enter your full matric number, e.g. CSC/2021/001, or your JAMB reg number if you don't have a matric number yet.");
       setCheckingMatric(true);
       let existing;
       try { existing = await lookupProfileLive(m); }
@@ -98,8 +97,6 @@ function RegisterPage() {
       setCheckingMatric(false);
       // Already on file: open their profile right here instead of sending them away to find it
       if (existing) return setOnFile(m);
-      // Not on the list, and what they typed is a JAMB number: that must never be saved as a matric number
-      if (looksLikeUtme(m)) return setJambTyped(true);
       return setScreen(3);
     }
     if (screen === 3) {
@@ -145,6 +142,8 @@ function RegisterPage() {
         photo: r.photo,
         serverPhoto: r.serverPhoto,
       });
+      // Registered with a JAMB number: file it as their JAMB number, never as a matric number
+      if (looksLikeUtme(form.matricNumber)) await fileMyJamb({ data: { id: form.matricNumber.trim().toUpperCase(), device: deviceId } }).catch(() => null);
       // A fresh registration is a live scan already: mark it confirmed
       void confirmMyFace({ data: { id: form.matricNumber.trim().toUpperCase(), device: deviceId, descriptor: r.descriptor, photo: r.photo, serverPhoto: r.serverPhoto } })
         .catch(() => null)
@@ -352,16 +351,9 @@ function RegisterPage() {
             )}
 
             {screen === 2 && (
-              <Field label="Matric number">
-                <Input id="reg-matric" autoFocus value={form.matricNumber} onChange={(e) => { setJambTyped(false); update("matricNumber", e.target.value.toUpperCase()); }} placeholder="CSC/2021/001" autoCapitalize="characters" autoComplete="off" className="h-12 rounded-xl font-mono text-base tracking-wide" />
+              <Field label="Matric number (or JAMB reg number if you don't have one yet)">
+                <Input id="reg-matric" autoFocus value={form.matricNumber} onChange={(e) => update("matricNumber", e.target.value.toUpperCase())} placeholder="CSC/2021/001" autoCapitalize="characters" autoComplete="off" className="h-12 rounded-xl font-mono text-base tracking-wide" />
               </Field>
-            )}
-            {screen === 2 && jambTyped && (
-              <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100" role="alert" data-testid="jamb-not-matric">
-                <p className="font-semibold">That is your JAMB (UTME) number, not a matric number.</p>
-                <p className="mt-1">Type the matric number your school gave you. If you don't have a matric number yet, you can't register here: ask your lecturer to add you to the class list with your JAMB number, then come back and check your profile.</p>
-                <HelpHere topic="matric" className="mt-2" />
-              </div>
             )}
 
             {screen === 3 && (<>

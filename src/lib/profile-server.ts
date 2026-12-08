@@ -292,3 +292,22 @@ export const fileJambNumbers = createServerFn({ method: "POST" })
     if (failed && !fixed) return { ok: false, reason: "error" };
     return { ok: true, fixed };
   });
+
+
+/**
+ * Student, straight after registering with a JAMB number (no matric yet):
+ * file it as their JAMB number so they show as "no matric number yet" and can
+ * add the real matric later. Only from the phone they registered with, and only
+ * when no JAMB number is on file. Nothing else changes.
+ */
+export const fileMyJamb = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({ id: z.string().trim().min(5).max(40), device: z.string().trim().min(1).max(80) }).parse(d))
+  .handler(async ({ data }): Promise<{ ok: boolean }> => {
+    let admin;
+    try { admin = adminClient(); } catch { return { ok: false }; }
+    const m = data.id.toUpperCase().replace(/\s+/g, "");
+    if (!/^\d{10,12}[A-Z]{2}$/.test(m)) return { ok: false };
+    const { data: done, error } = await admin.from("students").update({ utme_reg_no: m, updated_at: new Date().toISOString() })
+      .eq("matric_number", m).eq("device_id", data.device).is("utme_reg_no", null).select("matric_number");
+    return { ok: !error && !!done?.length };
+  });
