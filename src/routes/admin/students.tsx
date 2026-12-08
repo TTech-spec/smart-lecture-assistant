@@ -515,10 +515,12 @@ function Row({ st, onReset, onChanged, label, asked, hasPic, onPhotoAsked }: { s
   // Correct a wrong JAMB (UTME) reg number
   const [utme, setUtme] = useState<string | null>(null);
   const [savingUtme, setSavingUtme] = useState(false);
-  async function saveUtme() {
-    const next = (utme ?? "").toUpperCase().replace(/\s+/g, "");
+  // Registered with a JAMB number typed as the matric number
+  const jambAsMatric = !st.utmeRegNo && !st.needsMatric && /^\d{10,12}[A-Z]{2}$/.test(st.matricNumber.toUpperCase().replace(/\s+/g, ""));
+  async function saveUtme(fix?: string) {
+    const next = (fix ?? utme ?? "").toUpperCase().replace(/\s+/g, "");
     if (savingUtme || next.length < 5) return;
-    if (!(await askConfirm(`Change ${st.fullName}'s JAMB reg number${st.utmeRegNo ? ` from ${st.utmeRegNo}` : ""} to ${next}? ${st.needsMatric ? "Their check-ins, test results and picture move to the new number. From now on they sign in with the new number." : "Their matric number stays the same."}`, { okText: "Change number", danger: false }))) return;
+    if (!(await askConfirm(fix ? `${st.matricNumber} is ${st.fullName}'s JAMB number, not a matric number. Save it as their JAMB number? They will show as "No matric number yet", and they or you can then add the real matric number. Their check-ins stay.` : `Change ${st.fullName}'s JAMB reg number${st.utmeRegNo ? ` from ${st.utmeRegNo}` : ""} to ${next}? ${st.needsMatric ? "Their check-ins, test results and picture move to the new number. From now on they sign in with the new number." : "Their matric number stays the same."}`, { okText: fix ? "Save as JAMB number" : "Change number", danger: false }))) return;
     const { data: sess } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
     const token = sess.session?.access_token;
     if (!token) return toast.error("Sign in again to save changes.");
@@ -532,7 +534,7 @@ function Row({ st, onReset, onChanged, label, asked, hasPic, onPhotoAsked }: { s
     if (!r.ok) return toast.error(({ taken: "Another student already has that number.", same: "That is the number already on file.", invalid: "That doesn't look like a JAMB reg number. Check it and try again.", not_found: "This student is no longer on the list. Refresh the page.", not_configured: "This can't be saved right now (server key missing).", not_lecturer: "Sign in again to save changes.", error: "Couldn't save it. Try again." } as const)[r.reason]);
     // Keep the box open so Save can finish the move
     if (r.missed.length) return void toast.warning(`Number changed, but their ${r.missed.join(" and ")} could not be moved yet. Tap Save again to finish.`, { duration: 12000 });
-    toast.success(`JAMB reg number changed to ${next}.`);
+    toast.success(fix ? `Saved as a JAMB number. You can now add ${st.fullName.split(" ")[0]}'s matric number.` : `JAMB reg number changed to ${next}.`);
     setUtme(null); onChanged();
   }
 
@@ -603,6 +605,12 @@ function Row({ st, onReset, onChanged, label, asked, hasPic, onPhotoAsked }: { s
               ) : (
                 <Button variant="outline" size="sm" onClick={() => setEditing(true)}><Pencil className="mr-1.5 h-3.5 w-3.5" /> Add matric number</Button>
               )}
+            </div>
+          )}
+          {jambAsMatric && (
+            <div className="sm:col-span-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100" data-testid="jamb-as-matric">
+              <strong>This matric number looks like a JAMB number.</strong> Save it as their JAMB number, then add the real matric number.
+              <Button type="button" size="sm" className="mt-2 block" disabled={savingUtme} onClick={() => void saveUtme(st.matricNumber)}>{savingUtme ? "Saving…" : "Save as JAMB number"}</Button>
             </div>
           )}
           <div className="sm:col-span-2" data-testid="edit-utme">

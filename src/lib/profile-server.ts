@@ -243,7 +243,10 @@ export const changeStudentUtme = createServerFn({ method: "POST" })
     const old = st.utme_reg_no ? tidy(st.utme_reg_no) : "";
     if (old === next) return { ok: false, reason: "same" };
     const onUtme = !!old && tidy(st.matric_number) === old; // no matric number yet: filed under the UTME number
-    if (!onUtme && tidy(st.matric_number) === next) return { ok: false, reason: "invalid" };
+    // A student who registered with their JAMB number as a matric number: file it as a JAMB number
+    // ("no matric number yet"), so the real matric can be added the normal way. Nothing has to move.
+    const fixWrongMatric = !old && tidy(st.matric_number) === next;
+    if (!onUtme && !fixWrongMatric && tidy(st.matric_number) === next) return { ok: false, reason: "invalid" };
     for (const col of ["matric_number", "utme_reg_no"]) {
       const { data: clash, error: e } = await admin.from("students").select("matric_number").eq(col, next).neq("matric_number", st.matric_number).limit(1);
       if (e) return { ok: false, reason: "error" };
