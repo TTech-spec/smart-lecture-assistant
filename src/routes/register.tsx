@@ -20,6 +20,7 @@ import { ProfileCheck } from "@/components/ProfileCheck";
 import { HelpHere } from "@/components/StudentHelp";
 import {
   addMyFace, getDeviceId, fetchSettingsFromSupabase, getRegisteredMatric, loadSettings, lookupProfileLive, registerStudent, RegisterError, type Gender,
+  looksLikeUtme,
 } from "@/lib/attendance-store";
 
 export const Route = createFileRoute("/register")({
@@ -74,7 +75,8 @@ function RegisterPage() {
 
   const update = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
 
-  const [onFile, setOnFile] = useState<string | null>(null); // number that is already registered: show its profile
+  const [onFile, setOnFile] = useState<string | null>(null);
+  const [jambTyped, setJambTyped] = useState(false); // number that is already registered: show its profile
 
   async function next(e: React.FormEvent) {
     e.preventDefault();
@@ -96,6 +98,8 @@ function RegisterPage() {
       setCheckingMatric(false);
       // Already on file: open their profile right here instead of sending them away to find it
       if (existing) return setOnFile(m);
+      // Not on the list, and what they typed is a JAMB number: that must never be saved as a matric number
+      if (looksLikeUtme(m)) return setJambTyped(true);
       return setScreen(3);
     }
     if (screen === 3) {
@@ -349,8 +353,15 @@ function RegisterPage() {
 
             {screen === 2 && (
               <Field label="Matric number">
-                <Input id="reg-matric" autoFocus value={form.matricNumber} onChange={(e) => update("matricNumber", e.target.value.toUpperCase())} placeholder="CSC/2021/001" autoCapitalize="characters" autoComplete="off" className="h-12 rounded-xl font-mono text-base tracking-wide" />
+                <Input id="reg-matric" autoFocus value={form.matricNumber} onChange={(e) => { setJambTyped(false); update("matricNumber", e.target.value.toUpperCase()); }} placeholder="CSC/2021/001" autoCapitalize="characters" autoComplete="off" className="h-12 rounded-xl font-mono text-base tracking-wide" />
               </Field>
+            )}
+            {screen === 2 && jambTyped && (
+              <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100" role="alert" data-testid="jamb-not-matric">
+                <p className="font-semibold">That is your JAMB (UTME) number, not a matric number.</p>
+                <p className="mt-1">Type the matric number your school gave you. If you don't have a matric number yet, you can't register here: ask your lecturer to add you to the class list with your JAMB number, then come back and check your profile.</p>
+                <HelpHere topic="matric" className="mt-2" />
+              </div>
             )}
 
             {screen === 3 && (<>

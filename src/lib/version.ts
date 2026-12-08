@@ -2,4 +2,4 @@
  * Shown in small print on the sign-up and check-in pages so a phone can be
  * checked against the latest release. Bump with each user-facing release.
  */
-export const APP_VERSION = "2026-12-08 · Face server decides before a no-match";
+export const APP_VERSION = "2026-12-08 · JAMB number not accepted as matric";

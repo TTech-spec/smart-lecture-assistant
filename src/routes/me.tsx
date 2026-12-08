@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import {
   EditError, fetchMyAttendance, getRegisteredMatric, loadSettings, updateMyDetails,
   type MyAttendance, type MyCheckIn,
+  looksLikeUtme,
 } from "@/lib/attendance-store";
 
 export const Route = createFileRoute("/me")({
@@ -168,6 +169,8 @@ function EditForm({ matric, name, department, onCancel, onSaved }: {
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!form.fullName.trim() || !form.matric.trim() || !form.department.trim()) return toast.error("Fill in all three fields.");
+    // A JAMB number must never be saved as a matric number
+    if (matricChanged && looksLikeUtme(form.matric)) return toast.error("That is your JAMB (UTME) number, not a matric number. Type the matric number your school gave you.");
     setSaving(true);
     try {
       const r = await updateMyDetails({
