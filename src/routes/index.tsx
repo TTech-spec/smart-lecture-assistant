@@ -378,6 +378,7 @@ function Landing() {
             <Link to="/report" search={{ from: "Home" }} className="whitespace-nowrap px-2 py-2 text-sm hover:opacity-60">Report a problem</Link>
             <button type="button" onClick={() => { setMenuOpen(false); setProfileOpen(true); }} className="whitespace-nowrap px-2 py-2 text-left text-sm hover:opacity-60">Check my profile</button>
             <Link to="/materials" className="whitespace-nowrap px-2 py-2 text-sm hover:opacity-60">Materials</Link>
+            <Link to="/notifications" className="whitespace-nowrap px-2 py-2 text-sm hover:opacity-60">Notifications</Link>
             <Link to="/app" className="whitespace-nowrap px-2 py-2 text-sm font-medium text-primary hover:opacity-70">Get the app</Link>
           </nav>
           <div className="flex items-center justify-end gap-2">

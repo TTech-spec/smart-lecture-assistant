@@ -77,6 +77,7 @@ export const STUDENT_PAGES: { path: string; label: string }[] = [
   { path: "/me", label: "My attendance" },
   { path: "/profile-photo", label: "Profile picture" },
   { path: "/app", label: "Get the app" },
+  { path: "/notifications", label: "Notifications" },
   { path: "/materials", label: "Materials" },
   { path: "/report", label: "Report a problem" },
 ];
@@ -93,6 +94,7 @@ PAGES
 - My attendance (/me): see your check-ins and ask to correct your name, matric number or department.
 - Profile picture (/profile-photo): add or retake your picture; a quick live face scan proves it is you.
 - Get the app (/app): install Attendly on your phone and turn on notifications.
+- Notifications (/notifications): every notice your lecturer sent and reminders about your profile. Tapping a notification on your phone opens this page.
 - Report a problem (/report): chat with your lecturer about a problem. You can send pictures.
 
 HOW TO SIGN ATTENDANCE

@@ -22,7 +22,7 @@ import { makeMatcher, personInFileName, readPicked, type Match, type PhotoEntry 
 import { supabase } from "@/lib/supabase";
 import { getLiveSwitches, setLiveSwitch, type LiveSwitches } from "@/lib/live-switches";
 import { remindProfiles } from "@/lib/push-server";
-import { editStudentDetails, LEVELS } from "@/lib/profile-server";
+import { changeStudentUtme, editStudentDetails, LEVELS } from "@/lib/profile-server";
 
 export const Route = createFileRoute("/admin/students")({
   head: () => ({ meta: [{ title: "Students — Attendly" }] }),
@@ -512,6 +512,30 @@ function Row({ st, onReset, onChanged, label, asked, hasPic, onPhotoAsked }: { s
     setForm(null); onChanged();
   }
 
+  // Correct a wrong JAMB (UTME) reg number
+  const [utme, setUtme] = useState<string | null>(null);
+  const [savingUtme, setSavingUtme] = useState(false);
+  async function saveUtme() {
+    const next = (utme ?? "").toUpperCase().replace(/\s+/g, "");
+    if (savingUtme || next.length < 5) return;
+    if (!(await askConfirm(`Change ${st.fullName}'s JAMB reg number${st.utmeRegNo ? ` from ${st.utmeRegNo}` : ""} to ${next}? ${st.needsMatric ? "Their check-ins, test results and picture move to the new number. From now on they sign in with the new number." : "Their matric number stays the same."}`, { okText: "Change number", danger: false }))) return;
+    const { data: sess } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
+    const token = sess.session?.access_token;
+    if (!token) return toast.error("Sign in again to save changes.");
+    setSavingUtme(true);
+    const send = () => changeStudentUtme({ data: { accessToken: token, matric: st.matricNumber, utme: next } }).catch(() => null);
+    let r = await send();
+    // The number changed but some records didn't follow: sending it again finishes the move
+    if (r && r.ok && r.missed.length) r = (await send()) ?? r;
+    setSavingUtme(false);
+    if (!r) return toast.error("Couldn't reach the server. Check your internet and try again.");
+    if (!r.ok) return toast.error(({ taken: "Another student already has that number.", same: "That is the number already on file.", invalid: "That doesn't look like a JAMB reg number. Check it and try again.", not_found: "This student is no longer on the list. Refresh the page.", not_configured: "This can't be saved right now (server key missing).", not_lecturer: "Sign in again to save changes.", error: "Couldn't save it. Try again." } as const)[r.reason]);
+    // Keep the box open so Save can finish the move
+    if (r.missed.length) return void toast.warning(`Number changed, but their ${r.missed.join(" and ")} could not be moved yet. Tap Save again to finish.`, { duration: 12000 });
+    toast.success(`JAMB reg number changed to ${next}.`);
+    setUtme(null); onChanged();
+  }
+
   const matricShown = st.needsMatric ? "—" : st.matricNumber;
   return (
     <div className="px-4 py-3">
@@ -581,6 +605,20 @@ function Row({ st, onReset, onChanged, label, asked, hasPic, onPhotoAsked }: { s
               )}
             </div>
           )}
+          <div className="sm:col-span-2" data-testid="edit-utme">
+            {utme !== null ? (
+              <form className="flex flex-wrap items-end gap-2 rounded-lg border bg-background p-3" onSubmit={(e) => { e.preventDefault(); void saveUtme(); }}>
+                <div className="min-w-0 flex-1">
+                  <label htmlFor={`ed-utme-${st.matricNumber}`} className="mb-1 block text-xs font-medium text-muted-foreground">Correct JAMB (UTME) reg number</label>
+                  <Input id={`ed-utme-${st.matricNumber}`} value={utme} onChange={(e) => setUtme(e.target.value.toUpperCase())} placeholder="e.g. 202660732335HC" autoCapitalize="characters" spellCheck={false} className="h-10 font-mono" maxLength={40} />
+                </div>
+                <Button type="submit" className="h-10" disabled={savingUtme || utme.trim().length < 5}>{savingUtme ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save"}</Button>
+                <Button type="button" variant="ghost" className="h-10" onClick={() => setUtme(null)} disabled={savingUtme}>Cancel</Button>
+              </form>
+            ) : (
+              <Button type="button" variant="outline" size="sm" onClick={() => setUtme(st.utmeRegNo || "")}><Pencil className="mr-1.5 h-3.5 w-3.5" /> {st.utmeRegNo ? "Correct JAMB number" : "Add JAMB number"}</Button>
+            )}
+          </div>
           <div className="sm:col-span-2" data-testid="edit-details">
             {form ? (
               <form className="grid gap-3 rounded-lg border bg-background p-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void saveDetails(); }}>
@@ -601,7 +639,7 @@ function Row({ st, onReset, onChanged, label, asked, hasPic, onPhotoAsked }: { s
                 <EditField id={`ed-hostel-${st.matricNumber}`} label="Hostel address" className="sm:col-span-2"><Input id={`ed-hostel-${st.matricNumber}`} value={form.hostel} onChange={(e) => set("hostel", e.target.value)} className="h-10" maxLength={200} /></EditField>
                 <EditField id={`ed-kin-${st.matricNumber}`} label="Next of kin"><Input id={`ed-kin-${st.matricNumber}`} value={form.nextOfKin} onChange={(e) => set("nextOfKin", e.target.value)} className="h-10" maxLength={120} /></EditField>
                 <EditField id={`ed-kinphone-${st.matricNumber}`} label="Next of kin's number"><Input id={`ed-kinphone-${st.matricNumber}`} type="tel" value={form.nextOfKinPhone} onChange={(e) => set("nextOfKinPhone", e.target.value)} className="h-10" maxLength={30} /></EditField>
-                <p className="text-xs text-muted-foreground sm:col-span-2">The matric and UTME numbers can't be changed here, because the student's check-ins, face and picture are tied to them.</p>
+                <p className="text-xs text-muted-foreground sm:col-span-2">The matric number can't be changed here. To fix a wrong JAMB number, use "Correct JAMB number" above.</p>
                 <div className="flex gap-2 sm:col-span-2">
                   <Button type="submit" className="h-10" disabled={savingForm}>{savingForm ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save changes"}</Button>
                   <Button type="button" variant="ghost" className="h-10" onClick={() => setForm(null)} disabled={savingForm}>Cancel</Button>

@@ -170,11 +170,34 @@ export function pushSubject(origin: string | undefined): string {
 }
 
 /** Send to particular phones (by device hash). Never throws: a notice is a bonus, not part of saving. */
+/** A notice kept so the student can read it again on the Notifications page. */
+export type SavedNotice = { id: string; title: string; body: string; url: string; at: string };
+/** Sorts by time: the newest id is the largest. */
+export const noticeId = (at = Date.now()) => `${at}-${Math.random().toString(36).slice(2, 8)}`;
+/** Where a tapped notice opens: the Notifications page, on that notice. */
+export const viaInbox = (id: string) => `/notifications?n=${encodeURIComponent(id)}`;
+/** `who` is "all" for a class notice, or one phone's hash for a personal one. */
+export async function saveNotice(db: SupabaseClient, who: string, n: SavedNotice): Promise<void> {
+  const path = who === "all" ? `notices/all/${n.id}.json` : `notices/p/${who}/${n.id}.json`;
+  await db.storage.from(PUSH_BUCKET).upload(path, JSON.stringify(n), { contentType: "application/json", upsert: true, cacheControl: "0" });
+}
+export async function readNotices(db: SupabaseClient, who: string, limit = 20): Promise<SavedNotice[]> {
+  const folder = who === "all" ? "notices/all" : `notices/p/${who}`;
+  const { data: files } = await db.storage.from(PUSH_BUCKET).list(folder, { limit: 100, sortBy: { column: "name", order: "desc" } });
+  const names = (files ?? []).map((f) => f.name).filter((n) => n.endsWith(".json")).sort().reverse().slice(0, limit);
+  const out = await Promise.all(names.map((n) => readJson<SavedNotice>(db, `${folder}/${n}`)));
+  return out.filter((n): n is SavedNotice => !!n?.id && !!n.title);
+}
+
 export async function pushToDevices(db: SupabaseClient, hashes: (string | undefined)[], note: PushNote, origin?: string): Promise<number> {
   try {
     const list = [...new Set(hashes.filter((h): h is string => !!h && /^[0-9a-f]{32}$/.test(h)))].slice(0, 6);
     if (!list.length) return 0;
     await ensurePushBucket(db);
+    // Kept for each of the student's phones, so it is on their Notifications page even if the push never arrives
+    const saved: SavedNotice = { id: noticeId(), title: note.title, body: note.body, url: note.url, at: new Date().toISOString() };
+    await Promise.all(list.map((h) => saveNotice(db, h, saved).catch(() => null)));
+    note = { ...note, url: viaInbox(saved.id) };
     const subs = (await Promise.all(list.map(async (h) => ({ h, sub: await readJson<PushSub>(db, `subs/${h}.json`) })))).filter((x) => x.sub?.endpoint);
     if (!subs.length) return 0;
     const keys = await getVapidKeys(db);

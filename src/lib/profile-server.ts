@@ -163,3 +163,70 @@ export const editStudentDetails = createServerFn({ method: "POST" })
     if (error) return { ok: false, reason: "error" };
     return rows?.length ? { ok: true } : { ok: false, reason: "not_found" };
   });
+
+
+/**
+ * Lecturer: correct a student's UTME (JAMB) reg number. A student who has no
+ * matric number yet is filed under their UTME number, so for them every
+ * check-in, test result and picture moves to the new number too.
+ * Safe to run again with the same numbers if it was interrupted.
+ */
+export const changeStudentUtme = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({
+    accessToken: z.string().min(20).max(4000),
+    matric: z.string().trim().min(1).max(40),
+    utme: z.string().trim().min(5).max(40),
+  }).parse(d))
+  .handler(async ({ data }): Promise<{ ok: true; missed: string[] } | { ok: false; reason: "not_lecturer" | "not_found" | "not_configured" | "invalid" | "taken" | "same" | "error" }> => {
+    if (!(await isLecturer(data.accessToken))) return { ok: false, reason: "not_lecturer" };
+    let admin;
+    try { admin = adminClient(); } catch { return { ok: false, reason: "not_configured" }; }
+    const tidy = (v: string) => v.toUpperCase().replace(/\s+/g, "");
+    const key = data.matric, next = tidy(data.utme);
+    if (!/^[A-Z0-9/.-]{5,40}$/.test(next)) return { ok: false, reason: "invalid" };
+
+    /** Everything else filed under the old number. Returns the parts that could not be moved. */
+    const moveRest = async (from: string, to: string, keyMoved: boolean): Promise<string[]> => {
+      const missed: string[] = [];
+      if (keyMoved) {
+        const must: [string, string, string][] = [["attendance_records", "matric_number", "check-ins"], ["test_submissions", "matric_number", "test results"]];
+        const maybe: [string, string][] = [["material_purchases", "matric_number"], ["session_blocks", "matric"]];
+        for (const [table, col, name] of must) {
+          const { error } = await admin.from(table).update({ [col]: to }).ilike(col, from);
+          if (error && !/does not exist|schema cache|could not find/i.test(error.message)) missed.push(name);
+        }
+        for (const [table, col] of maybe) await admin.from(table).update({ [col]: to }).ilike(col, from).then(() => null, () => null);
+      }
+      // Pictures and "retake" requests are filed under the UTME number
+      const k = (s: string) => s.replace(/[^A-Z0-9.-]/g, "_");
+      const pics = admin.storage.from("profile-photos");
+      for (const f of ["photos", "meta", "flags"]) await pics.move(`${f}/${k(from)}.${f === "photos" ? "jpg" : "json"}`, `${f}/${k(to)}.${f === "photos" ? "jpg" : "json"}`).then(() => null, () => null);
+      const mk = (s: string) => s.replace(/[^A-Z0-9]/g, "_");
+      await admin.storage.from("push-data").move(`matric/${mk(from)}.json`, `matric/${mk(to)}.json`).then(() => null, () => null);
+      return missed;
+    };
+
+    const { data: rows, error } = await admin.from("students").select("matric_number, utme_reg_no").eq("matric_number", key).limit(1);
+    if (error) return { ok: false, reason: "error" };
+    const st = rows?.[0] as { matric_number: string; utme_reg_no: string | null } | undefined;
+    if (!st) {
+      // Interrupted last time after the student moved? Finish moving the rest.
+      const { data: moved } = await admin.from("students").select("matric_number").eq("matric_number", next).eq("utme_reg_no", next).limit(1);
+      if (moved?.length && /^[A-Z0-9/.-]{1,40}$/.test(tidy(key)) && tidy(key) !== next) return { ok: true, missed: await moveRest(tidy(key), next, true) };
+      return { ok: false, reason: "not_found" };
+    }
+    const old = st.utme_reg_no ? tidy(st.utme_reg_no) : "";
+    if (old === next) return { ok: false, reason: "same" };
+    const onUtme = !!old && tidy(st.matric_number) === old; // no matric number yet: filed under the UTME number
+    if (!onUtme && tidy(st.matric_number) === next) return { ok: false, reason: "invalid" };
+    for (const col of ["matric_number", "utme_reg_no"]) {
+      const { data: clash, error: e } = await admin.from("students").select("matric_number").eq(col, next).neq("matric_number", st.matric_number).limit(1);
+      if (e) return { ok: false, reason: "error" };
+      if (clash?.length) return { ok: false, reason: "taken" };
+    }
+    const change = onUtme ? { matric_number: next, utme_reg_no: next } : { utme_reg_no: next };
+    const { data: done, error: e2 } = await admin.from("students").update({ ...change, updated_at: new Date().toISOString() }).eq("matric_number", st.matric_number).select("matric_number");
+    if (e2) return { ok: false, reason: /duplicate|unique/i.test(e2.message) ? "taken" : "error" };
+    if (!done?.length) return { ok: false, reason: "not_found" };
+    return { ok: true, missed: old ? await moveRest(old, next, onUtme) : [] };
+  });

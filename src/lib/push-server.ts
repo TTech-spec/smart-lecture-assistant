@@ -11,7 +11,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminClient } from "./payments-adapters.server";
 import { isLecturer } from "./lecturer-auth.server";
-import { PUSH_BUCKET, allowedEndpoint, deviceHash, ensurePushBucket, getVapidKeys, pushOne, pushSubject, pushToDevices, type PushNote, type PushSub } from "./push-core.server";
+import { PUSH_BUCKET, allowedEndpoint, deviceHash, ensurePushBucket, getVapidKeys, pushOne, pushSubject, pushToDevices, readNotices, saveNotice, viaInbox, type SavedNotice, type PushNote, type PushSub } from "./push-core.server";
 
 const DeviceId = z.string().min(8).max(80);
 const Origin = z.string().url().max(200);
@@ -136,7 +136,11 @@ export const sendNotice = createServerFn({ method: "POST" })
       const names = await subNames(sb, data.offset, BATCH);
       const keys = await getVapidKeys(sb);
       const subject = pushSubject(data.origin);
-      const note: PushNote = { title: data.title.trim(), body: data.body.trim(), url: data.url.startsWith("/") && !data.url.startsWith("//") ? data.url : "/", tag: data.tag };
+      const target = data.url.startsWith("/") && !data.url.startsWith("//") ? data.url : "/";
+      // One id for the whole send (it comes in batches), so every phone opens the same saved notice
+      const id = `${data.tag.match(/\d{10,}/)?.[0] ?? Date.now()}-n`;
+      if (data.offset === 0) await saveNotice(sb, "all", { id, title: data.title.trim(), body: data.body.trim(), url: target, at: new Date().toISOString() }).catch(() => null);
+      const note: PushNote = { title: data.title.trim(), body: data.body.trim(), url: viaInbox(id), tag: data.tag };
       let sent = 0, failed = 0;
       const gone: string[] = [];
       // 20 at a time, so a big class doesn't swamp the server
@@ -203,4 +207,21 @@ export const remindProfiles = createServerFn({ method: "POST" })
       }));
       return { ok: true, reached, noPhone: data.students.length - reached };
     } catch { return { ok: false, reason: "error" }; }
+  });
+
+
+/** Student: the notices for this phone (class notices and personal ones), newest first. */
+export const listMyNotices = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({ deviceId: DeviceId }).parse(d))
+  .handler(async ({ data }): Promise<{ ok: true; notices: (SavedNotice & { personal: boolean })[] } | { ok: false }> => {
+    const sb = db();
+    if (!sb) return { ok: false };
+    try {
+      await ensurePushBucket(sb);
+      const [all, mine] = await Promise.all([readNotices(sb, "all"), readNotices(sb, await deviceHash(data.deviceId))]);
+      const safe = (u: string) => (typeof u === "string" && u.startsWith("/") && !u.startsWith("//") ? u.slice(0, 200) : "/");
+      const notices = [...all.map((n) => ({ ...n, personal: false })), ...mine.map((n) => ({ ...n, personal: true }))]
+        .map((n) => ({ ...n, url: safe(n.url) })).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 30);
+      return { ok: true, notices };
+    } catch { return { ok: false }; }
   });

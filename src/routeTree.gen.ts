@@ -17,6 +17,7 @@ import { Route as CheckProfileRouteImport } from './routes/check-profile'
 import { Route as FaceRouteImport } from './routes/face'
 import { Route as MaterialsRouteImport } from './routes/materials'
 import { Route as MeRouteImport } from './routes/me'
+import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as ProfilePhotoRouteImport } from './routes/profile-photo'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ReportRouteImport } from './routes/report'
@@ -74,6 +75,11 @@ const MaterialsRoute = MaterialsRouteImport.update({
 const MeRoute = MeRouteImport.update({
   id: '/me',
   path: '/me',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NotificationsRoute = NotificationsRouteImport.update({
+  id: '/notifications',
+  path: '/notifications',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProfilePhotoRoute = ProfilePhotoRouteImport.update({
@@ -176,6 +182,7 @@ export interface FileRoutesByFullPath {
   '/face': typeof FaceRoute
   '/materials': typeof MaterialsRoute
   '/me': typeof MeRoute
+  '/notifications': typeof NotificationsRoute
   '/profile-photo': typeof ProfilePhotoRoute
   '/register': typeof RegisterRoute
   '/report': typeof ReportRoute
@@ -203,6 +210,7 @@ export interface FileRoutesByTo {
   '/face': typeof FaceRoute
   '/materials': typeof MaterialsRoute
   '/me': typeof MeRoute
+  '/notifications': typeof NotificationsRoute
   '/profile-photo': typeof ProfilePhotoRoute
   '/register': typeof RegisterRoute
   '/report': typeof ReportRoute
@@ -232,6 +240,7 @@ export interface FileRoutesById {
   '/face': typeof FaceRoute
   '/materials': typeof MaterialsRoute
   '/me': typeof MeRoute
+  '/notifications': typeof NotificationsRoute
   '/profile-photo': typeof ProfilePhotoRoute
   '/register': typeof RegisterRoute
   '/report': typeof ReportRoute
@@ -262,6 +271,7 @@ export interface FileRouteTypes {
     | '/face'
     | '/materials'
     | '/me'
+    | '/notifications'
     | '/profile-photo'
     | '/register'
     | '/report'
@@ -289,6 +299,7 @@ export interface FileRouteTypes {
     | '/face'
     | '/materials'
     | '/me'
+    | '/notifications'
     | '/profile-photo'
     | '/register'
     | '/report'
@@ -317,6 +328,7 @@ export interface FileRouteTypes {
     | '/face'
     | '/materials'
     | '/me'
+    | '/notifications'
     | '/profile-photo'
     | '/register'
     | '/report'
@@ -346,6 +358,7 @@ export interface RootRouteChildren {
   FaceRoute: typeof FaceRoute
   MaterialsRoute: typeof MaterialsRoute
   MeRoute: typeof MeRoute
+  NotificationsRoute: typeof NotificationsRoute
   ProfilePhotoRoute: typeof ProfilePhotoRoute
   RegisterRoute: typeof RegisterRoute
   ReportRoute: typeof ReportRoute
@@ -411,6 +424,13 @@ declare module '@tanstack/react-router' {
       path: '/me'
       fullPath: '/me'
       preLoaderRoute: typeof MeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/notifications': {
+      id: '/notifications'
+      path: '/notifications'
+      fullPath: '/notifications'
+      preLoaderRoute: typeof NotificationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/profile-photo': {
@@ -581,6 +601,7 @@ const rootRouteChildren: RootRouteChildren = {
   FaceRoute: FaceRoute,
   MaterialsRoute: MaterialsRoute,
   MeRoute: MeRoute,
+  NotificationsRoute: NotificationsRoute,
   ProfilePhotoRoute: ProfilePhotoRoute,
   RegisterRoute: RegisterRoute,
   ReportRoute: ReportRoute,
