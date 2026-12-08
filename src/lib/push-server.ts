@@ -11,7 +11,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminClient } from "./payments-adapters.server";
 import { isLecturer } from "./lecturer-auth.server";
-import { PUSH_BUCKET, allowedEndpoint, deviceHash, ensurePushBucket, getVapidKeys, pushOne, pushSubject, type PushNote, type PushSub } from "./push-core.server";
+import { PUSH_BUCKET, allowedEndpoint, deviceHash, ensurePushBucket, getVapidKeys, pushOne, pushSubject, pushToDevices, type PushNote, type PushSub } from "./push-core.server";
 
 const DeviceId = z.string().min(8).max(80);
 const Origin = z.string().url().max(200);
@@ -31,6 +31,8 @@ function tooMany(key: string, perHour: number): boolean {
   if (recent.size > 5000) recent.clear();
   return false;
 }
+
+const matricKey = (m: string) => m.toUpperCase().replace(/[^A-Z0-9]/g, "_").slice(0, 40);
 
 /** Students' phones need the public key to subscribe. */
 export const getPushPublicKey = createServerFn({ method: "GET" }).handler(async (): Promise<{ ok: true; key: string } | { ok: false; why: string }> => {
@@ -62,6 +64,8 @@ export const savePushSub = createServerFn({ method: "POST" })
       const sub: PushSub = { endpoint: data.endpoint, p256dh: data.p256dh, auth: data.auth, matric: data.matric.toUpperCase().replace(/[^A-Z0-9/_-]/g, "").slice(0, 40), at: new Date().toISOString() };
       const { error } = await sb.storage.from(PUSH_BUCKET).upload(`subs/${await deviceHash(data.deviceId)}.json`, JSON.stringify(sub), { contentType: "application/json", upsert: true, cacheControl: "0" });
       if (error) return { ok: false, reason: "error" };
+      // So a reminder for one student can find their phone by their number too
+      if (sub.matric) await sb.storage.from(PUSH_BUCKET).upload(`matric/${matricKey(sub.matric)}.json`, JSON.stringify({ h: await deviceHash(data.deviceId) }), { contentType: "application/json", upsert: true, cacheControl: "0" });
       let hello = false;
       if (data.hello) {
         const r = await pushOne(await getVapidKeys(sb), sub, { title: "Notifications are on", body: "You'll get notices from your lecturer on this phone.", url: "/", tag: "hello" }, pushSubject(data.origin));
@@ -154,4 +158,49 @@ export const sendNotice = createServerFn({ method: "POST" })
     } catch (e) {
       return { ok: false, message: e instanceof Error && /key/i.test(e.message) ? e.message : "Couldn't send the notice. Try again." };
     }
+  });
+
+
+/**
+ * Lecturer: remind particular students to finish their profile (verify their
+ * face, or add / retake their profile picture). Each notice opens that
+ * student's own profile check. Only phones that turned notifications on can
+ * be reached; the answer says how many were.
+ */
+export const remindProfiles = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({
+    accessToken: z.string().min(20).max(4000),
+    origin: Origin.optional(),
+    students: z.array(z.object({
+      matric: z.string().trim().min(1).max(40),
+      utme: z.string().max(40).nullable().optional(),
+      deviceId: z.string().max(80).optional(),
+      need: z.enum(["face", "photo", "retake"]),
+    })).min(1).max(40),
+  }).parse(d))
+  .handler(async ({ data }): Promise<{ ok: true; reached: number; noPhone: number } | { ok: false; reason: "not_lecturer" | "not_configured" | "error" }> => {
+    if (!(await isLecturer(data.accessToken))) return { ok: false, reason: "not_lecturer" };
+    const sb = db();
+    if (!sb) return { ok: false, reason: "not_configured" };
+    try {
+      await ensurePushBucket(sb);
+      const byNumber = async (n: string | null | undefined): Promise<string | undefined> => {
+        if (!n) return undefined;
+        const { data: f } = await sb.storage.from(PUSH_BUCKET).download(`matric/${matricKey(n)}.json`);
+        if (!f) return undefined;
+        try { return (JSON.parse(await f.text()) as { h?: string }).h; } catch { return undefined; }
+      };
+      const NOTE: Record<"face" | "photo" | "retake", { title: string; body: string }> = {
+        face: { title: "Verify your face", body: "Your lecturer needs you to scan your face again. Tap to do it now, it takes about 1 minute." },
+        photo: { title: "Add your profile picture", body: "Your profile picture is missing. Tap to add it and verify your face, it takes about 1 minute." },
+        retake: { title: "Retake your profile picture", body: "Your profile picture wasn't clear enough. Tap to take a new one and verify your face." },
+      };
+      let reached = 0;
+      await Promise.all(data.students.map(async (s) => {
+        const hashes = await Promise.all([s.deviceId && s.deviceId.length >= 8 ? deviceHash(s.deviceId) : undefined, byNumber(s.matric), byNumber(s.utme)]);
+        const sent = await pushToDevices(sb, hashes, { ...NOTE[s.need], url: `/check-profile?id=${encodeURIComponent(s.matric)}`, tag: "profile-reminder" }, data.origin);
+        if (sent > 0) reached++;
+      }));
+      return { ok: true, reached, noPhone: data.students.length - reached };
+    } catch { return { ok: false, reason: "error" }; }
   });

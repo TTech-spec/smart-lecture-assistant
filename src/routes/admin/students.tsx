@@ -21,6 +21,7 @@ import { PHOTO_ISSUE } from "@/lib/profile-photo-quality";
 import { makeMatcher, personInFileName, readPicked, type Match, type PhotoEntry } from "@/lib/photo-zip";
 import { supabase } from "@/lib/supabase";
 import { getLiveSwitches, setLiveSwitch, type LiveSwitches } from "@/lib/live-switches";
+import { remindProfiles } from "@/lib/push-server";
 
 export const Route = createFileRoute("/admin/students")({
   head: () => ({ meta: [{ title: "Students — Attendly" }] }),
@@ -95,6 +96,37 @@ function StudentsPage() {
   const noPhoto = photoKeys ? students.filter((s) => !hasProfilePhoto(photoKeys, s.matricNumber, s.utmeRegNo)) : [];
   const reverify = photoLists ? students.filter((s) => hasProfilePhoto(photoLists.flagged, s.matricNumber, s.utmeRegNo)) : [];
   const toCheck = students;
+
+  // Students who still have something to do: no face (or a face that didn't match), no picture, or asked to retake it
+  const toRemind = useMemo(() => {
+    const m = new Map<string, { matric: string; utme: string | null; deviceId?: string; need: "face" | "photo" | "retake" }>();
+    const add = (list: typeof students, need: "face" | "photo" | "retake") => list.forEach((s) => { if (!m.has(s.matricNumber)) m.set(s.matricNumber, { matric: s.matricNumber, utme: s.utmeRegNo || null, deviceId: s.deviceId || undefined, need }); });
+    add(mismatch, "face"); add(noFace, "face"); add(reverify, "retake"); add(noPhoto, "photo");
+    return [...m.values()];
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [students, photoKeys, photoLists]);
+  const [reminding, setReminding] = useState<{ done: number; total: number } | null>(null);
+
+  /** Send each of them a notice on their phone that opens their own profile check. */
+  async function remind() {
+    if (reminding || !toRemind.length) return;
+    if (!(await askConfirm(`Send a reminder to ${toRemind.length} ${toRemind.length === 1 ? "student" : "students"}? Each one gets a notice on their phone asking them to verify their face or fix their profile picture. Only students who turned on notifications will receive it.`, { okText: "Send reminders", danger: false }))) return;
+    const { data: sess } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
+    const token = sess.session?.access_token;
+    if (!token) return toast.error("Sign in again to send reminders.");
+    setReminding({ done: 0, total: toRemind.length });
+    let reached = 0, noPhone = 0;
+    for (let i = 0; i < toRemind.length; i += 40) {
+      const part = toRemind.slice(i, i + 40);
+      const r = await remindProfiles({ data: { accessToken: token, origin: window.location.origin, students: part } }).catch(() => null);
+      if (!r || !r.ok) { setReminding(null); return toast.error(r && r.reason === "not_configured" ? "Notifications aren't set up on the server yet (server key missing)." : `Stopped after ${reached} reminders. Check your internet and try again.`); }
+      reached += r.reached; noPhone += r.noPhone;
+      setReminding({ done: Math.min(i + 40, toRemind.length), total: toRemind.length });
+    }
+    setReminding(null);
+    if (reached) toast.success(`Reminder sent to ${reached} ${reached === 1 ? "student" : "students"}.${noPhone ? ` ${noPhone} haven't turned on notifications, so they didn't get it.` : ""}`);
+    else toast.info(`None of these ${toRemind.length} students has turned on notifications yet, so no reminder could be sent.`);
+  }
 
   /** Look at every saved profile picture and ask for a new one where it isn't good enough. */
   async function checkPictures() {
@@ -212,6 +244,14 @@ function StudentsPage() {
           {reverify.length > 0 && <> <strong className="text-amber-700 dark:text-amber-400">{reverify.length} asked to re-verify.</strong></>}
           <Button type="button" variant="outline" size="sm" className="ml-3 h-8 rounded-full align-middle" onClick={checkPictures} disabled={!!audit}>
             {audit ? <><Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Checking {audit.done} of {audit.total}…</> : <><ScanFace className="mr-1.5 h-3.5 w-3.5" /> Check profile pictures</>}
+          </Button>
+        </p>
+      )}
+      {toRemind.length > 0 && (
+        <p className="mt-3 text-sm text-muted-foreground" data-testid="remind-row">
+          <strong className="text-foreground">{toRemind.length} {toRemind.length === 1 ? "student needs" : "students need"} to verify their face or fix their picture.</strong>
+          <Button type="button" variant="outline" size="sm" className="ml-3 h-8 rounded-full align-middle" onClick={remind} disabled={!!reminding}>
+            {reminding ? <><Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Sending {reminding.done} of {reminding.total}…</> : "Send them a reminder"}
           </Button>
         </p>
       )}
