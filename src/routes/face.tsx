@@ -68,7 +68,7 @@ function AddFacePage() {
     setStep("saving");
     try {
       if (redo) {
-        const res = await confirmMyFace({ data: { id: student.matricNumber, device: deviceId, descriptor: r.descriptor, photo: r.photo } });
+        const res = await confirmMyFace({ data: { id: student.matricNumber, device: deviceId, descriptor: r.descriptor, photo: r.photo, serverPhoto: r.serverPhoto } });
         if (!res.ok) {
           const n = res.reason === "no_match" ? misses + 1 : misses;
           setMisses(n);

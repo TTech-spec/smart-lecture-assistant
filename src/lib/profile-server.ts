@@ -8,6 +8,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { isLecturer } from "./lecturer-auth.server";
 import { adminClient } from "./payments-adapters.server";
+import { callFace } from "./face-call.server";
 
 type Result = { ok: true } | { ok: false; reason: "not_found" | "already_set" | "not_configured" | "error" };
 
@@ -86,6 +87,27 @@ export const getMyFaceStatus = createServerFn({ method: "POST" })
   });
 
 const MATCH = 0.55; // same as FACE_MATCH_THRESHOLD used at check-in
+// Face server (SFace) cosine similarity: the same person sits well above this, different people well below.
+const SERVER_SAME = 0.4;
+type Embed = { ok: true; embedding: number[] } | { ok: false; code: string };
+const isEmb = (v: unknown): v is number[] => Array.isArray(v) && v.length === 128;
+function cosine(a: number[], b: number[]) { let d = 0, x = 0, y = 0; for (let i = 0; i < 128; i++) { d += a[i] * b[i]; x += a[i] * a[i]; y += b[i] * b[i]; } return x && y ? d / Math.sqrt(x * y) : 0; }
+/** True only when the face server positively says the live scan is the student on file. Asleep or unsure = false. */
+async function serverSaysSame(admin: ReturnType<typeof adminClient>, matric: string, live: string): Promise<boolean> {
+  try {
+    const mine = await callFace<Embed>("/embed", { image: live });
+    if (!mine.ok) return false;
+    let { data: row } = await admin.from("students").select("photo, face_embedding_sface").eq("matric_number", matric).maybeSingle();
+    if (!row) ({ data: row } = await admin.from("students").select("photo").eq("matric_number", matric).maybeSingle() as never); // older database without the server-face column
+    const r = (row || {}) as { photo?: unknown; face_embedding_sface?: unknown };
+    if (isEmb(r.face_embedding_sface) && cosine(mine.embedding, r.face_embedding_sface) >= SERVER_SAME) return true;
+    if (typeof r.photo === "string" && r.photo.startsWith("data:image/")) {
+      const theirs = await callFace<Embed>("/embed", { image: r.photo, relaxed: true }); // a saved photo is a small crop
+      if (theirs.ok && cosine(mine.embedding, theirs.embedding) >= SERVER_SAME) return true;
+    }
+    return false;
+  } catch { return false; }
+}
 function dist(a: number[], b: number[]) { let s = 0; for (let i = 0; i < 128; i++) { const d = a[i] - b[i]; s += d * d; } return Math.sqrt(s); }
 
 /**
@@ -100,6 +122,7 @@ export const confirmMyFace = createServerFn({ method: "POST" })
     device: z.string().trim().min(1).max(80),
     descriptor: z.array(z.number().finite()).length(128),
     photo: z.string().max(200000).regex(/^data:image\/(jpeg|png|webp);base64,/),
+    serverPhoto: z.string().max(1_500_000).regex(/^data:image\/(jpeg|png|webp);base64,/).optional(),
   }).parse(d))
   .handler(async ({ data }): Promise<{ ok: true; fullName: string; matricNumber: string } | { ok: false; reason: "not_found" | "no_face" | "no_match" | "not_configured" | "error" }> => {
     let admin;
@@ -115,7 +138,9 @@ export const confirmMyFace = createServerFn({ method: "POST" })
     const done = { ok: true as const, fullName: st.full_name || "", matricNumber: st.matric_number };
     if (settled(st.face_source)) return done;
     const now = new Date().toISOString();
-    if (dist(st.descriptor as number[], data.descriptor) > MATCH) {
+    // The phone's reader is the weaker one (old uploaded photos trip it up), so
+    // before saying "no match" the face server gets the final say.
+    if (dist(st.descriptor as number[], data.descriptor) > MATCH && !(await serverSaysSame(admin, st.matric_number, data.serverPhoto || data.photo))) {
       if (st.face_source !== "mismatch") await admin.from("students").update({ face_source: "mismatch", updated_at: now }).eq("matric_number", st.matric_number);
       return { ok: false, reason: "no_match" };
     }

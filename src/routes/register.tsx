@@ -142,7 +142,7 @@ function RegisterPage() {
         serverPhoto: r.serverPhoto,
       });
       // A fresh registration is a live scan already: mark it confirmed
-      void confirmMyFace({ data: { id: form.matricNumber.trim().toUpperCase(), device: deviceId, descriptor: r.descriptor, photo: r.photo } })
+      void confirmMyFace({ data: { id: form.matricNumber.trim().toUpperCase(), device: deviceId, descriptor: r.descriptor, photo: r.photo, serverPhoto: r.serverPhoto } })
         .catch(() => null)
         .then(() => enrollOnServer(form.matricNumber.trim().toUpperCase(), r));
       setSavedName(form.fullName.trim().split(" ")[0]);
