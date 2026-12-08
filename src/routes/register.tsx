@@ -17,6 +17,7 @@ import { REJECT, type PhotoReject } from "@/lib/profile-photo";
 import { preloadFaceModels } from "@/lib/face";
 import { APP_VERSION } from "@/lib/version";
 import { ProfileCheck } from "@/components/ProfileCheck";
+import { HelpHere } from "@/components/StudentHelp";
 import {
   addMyFace, getDeviceId, fetchSettingsFromSupabase, getRegisteredMatric, loadSettings, lookupProfileLive, registerStudent, RegisterError, type Gender,
 } from "@/lib/attendance-store";
@@ -196,6 +197,7 @@ function RegisterPage() {
         <p className="mt-3 text-base leading-6 text-muted-foreground">{v.body}</p>
         <div className="flex-grow" />
         <Button className="h-[52px] w-full rounded-full bg-foreground text-base font-semibold text-background hover:bg-foreground/85" onClick={() => setFailure(null)}>{v.action}</Button>
+        <HelpHere topic={failure.code === "device_taken" ? "phone" : failure.code === "face_exists" ? "face" : "registered"} className="mt-2" />
         <Button asChild variant="ghost" className="mt-2 h-12 w-full rounded-full text-base"><Link to="/">Back to home</Link></Button>
         <Link to="/report" search={{ topic: failure.code === "face_exists" || failure.code === "on_list" ? "face" : "register", code: failure.ref ?? failure.code, from: "Register" }}
           className="mt-1 text-center text-sm font-medium text-primary underline-offset-4 hover:underline">Think this is wrong? Report it</Link>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouterState } from "@tanstack/react-router";
-import { ArrowRight, ArrowUp, CircleHelp, Loader2, X } from "lucide-react";
+import { ArrowRight, ArrowUp, Loader2, MessageCircleQuestion, X } from "lucide-react";
 import { askStudentHelp } from "@/lib/student-help-server";
 import { getDeviceId } from "@/lib/attendance-store";
 
@@ -8,26 +8,47 @@ type Action = { path: string; label: string };
 type Msg = { role: "user" | "assistant"; content: string; actions?: Action[]; error?: boolean };
 
 /** Ready answers for the most common problems: instant, and they work even when the AI is off. */
-const QUICK: { q: string; a: string; actions: Action[] }[] = [
-  { q: "My location is weak or out of range",
+export type HelpTopic = "location" | "face" | "registered" | "matric" | "phone" | "signin" | "code";
+const QUICK: { key: HelpTopic; q: string; a: string; actions: Action[] }[] = [
+  { key: "location", q: "My location is weak or out of range",
     a: "1. Use a phone, not a laptop.\n2. Go near a window or the door.\n3. Turn on Precise Location in your phone settings.\n4. Wait 10 to 20 seconds and try again.\nStill failing in the hall? Tap \"Ask your lecturer to scan me\" on the error screen.",
     actions: [{ path: "/attendance", label: "Sign my attendance" }] },
-  { q: "My face is not matching",
+  { key: "face", q: "My face is not matching",
     a: "1. Stand where bright light is on your face.\n2. Hold the phone at eye level.\n3. Remove glasses, cap or face mask.\n4. Hold still, then turn your head when asked.\nIf it keeps failing, verify your face again in Check my profile.",
     actions: [{ path: "/check-profile", label: "Check my profile" }] },
-  { q: "It says I'm already registered",
+  { key: "registered", q: "It says I'm already registered",
     a: "You don't need to register again. Tap \"Finish now\" in the box that appears, or open Check my profile and type your number to finish what is left.",
     actions: [{ path: "/check-profile", label: "Check my profile" }] },
-  { q: "Where do I add my matric number?",
+  { key: "matric", q: "Where do I add my matric number?",
     a: "Open Check my profile, type your number, then \"Add your matric number\". Your UTME (JAMB) number is not a matric number. Add it from the same phone you verified your face with.",
     actions: [{ path: "/check-profile", label: "Check my profile" }] },
-  { q: "I changed my phone",
+  { key: "phone", q: "I changed my phone",
     a: "Your lecturer has to reset your phone on their side before the new one works. Tell them in class, or send a message in Report a problem.",
     actions: [{ path: "/report", label: "Report a problem" }] },
-  { q: "How do I sign attendance?",
+  { key: "signin", q: "How do I sign attendance?",
     a: "1. Be inside the lecture hall.\n2. Open the class link or scan the QR code on the projector.\n3. Type your matric number.\n4. Take the live selfie.\n5. Tap \"Mark my attendance\".",
     actions: [{ path: "/attendance", label: "Sign my attendance" }] },
+  { key: "code", q: "The class code is wrong",
+    a: "The 4-letter code on the projector changes every 30 seconds. Look at the projector again and type the code showing right now. If your lecturer gave you a personal class code, type it exactly as it was given.",
+    actions: [] },
 ];
+
+const OPEN_EVENT = "attendly:help";
+const SEEN_KEY = "att.help.seen.v1";
+/** Open the helper from anywhere, optionally straight on the answer for one problem. */
+export function openHelp(topic?: HelpTopic) {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: { topic } }));
+}
+
+/** "Get help with this" for error screens: opens the helper on the answer for that problem. */
+export function HelpHere({ topic, className = "" }: { topic?: HelpTopic; className?: string }) {
+  return (
+    <button type="button" data-testid="help-here" onClick={() => openHelp(topic)}
+      className={`flex h-11 w-full items-center justify-center gap-1.5 rounded-full border border-primary bg-primary/10 text-sm font-semibold text-foreground ${className}`}>
+      <MessageCircleQuestion className="h-4 w-4 text-primary" /> Get help with this
+    </button>
+  );
+}
 
 const HIDDEN = [/^\/admin/, /^\/test/, /^\/report/, /^\/reset-password/];
 const href = (path: string) => (path === "/report" ? "/report?from=Helper" : path === "/profile-photo" ? "/profile-photo?id=" : path);
@@ -41,7 +62,29 @@ export function StudentHelp() {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+  const [hint, setHint] = useState(false); // the one-time "tap here" bubble
   useEffect(() => setReady(true), []);
+  // First visit on this phone: point at the button once, then never again
+  useEffect(() => {
+    let seen = true;
+    try { seen = localStorage.getItem(SEEN_KEY) === "1"; } catch { /* private mode: don't nag */ }
+    if (seen) return;
+    const show = setTimeout(() => setHint(true), 1800);
+    const hide = setTimeout(() => dismissHint(), 11800);
+    return () => { clearTimeout(show); clearTimeout(hide); };
+  }, []);
+  function dismissHint() { setHint(false); try { localStorage.setItem(SEEN_KEY, "1"); } catch { /* ignore */ } }
+  // Error screens ask for the helper, sometimes for one particular problem
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const topic = (e as CustomEvent<{ topic?: HelpTopic }>).detail?.topic;
+      const k = QUICK.find((x) => x.key === topic);
+      if (k) setMsgs((m) => (m.length && m[m.length - 2]?.content === k.q ? m : [...m, { role: "user", content: k.q }, { role: "assistant", content: k.a, actions: k.actions }]));
+      dismissHint(); setOpen(true);
+    };
+    window.addEventListener(OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_EVENT, onOpen);
+  }, []);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [msgs, busy, open]);
   useEffect(() => {
     if (!open) return;
@@ -77,10 +120,22 @@ export function StudentHelp() {
 
   if (!open) {
     return (
-      <button type="button" data-testid="help-open" onClick={() => setOpen(true)}
-        className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-[60] flex h-11 items-center gap-1.5 rounded-full border bg-card px-4 text-sm font-semibold shadow-lg transition active:scale-95">
-        <CircleHelp className="h-4 w-4 text-primary" /> Need help?
-      </button>
+      <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-[60] flex flex-col items-end gap-2">
+        {hint && (
+          <div data-testid="help-hint" role="status" className="relative max-w-[230px] rounded-2xl bg-foreground px-3.5 py-2.5 pr-8 text-sm text-background shadow-xl">
+            <button type="button" onClick={() => { dismissHint(); setOpen(true); }} className="text-left">
+              <strong className="block">Stuck? Ask me.</strong>
+              Tap Help any time and I'll show you what to do.
+            </button>
+            <button type="button" aria-label="Close" onClick={dismissHint} className="absolute right-1.5 top-1.5 rounded-full p-1 opacity-70"><X className="h-3.5 w-3.5" /></button>
+            <span className="absolute -bottom-1.5 right-7 h-3 w-3 rotate-45 bg-foreground" />
+          </div>
+        )}
+        <button type="button" data-testid="help-open" aria-label="Need help?" onClick={() => { dismissHint(); setOpen(true); }}
+          className="flex h-12 items-center gap-2 rounded-full bg-primary px-4 text-[15px] font-semibold text-primary-foreground shadow-lg ring-4 ring-background transition active:scale-95">
+          <MessageCircleQuestion className="h-5 w-5" /> Help
+        </button>
+      </div>
     );
   }
 

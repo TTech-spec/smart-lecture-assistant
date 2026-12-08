@@ -5,6 +5,12 @@ import { Clock, KeyRound, LocateOff, MapPinOff, RefreshCw, ShieldAlert, UserX } 
 import { Button } from "@/components/ui/button";
 import type { CheckInError } from "@/lib/attendance-store";
 import { formatDistance } from "@/lib/geo";
+import { HelpHere, type HelpTopic } from "@/components/StudentHelp";
+
+const HELP_FOR: Partial<Record<CheckInError["code"], HelpTopic>> = {
+  out_of_range: "location", weak_gps: "location", no_gps: "location", no_location: "location",
+  wrong_code: "code", duplicate_device: "phone", same_face: "face", not_found: "registered",
+};
 
 type Props = {
   error: CheckInError;
@@ -92,6 +98,7 @@ export function CheckInErrorScreen({ error, courseCode, onRetry, onAskHelp }: Pr
               : <><RefreshCw className="mr-2 h-4 w-4" /> {v.retry}</>}
           </Button>
         )}
+        <HelpHere topic={HELP_FOR[error.code]} className="mt-2" />
         <Button asChild variant="ghost" className="mt-2 w-full">
           <Link to="/">Back to home</Link>
         </Button>
