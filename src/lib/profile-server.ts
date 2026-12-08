@@ -275,15 +275,20 @@ export const fileJambNumbers = createServerFn({ method: "POST" })
     let admin;
     try { admin = adminClient(); } catch { return { ok: false, reason: "not_configured" }; }
     const list = [...new Set(data.matrics)].filter((m) => /^\d{10,12}[A-Z]{2}$/.test(m.toUpperCase().replace(/\s+/g, "")));
-    let fixed = 0;
-    for (const m of list) {
-      // Only when no JAMB number is on file, and nobody else has this number as theirs
-      const { data: clash } = await admin.from("students").select("matric_number").eq("utme_reg_no", m).neq("matric_number", m).limit(1);
-      if (clash?.length) continue;
-      const { data: done, error } = await admin.from("students").update({ utme_reg_no: m, updated_at: new Date().toISOString() })
-        .eq("matric_number", m).is("utme_reg_no", null).select("matric_number");
-      if (error) return fixed ? { ok: true, fixed } : { ok: false, reason: "error" };
-      fixed += done?.length ?? 0;
+    if (!list.length) return { ok: true, fixed: 0 };
+    // Skip any number another student already has as their JAMB number (one lookup for the whole batch)
+    const { data: clash, error: e0 } = await admin.from("students").select("matric_number, utme_reg_no").in("utme_reg_no", list);
+    if (e0) return { ok: false, reason: "error" };
+    const taken = new Set((clash || []).filter((r) => r.matric_number !== r.utme_reg_no).map((r) => r.utme_reg_no as string));
+    const todo = list.filter((m) => !taken.has(m));
+    let fixed = 0, failed = false;
+    const now = new Date().toISOString();
+    // Ten at a time, only where no JAMB number is on file yet
+    for (let i = 0; i < todo.length; i += 10) {
+      const out = await Promise.all(todo.slice(i, i + 10).map((m) => admin.from("students").update({ utme_reg_no: m, updated_at: now })
+        .eq("matric_number", m).is("utme_reg_no", null).select("matric_number").then((r) => (r.error ? -1 : r.data?.length ?? 0), () => -1)));
+      for (const n of out) { if (n < 0) failed = true; else fixed += n; }
     }
+    if (failed && !fixed) return { ok: false, reason: "error" };
     return { ok: true, fixed };
   });

@@ -2,4 +2,4 @@
  * Shown in small print on the sign-up and check-in pages so a phone can be
  * checked against the latest release. Bump with each user-facing release.
  */
-export const APP_VERSION = "2026-12-08 · Fix all JAMB numbers saved as matric";
+export const APP_VERSION = "2026-12-08 · Faster Fix all for JAMB numbers";
