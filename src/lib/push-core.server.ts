@@ -92,16 +92,22 @@ export async function getVapidKeys(db: SupabaseClient): Promise<VapidKeys> {
     const { data } = await db.from("app_keys").select("value").eq("name", "vapid").maybeSingle();
     if (data?.value) return (keysMemo = JSON.parse(data.value) as VapidKeys);
   } catch { /* no such table: use the bucket */ }
-  await ensurePushBucket(db);
+  try { await ensurePushBucket(db); } catch (e) { throw new Error(`bucket: ${e instanceof Error ? e.message : "failed"}`); }
   const saved = await readJson<VapidKeys>(db, "keys/vapid.json");
   if (saved?.publicKey && saved.privateJwk) return (keysMemo = saved);
   const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
   const keys: VapidKeys = { publicKey: b64url(await crypto.subtle.exportKey("raw", pair.publicKey)), privateJwk: await crypto.subtle.exportKey("jwk", pair.privateKey) };
   // No overwrite: if another request saved a pair at the same moment, that one is used
-  await db.storage.from(PUSH_BUCKET).upload("keys/vapid.json", JSON.stringify(keys), { contentType: "application/json", upsert: false });
-  const winner = await readJson<VapidKeys>(db, "keys/vapid.json");
-  if (!winner?.publicKey) throw new Error("Couldn't save the notification keys.");
-  return (keysMemo = winner);
+  const { error } = await db.storage.from(PUSH_BUCKET).upload("keys/vapid.json", JSON.stringify(keys), { contentType: "application/json", upsert: false, cacheControl: "0" });
+  // Saved just now: use it as it is. (Reading it straight back can miss a file that was only just written.)
+  if (!error) return (keysMemo = keys);
+  // Someone else's pair is already there: read that one, waiting a moment if it isn't visible yet
+  for (let i = 0; i < 4; i++) {
+    const winner = await readJson<VapidKeys>(db, "keys/vapid.json");
+    if (winner?.publicKey && winner.privateJwk) return (keysMemo = winner);
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  throw new Error(`keys: ${error.message}`);
 }
 
 async function vapidHeader(endpoint: string, keys: VapidKeys, subject: string): Promise<string> {

@@ -33,10 +33,12 @@ function tooMany(key: string, perHour: number): boolean {
 }
 
 /** Students' phones need the public key to subscribe. */
-export const getPushPublicKey = createServerFn({ method: "GET" }).handler(async (): Promise<{ ok: true; key: string } | { ok: false }> => {
+export const getPushPublicKey = createServerFn({ method: "GET" }).handler(async (): Promise<{ ok: true; key: string } | { ok: false; why: string }> => {
   const sb = db();
-  if (!sb) return { ok: false };
-  try { return { ok: true, key: (await getVapidKeys(sb)).publicKey }; } catch { return { ok: false }; }
+  if (!sb) return { ok: false, why: "no server key" };
+  // `why` is shown on the phone so a failed setup can be told apart and fixed (it holds no secret)
+  try { return { ok: true, key: (await getVapidKeys(sb)).publicKey }; }
+  catch (e) { return { ok: false, why: (e instanceof Error ? e.message : "failed").slice(0, 120) }; }
 });
 
 /** Student: this phone wants notices. `hello` sends a first notice to prove it works. */

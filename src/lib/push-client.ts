@@ -46,7 +46,7 @@ async function tellServer(sub: PushSubscription, hello: boolean): Promise<{ ok: 
   if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) return { ok: false, reason: "This phone didn't give a notification address. Try again." };
   const r = await savePushSub({ data: { deviceId: getDeviceId(), endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth, matric: getRegisteredMatric() ?? "", hello, origin: window.location.origin } }).catch(() => null);
   if (!r) return { ok: false, reason: "We couldn't reach the server. Check your connection and try again." };
-  if (!r.ok) return { ok: false, reason: r.reason === "not_configured" ? "Notifications aren't set up yet. Please let your lecturer know." : r.reason === "bad_phone" ? "This browser's notifications aren't supported. Use Chrome on Android, or Safari on iPhone." : r.reason === "too_many" ? "Too many tries. Wait a little, then try again." : "We couldn't save it. Try again." };
+  if (!r.ok) return { ok: false, reason: r.reason === "not_configured" ? "Notifications aren't set up yet. Please let your lecturer know. (Reason: no server key)" : r.reason === "bad_phone" ? "This browser's notifications aren't supported. Use Chrome on Android, or Safari on iPhone." : r.reason === "too_many" ? "Too many tries. Wait a little, then try again." : "We couldn't save it. Try again." };
   try { localStorage.setItem(SAVED_KEY, String(Date.now())); } catch { /* private mode */ }
   return { ok: true, hello: r.hello };
 }
@@ -58,7 +58,8 @@ export async function turnOnNotifications(): Promise<{ ok: true; hello: boolean 
   const perm = await Notification.requestPermission();
   if (perm !== "granted") return { ok: false, reason: "Notifications are blocked. Allow them for this site in your phone's settings, then try again." };
   const keyRes = await getPushPublicKey().catch(() => null);
-  if (!keyRes?.ok) return { ok: false, reason: "Notifications aren't set up yet. Please let your lecturer know." };
+  if (!keyRes) return { ok: false, reason: "We couldn't reach the server. Check your connection and try again." };
+  if (!keyRes.ok) return { ok: false, reason: `Notifications aren't set up yet. Please let your lecturer know. (Reason: ${keyRes.why})` };
   try {
     await saveConfigForWorker().catch(() => null);
     const reg = await navigator.serviceWorker.ready;
