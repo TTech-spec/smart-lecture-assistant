@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { preloadFaceModels } from "@/lib/face";
 import { getMyFaceStatus, LEVELS, setMyGender, setMyLevel } from "@/lib/profile-server";
 import { profilePhotoStatus } from "@/lib/profile-photo-server";
+import { toast } from "sonner";
 import { addMyMatric, looksLikeUtme, UTME_NOT_MATRIC, getDeviceId, lookupProfileLive, type ProfileCheckResult } from "@/lib/attendance-store";
 
 type View =
@@ -171,6 +172,7 @@ function Found({ p, onAgain, onClose, onRefresh, fromRegister }: { p: ProfileChe
   useEffect(() => { if (faceComing) preloadFaceModels({ strong: true }); }, [faceComing]);
   const [started, setStarted] = useState(false);
   const [later, setLater] = useState<Step[]>([]);    // only the matric number can wait
+  const [hasMatric, setHasMatric] = useState(false);  // answered "Yes, I have one": show the boxes
   const left = needed.filter((s) => !later.includes(s));
   const step = started ? left[0] : undefined;
   const title = (s: Step) => (s === "photo" && p.photoReverify ? "Re-verify your profile picture" : STEP_TITLE[s]);
@@ -199,11 +201,20 @@ function Found({ p, onAgain, onClose, onRefresh, fromRegister }: { p: ProfileChe
         <div className="mt-1.5 flex gap-1">
           {Array.from({ length: total }, (_, i) => <span key={i} className={`h-1.5 flex-1 rounded-full ${i < at ? "bg-primary" : "bg-secondary"}`} />)}
         </div>
-        <h3 className="mt-4 font-display text-xl font-bold">{title(step)}</h3>
+        <h3 className="mt-4 font-display text-xl font-bold">{step === "matric" && !hasMatric ? "Do you have a matric number?" : title(step)}</h3>
 
         {step === "gender" && <GenderBox id={p.key} onSaved={onRefresh} />}
         {step === "level" && <LevelBox id={p.key} onSaved={onRefresh} />}
-        {step === "matric" && (
+        {step === "matric" && !hasMatric && (
+          <div data-testid="matric-ask">
+            <p className="mt-1 text-sm text-muted-foreground">Your school gives you a matric number after admission. If you don't have it yet, that's fine: you can keep using your JAMB number.</p>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setHasMatric(true)} className="h-12 rounded-full bg-primary text-[15px] font-semibold text-primary-foreground">Yes, I have it</button>
+              <button type="button" onClick={() => { setLater((l) => [...l, "matric"]); toast.info("No problem. You can add your matric number later from Check my profile."); }} className="h-12 rounded-full border bg-card text-[15px] font-semibold">No, not yet</button>
+            </div>
+          </div>
+        )}
+        {step === "matric" && hasMatric && (
           <>
             <MatricBox id={p.key} onSaved={onRefresh} />
             <button type="button" onClick={() => setLater((l) => [...l, "matric"])} className="mt-1 h-11 w-full rounded-full text-sm font-medium text-muted-foreground hover:bg-secondary">
@@ -280,7 +291,7 @@ function Found({ p, onAgain, onClose, onRefresh, fromRegister }: { p: ProfileChe
                 {ok ? <CheckCircle2 className="h-5 w-5 text-primary" /> : <span className="h-5 w-5 rounded-full border-2 border-dashed border-blue-400" />} {t}{!ok && <span className="ml-auto text-xs text-muted-foreground">Later</span>}
               </p>
             ))}
-            <p className="pt-1 text-center text-sm text-muted-foreground">{done && !later.length ? "You're all set. Nothing else to do." : "Done for now. Add your matric number any time here."}</p>
+            <p className="pt-1 text-center text-sm text-muted-foreground">{done && !later.length ? "You're all set. Nothing else to do." : "Done for now. When you get your matric number, open Check my profile and add it."}</p>
           </div>
           <Link to={fromRegister ? "/attendance" : "/me"} onClick={onClose} className="mt-4 flex h-12 w-full items-center justify-center gap-1.5 rounded-full bg-foreground text-[15px] font-semibold text-background">
             {fromRegister ? "Sign my attendance" : "See my check-ins"} <ArrowRight className="h-4 w-4" />
