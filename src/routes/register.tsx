@@ -2,7 +2,7 @@ import { confirmMyFace, fileMyJamb } from "@/lib/profile-server";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { studentError } from "@/lib/friendly-error";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, CheckCircle2, Loader2, MapPin, ShieldCheck, Volume2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, CheckCircle2, Loader2, MapPin, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
@@ -18,8 +18,6 @@ import { preloadFaceModels } from "@/lib/face";
 import { APP_VERSION } from "@/lib/version";
 import { ProfileCheck } from "@/components/ProfileCheck";
 import { HelpHere } from "@/components/StudentHelp";
-import { VoiceIntro, VoiceTip, VoiceToggle } from "@/components/Voice";
-import { speak } from "@/lib/voice";
 import {
   addMyFace, getDeviceId, fetchSettingsFromSupabase, getRegisteredMatric, loadSettings, lookupProfileLive, registerStudent, RegisterError, type Gender,
   looksLikeUtme,
@@ -46,8 +44,7 @@ function RegisterPage() {
   const [numTouched, setNumTouched] = useState(false); // show the JAMB length check once they leave the box or tap Continue
   const [numOverride, setNumOverride] = useState(false); // "My number really is like this"
   const [reviewed, setReviewed] = useState(false); // ticked "I checked my number digit by digit"
-  const [photoProblem, setPhotoProblem] = useState<string | null>(null);
-  const [faceLine, setFaceLine] = useState(FACE_LINES.hold);
+
   const photoRequired = usePhotoRequired();
   const [photo, setPhoto] = useState<string | null>(null);
   const [scan, setScan] = useState<FaceScanResult | null>(null);
@@ -287,7 +284,6 @@ function RegisterPage() {
         <div className="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-[15px] leading-6 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="alert">
           <p>{why.text}</p>
         </div>
-        <VoiceTip id={`photo-fail-${photoFail}`} text={why.text} className="mt-3" />
         {photo && why.next === "photo" && <img src={photo} alt="The photo that wasn't accepted" className="mx-auto mt-5 h-28 w-28 rounded-2xl object-cover opacity-70" />}
         <div className="flex-grow" />
         <div className="mt-8 flex flex-col gap-2">
@@ -304,14 +300,13 @@ function RegisterPage() {
     return (
       <Shell screen={7} dark>
         <h1 className="font-display text-[28px] font-bold leading-8 tracking-tight text-white">Position your face in the oval</h1>
-        {!saving && <VoiceTip id={`face-${faceLine}`} text={faceLine} className="mt-4 bg-[#1c2740]" />}
         <div className="mt-4">
           {saving ? (
             <div className="flex items-center justify-center gap-2 py-16 text-sm text-gray-300">
               <Loader2 className="h-4 w-4 animate-spin" /> Saving your profile…
             </div>
           ) : (
-            <FaceScan onDone={onFace} onStep={(s) => setFaceLine(FACE_LINES[s] ?? FACE_LINES.hold)} />
+            <FaceScan onDone={onFace} />
           )}
         </div>
         <div className="flex-grow" />
@@ -328,11 +323,9 @@ function RegisterPage() {
           <p className="mb-4 mt-2 text-base leading-6 text-muted-foreground">
             {photoRequired ? "Needed to finish registering. " : ""}Your lecturer will see it next to your check-ins.
           </p>
-          <VoiceTip id={photoProblem ? `photo-problem-${photoProblem}` : "photo-tip"} text={photoProblem ?? PHOTO_TIP} className="mb-4" />
-          <PhotoPicker photo={photo} onPicked={(p) => { setPhoto(p); if (p) setPhotoProblem(null); }} confirmText="Continue to face scan"
-            onProblem={setPhotoProblem}
-            onConfirm={() => { setFaceLine(FACE_LINES.hold); setStep(2); }}
-            onSkip={photoRequired ? undefined : () => { setPhoto(null); setFaceLine(FACE_LINES.hold); setStep(2); }} />
+          <PhotoPicker photo={photo} onPicked={setPhoto} confirmText="Continue to face scan"
+            onConfirm={() => setStep(2)}
+            onSkip={photoRequired ? undefined : () => { setPhoto(null); setStep(2); }} />
           <Button type="button" variant="ghost" onClick={back} className="mt-2 h-12 w-full rounded-full text-base">Back</Button>
         </div>
       </Shell>
@@ -358,7 +351,6 @@ function RegisterPage() {
           This phone is already registered to <strong>{already}</strong>. Each phone can hold one student.
         </p>
       )}
-      {screen === 1 && <VoiceIntro />}
       <form onSubmit={next} className="flex flex-grow flex-col">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={screen} initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.22 }}
@@ -376,8 +368,6 @@ function RegisterPage() {
 
             {screen === 2 && (
               <Field label="Matric number (or JAMB reg number if you don't have one yet)">
-                <button type="button" onClick={() => speak(HOW_TO_TYPE, "how-to-type", { force: true })} data-testid="hear-how"
-                  className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-[13.5px] font-semibold text-primary"><Volume2 className="h-4 w-4" /> Hear how to type it</button>
                 <Input id="reg-matric" autoFocus value={form.matricNumber} onChange={(e) => { update("matricNumber", e.target.value.toUpperCase()); setNumOverride(false); }}
                   onBlur={() => setNumTouched(true)} aria-invalid={!!numIssue}
                   placeholder="CSC/2021/001" autoCapitalize="characters" autoComplete="off" className={`h-12 rounded-xl font-mono text-base tracking-wide ${numIssue ? "border-destructive ring-2 ring-destructive/15" : ""}`} />
@@ -388,7 +378,6 @@ function RegisterPage() {
               <div className="flex gap-2.5 rounded-2xl bg-red-50 p-3 text-sm leading-5 text-red-800 dark:bg-red-950/30 dark:text-red-200" role="alert" data-testid="jamb-problem">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><p>{numIssue}</p>
               </div>
-              <VoiceTip id={`jamb-${numIssue}`} text={JAMB_SAY} />
               <button type="button" onClick={() => setNumOverride(true)} className="text-center text-[13px] text-muted-foreground underline underline-offset-4">My number really is like this</button>
             </>)}
 
@@ -446,7 +435,6 @@ function RegisterPage() {
             </>)}
 
             {screen === 5 && (<>
-              <VoiceTip id="review" text="Look at your number again. Is every digit correct?" />
               <div className="overflow-hidden rounded-[20px] border bg-card" data-testid="review">
                 <ReviewRow label="Full name" value={form.fullName.trim()} onEdit={() => setScreen(1)} />
                 <ReviewRow label={looksLikeUtme(form.matricNumber) ? "JAMB reg number" : "Matric number"} big onEdit={() => setScreen(2)}
@@ -480,17 +468,6 @@ function RegisterPage() {
     </Shell>
   );
 }
-
-// What the voice says on the Register page
-const HOW_TO_TYPE = "Type your matric number exactly as it is on your school ID, with the slashes. If you don't have a matric number yet, type your JAMB reg number. It has twelve digits and two letters at the end. Check it digit by digit.";
-const JAMB_SAY = "A JAMB number has twelve digits and two letters. Check yours again.";
-const PHOTO_TIP = "Hold the phone at eye level. Look straight at the camera, keep your head upright, and don't smile or pose. Then tap Take photo.";
-const FACE_LINES: Record<string, string> = {
-  hold: "Hold the phone at eye level. Keep your face inside the oval and hold still.",
-  mouth: "Now open your mouth, then close it.",
-  turn: "Good. Now turn your head slowly to one side, then look back at the camera.",
-  done: "Done. Saving your face now.",
-};
 
 const tidyNum = (v: string) => v.toUpperCase().replace(/\s+/g, "");
 
@@ -581,12 +558,9 @@ function Shell({ screen, dark, noSteps, children }: { screen: number; dark?: boo
           <p className="text-xs opacity-70">Version {APP_VERSION}</p>
         </aside>
         <div className="mx-auto flex w-full max-w-md flex-col px-6 py-8 lg:py-10">
-          <div className="flex items-center justify-between gap-3">
-            <Link to="/" className={`inline-flex items-center gap-2 text-sm ${dark ? "text-gray-400 hover:text-white" : "text-muted-foreground hover:text-foreground"}`}>
-              <ArrowLeft className="h-4 w-4" /> Home
-            </Link>
-            {!noSteps && screen < 8 && <VoiceToggle dark={dark} />}
-          </div>
+          <Link to="/" className={`inline-flex items-center gap-2 text-sm ${dark ? "text-gray-400 hover:text-white" : "text-muted-foreground hover:text-foreground"}`}>
+            <ArrowLeft className="h-4 w-4" /> Home
+          </Link>
           {!noSteps && <>
           <p className={`mt-6 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.1em] ${dark ? "text-gray-400" : "text-muted-foreground"}`}>
             <span className="h-2 w-2 rounded-full bg-primary" /> Step {screen} of 8 · {labels[screen - 1]}
