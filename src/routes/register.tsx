@@ -62,14 +62,17 @@ function RegisterPage() {
   const [failure, setFailure] = useState<RegisterError | null>(null);
   const settings = useMemo(() => loadSettings(), []);
   const deviceId = useMemo(() => getDeviceId(), []);
-  const already = useMemo(() => getRegisteredMatric(), []);
+  // Read from the phone after the first draw, so the server's page and the phone's page start the same
+  const [already, setAlready] = useState<string | null>(null);
+  useEffect(() => { setAlready(getRegisteredMatric()); }, []);
   const departments = settings.departments || [];
 
   // Registration can be switched off by the lecturer (Students page). Read live,
   // so a phone that opened the page earlier still sees the change.
-  const [closed, setClosed] = useState(settings.registrationEnabled === false);
+  const [closed, setClosed] = useState(false);
   useEffect(() => {
     let alive = true;
+    if (settings.registrationEnabled === false) setClosed(true); // last known setting on this phone
     const read = () => fetchSettingsFromSupabase().then((r) => { if (alive && r) setClosed(r.registrationEnabled === false); }, () => {});
     read();
     const again = () => { if (document.visibilityState === "visible") read(); };
