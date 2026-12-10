@@ -7,6 +7,8 @@ import { preloadFaceModels } from "@/lib/face";
 import { getMyFaceStatus, LEVELS, setMyGender, setMyLevel } from "@/lib/profile-server";
 import { profilePhotoStatus } from "@/lib/profile-photo-server";
 import { toast } from "sonner";
+import { NearNumber, type Near } from "@/components/NearNumber";
+import { findNearNumber } from "@/lib/number-fix-server";
 import { addMyMatric, looksLikeUtme, UTME_NOT_MATRIC, getDeviceId, lookupProfileLive, type ProfileCheckResult } from "@/lib/attendance-store";
 
 type View =
@@ -14,6 +16,7 @@ type View =
   | { kind: "loading" }
   | { kind: "found"; p: ProfileCheckResult }
   | { kind: "missing"; id: string }
+  | { kind: "near"; id: string; near: Near }
   | { kind: "off" };
 
 /**
@@ -48,7 +51,7 @@ export function ProfileCheck({ onClose, startId, fromRegister }: {
     setBusy(true);
     try {
       const p = await lookupWithFace(n);
-      setView(p ? { kind: "found", p } : { kind: "missing", id: n });
+      setView(p ? { kind: "found", p } : await notFound(n));
     } catch {
       setErr("Couldn't reach the server. Check your connection and try again.");
     } finally {
@@ -62,7 +65,7 @@ export function ProfileCheck({ onClose, startId, fromRegister }: {
     if (!startId || opened.current) return;
     opened.current = true;
     lookupWithFace(startId.trim())
-      .then((p) => setView(p ? { kind: "found", p } : { kind: "missing", id: startId.trim() }))
+      .then(async (p) => setView(p ? { kind: "found", p } : await notFound(startId.trim())))
       .catch(() => { setView({ kind: "ask" }); setErr("Couldn't reach the server. Check your connection and try again."); });
   }, [startId]);
 
@@ -117,6 +120,16 @@ export function ProfileCheck({ onClose, startId, fromRegister }: {
           </form>
         )}
 
+        {view.kind === "near" && (
+          <NearNumber typed={view.id} near={view.near} deviceId={getDeviceId()}
+            onNotMe={() => setView({ kind: "missing", id: view.id })}
+            onFixed={async (key) => {
+              setView({ kind: "loading" });
+              const p = await lookupWithFace(key).catch(() => null);
+              if (p) { setId(key); setView({ kind: "found", p }); } else { setId(key); again(); }
+            }} />
+        )}
+
         {view.kind === "off" && (
           <div className="py-4 text-center">
             <h2 id="pc-title" className="font-display text-xl font-bold">Profile check is off</h2>
@@ -133,6 +146,12 @@ export function ProfileCheck({ onClose, startId, fromRegister }: {
     </div>,
     document.body,
   );
+}
+
+/** Not on file: is there exactly one record a single character away (a JAMB number typed with one digit missing, extra or wrong)? */
+async function notFound(id: string): Promise<View> {
+  const r = await findNearNumber({ data: { id, device: getDeviceId() } }).catch(() => null);
+  return r?.ok && r.near ? { kind: "near", id, near: r.near } : { kind: "missing", id };
 }
 
 /** The profile, plus whether the face on file came from an uploaded photo (then it must be verified live). */

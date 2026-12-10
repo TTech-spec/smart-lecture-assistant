@@ -23,6 +23,7 @@ import { supabase } from "@/lib/supabase";
 import { getLiveSwitches, setLiveSwitch, type LiveSwitches } from "@/lib/live-switches";
 import { remindProfiles } from "@/lib/push-server";
 import { changeStudentUtme, editStudentDetails, fileJambNumbers, LEVELS } from "@/lib/profile-server";
+import { NumberFixNote } from "@/components/admin/NumberFixNote";
 
 export const Route = createFileRoute("/admin/students")({
   head: () => ({ meta: [{ title: "Students — Attendly" }] }),
@@ -644,6 +645,7 @@ function Row({ st, onReset, onChanged, label, asked, hasPic, onPhotoAsked }: { s
               <Button type="button" size="sm" className="mt-2 block" disabled={savingUtme} onClick={() => void saveUtme(st.matricNumber)}>{savingUtme ? "Saving…" : "Save as JAMB number"}</Button>
             </div>
           )}
+          <NumberFixNote matric={st.matricNumber} />
           <div className="sm:col-span-2" data-testid="edit-utme">
             {utme !== null ? (
               <form className="flex flex-wrap items-end gap-2 rounded-lg border bg-background p-3" onSubmit={(e) => { e.preventDefault(); void saveUtme(); }}>
