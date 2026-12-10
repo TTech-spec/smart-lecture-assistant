@@ -33,11 +33,13 @@ type Step = "hold" | "mouth" | "turn" | "done";
  * Saves automatically once all three pass; a printed photo can't open its
  * mouth and turn on request. It never hangs: see src/lib/liveness.ts.
  */
-export function FaceScan({ onDone }: { onDone: (r: FaceScanResult) => void }) {
+export function FaceScan({ onDone, onStep }: { onDone: (r: FaceScanResult) => void; /** Told when the scan moves to the next move (the Register page reads it aloud). */ onStep?: (s: Step) => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [status, setStatus] = useState<"loading" | "live" | "error">("loading");
   const [step, setStep] = useState<Step>("hold");
+  const stepRef = useRef(onStep); stepRef.current = onStep;
+  useEffect(() => { stepRef.current?.(step); }, [step]);
   const [faceSeen, setFaceSeen] = useState(false);
   const [hint, setHint] = useState("Loading face scanner (first time only)…");
   const [error, setError] = useState<string | null>(null);

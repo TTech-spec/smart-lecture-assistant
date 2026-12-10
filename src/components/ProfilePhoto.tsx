@@ -62,12 +62,14 @@ export function PhotoReminder({ id, className = "" }: { id: string | null | unde
  * no way to pick an old picture from the gallery. Each shot is checked at once
  * (one face, straight, plain, clear) and must pass before the student goes on.
  */
-export function PhotoPicker({ photo, onPicked, onSkip, confirmText = "Use this photo" , onConfirm }: {
+export function PhotoPicker({ photo, onPicked, onSkip, confirmText = "Use this photo" , onConfirm, onProblem }: {
   photo: string | null;
   onPicked: (photo: string | null) => void;
   onConfirm: () => void;
   onSkip?: () => void;
   confirmText?: string;
+  /** Told why a photo was refused (the Register page reads it aloud). */
+  onProblem?: (text: string) => void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
@@ -115,7 +117,7 @@ export function PhotoPicker({ photo, onPicked, onSkip, confirmText = "Use this p
       const p = c.toDataURL("image/jpeg", 0.85);
       const issue = await checkPhotoQuality(p);
       if (issue === "unchecked") setError("We couldn't check that photo on your phone. Check your internet and take it again.");
-      else if (issue) setError(PHOTO_ISSUE[issue]);
+      else if (issue) { setError(PHOTO_ISSUE[issue]); onProblem?.(PHOTO_ISSUE[issue]); }
       else { stop(); setCam("off"); onPicked(p); }
     } catch {
       setError("We couldn't take the photo. Try again.");
