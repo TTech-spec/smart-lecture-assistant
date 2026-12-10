@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FaceScan, type FaceScanResult } from "@/components/FaceScan";
 import { ProfilePhotoFlow, usePhotoRequired } from "@/components/ProfilePhoto";
+import { clearFaceMisses, FACE_HELP_AFTER, FaceHelpAsk, noteFaceMiss } from "@/components/FaceHelpAsk";
 import { enrollServerFace } from "@/lib/face-server";
 import { addMyFace, fetchStudentProfile, getDeviceId, type StudentProfile } from "@/lib/attendance-store";
 import { preloadFaceModels } from "@/lib/face";
@@ -43,6 +44,7 @@ function AddFacePage() {
   // There's a face on file that isn't confirmed yet: the live scan is compared with it
   const [redo, setRedo] = useState(false);
   const [misses, setMisses] = useState(0);
+  const [lastScan, setLastScan] = useState<FaceScanResult | null>(null); // the latest failed scan: what the lecturer is sent
 
   async function find(e: React.FormEvent) {
     e.preventDefault();
@@ -70,10 +72,12 @@ function AddFacePage() {
       if (redo) {
         const res = await confirmMyFace({ data: { id: student.matricNumber, device: deviceId, descriptor: r.descriptor, photo: r.photo, serverPhoto: r.serverPhoto } });
         if (!res.ok) {
-          const n = res.reason === "no_match" ? misses + 1 : misses;
+          const n = res.reason === "no_match" ? noteFaceMiss(student.matricNumber) : misses;
           setMisses(n);
-          throw new Error(REDO_ERROR[res.reason] + (res.reason === "no_match" && n >= 3 ? " If it keeps failing, tell your lecturer: they can clear the old picture so you can scan afresh." : ""));
+          if (res.reason === "no_match") setLastScan(r);
+          throw new Error(REDO_ERROR[res.reason] + (res.reason === "no_match" && n >= FACE_HELP_AFTER ? " You can ask your lecturer to check it below." : ""));
         }
+        clearFaceMisses(student.matricNumber);
       } else {
         await addMyFace(student.matricNumber, deviceId, r.descriptor, r.photo, r.serverPhoto);
       }
@@ -130,6 +134,7 @@ function AddFacePage() {
               ? "We need to confirm it's really you. Scan your face and we'll compare it with the picture on file."
               : "Your details are already on your lecturer's list. You only need to add your face, on the phone you'll check in with."}</p>
             {error && <p className="mt-3 text-sm font-medium text-red-700 dark:text-red-400">{error}</p>}
+            {misses >= FACE_HELP_AFTER && lastScan && <FaceHelpAsk id={student.matricNumber} deviceId={deviceId} scan={lastScan} className="mt-4" />}
             <Button className="mt-6 h-[52px] w-full rounded-full text-base" onClick={() => { setError(null); setStep("scan"); }}>{misses > 0 ? "Scan again" : "Yes, scan my face"}</Button>
             <Button variant="ghost" className="mt-2 h-12 w-full rounded-full" onClick={() => { setStudent(null); setError(null); }}>That's not me</Button>
           </div>

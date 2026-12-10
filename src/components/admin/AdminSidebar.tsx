@@ -2,8 +2,9 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle, BookOpen, ClipboardList, Download, LayoutGrid, Link2, LogOut, MessageSquareWarning, MonitorPlay,
-  Settings2, SlidersHorizontal, Users, KeyRound } from "lucide-react";
+  Settings2, SlidersHorizontal, Users, KeyRound, ScanFace } from "lucide-react";
 import { countReports } from "@/lib/reports-server";
+import { countFaceHelp } from "@/lib/face-help-server";
 import { supabase } from "@/lib/supabase";
 import { isLinkValid, type AttendanceLink, type AttendanceRecord } from "@/lib/attendance-store";
 
@@ -66,6 +67,24 @@ export function AdminSidebar({
     return () => { alive = false; clearInterval(timer); window.removeEventListener("att:reports", fromPage); };
   }, []);
 
+  // Students waiting for a face check: same rhythm as reports
+  const [faceWaiting, setFaceWaiting] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const check = async () => {
+      const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
+      const t = data.session?.access_token;
+      if (!t || document.visibilityState !== "visible") return;
+      const r = await countFaceHelp({ data: { accessToken: t } }).catch(() => null);
+      if (alive && r?.ok) setFaceWaiting(r.waiting);
+    };
+    check();
+    const timer = setInterval(check, 120_000);
+    const fromPage = (e: Event) => setFaceWaiting(Number((e as CustomEvent).detail) || 0);
+    window.addEventListener("att:facehelp", fromPage);
+    return () => { alive = false; clearInterval(timer); window.removeEventListener("att:facehelp", fromPage); };
+  }, []);
+
   const attendance: Item[] = [
     { to: "/admin", label: "Overview", icon: <LayoutGrid className="h-[17px] w-[17px]" />, exact: true },
     {
@@ -74,6 +93,10 @@ export function AdminSidebar({
     },
     { to: "/admin/records", label: "Records", icon: <ClipboardList className="h-[17px] w-[17px]" /> },
     { to: "/admin/students", label: "Students", icon: <Users className="h-[17px] w-[17px]" /> },
+    {
+      to: "/admin/face-help", label: "Face help", icon: <ScanFace className="h-[17px] w-[17px]" />,
+      badge: faceWaiting > 0 ? <span className="ml-auto rounded-full bg-amber-400/20 px-1.5 py-px text-[11px] font-bold text-amber-300" data-testid="fh-badge">{faceWaiting}</span> : null,
+    },
     { to: "/admin/links", label: "Links", icon: <Link2 className="h-[17px] w-[17px]" /> },
     {
       to: "/admin/review", label: "To review", icon: <AlertTriangle className="h-[17px] w-[17px]" />,

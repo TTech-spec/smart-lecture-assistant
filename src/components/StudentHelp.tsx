@@ -14,7 +14,7 @@ const QUICK: { key: HelpTopic; q: string; a: string; actions: Action[] }[] = [
     a: "1. Use a phone, not a laptop.\n2. Go near a window or the door.\n3. Turn on Precise Location in your phone settings.\n4. Wait 10 to 20 seconds and try again.\nStill failing in the hall? Tap \"Ask your lecturer to scan me\" on the error screen.",
     actions: [{ path: "/attendance", label: "Sign my attendance" }] },
   { key: "face", q: "My face is not matching",
-    a: "1. Stand where bright light is on your face.\n2. Hold the phone at eye level.\n3. Remove glasses, cap or face mask.\n4. Hold still, then turn your head when asked.\nIf it keeps failing, verify your face again in Check my profile.",
+    a: "1. Stand where bright light is on your face.\n2. Hold the phone at eye level.\n3. Remove glasses, cap or face mask.\n4. Hold still, then turn your head when asked.\nIf it fails 3 times, a button appears: \"Ask my lecturer to check my face\". Tap it and your lecturer will confirm it's you. You'll get a notification.",
     actions: [{ path: "/check-profile", label: "Check my profile" }] },
   { key: "registered", q: "It says I'm already registered",
     a: "You don't need to register again. Tap \"Finish now\" in the box that appears, or open Check my profile and type your number to finish what is left.",

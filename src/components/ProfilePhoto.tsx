@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { AlertTriangle, Camera, CheckCircle2, Loader2, RotateCcw, ScanFace, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FaceScan, type FaceScanResult } from "@/components/FaceScan";
+import { clearFaceMisses, FACE_HELP_AFTER, FaceHelpAsk, noteFaceMiss } from "@/components/FaceHelpAsk";
 import { fetchSettingsFromSupabase, loadSettings } from "@/lib/attendance-store";
 import { REJECT, type PhotoReject } from "@/lib/profile-photo";
 import { checkPhotoQuality, PHOTO_ISSUE } from "@/lib/profile-photo-quality";
@@ -186,6 +187,7 @@ export function ProfilePhotoFlow({ id, deviceId, required, start, onFinished, do
   const [reason, setReason] = useState<PhotoReject | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
+  const [faceMiss, setFaceMiss] = useState(0); // "not you" answers for this number, kept on this phone
   const began = useRef(false);
 
   async function check(p: string, s: FaceScanResult) {
@@ -193,8 +195,9 @@ export function ProfilePhotoFlow({ id, deviceId, required, start, onFinished, do
     try {
       if (!s.serverPhoto) { setReason("no_face_scan"); setPhase("rejected"); return; }
       const r = await saveProfilePhoto({ data: { id, device: deviceId, photo: p, live: s.serverPhoto, descriptor: s.descriptor } });
-      if (r.ok) { setUrl(r.url); setPhase("added"); return; }
+      if (r.ok) { clearFaceMisses(id); setUrl(r.url); setPhase("added"); return; }
       setReason(r.reason);
+      if (r.reason === "not_you") setFaceMiss(noteFaceMiss(id));
     } catch {
       setReason("error");
     }
@@ -263,6 +266,7 @@ export function ProfilePhotoFlow({ id, deviceId, required, start, onFinished, do
         <AlertTriangle className="mt-1 h-5 w-5 shrink-0" />
         <p>{r.text}</p>
       </div>
+      {reason === "not_you" && faceMiss >= FACE_HELP_AFTER && scan && <FaceHelpAsk id={id} deviceId={deviceId} scan={scan} className="mt-4" />}
       {photo && r.next === "photo" && (
         <img src={photo} alt="The photo that wasn't accepted" className="mx-auto mt-5 h-28 w-28 rounded-2xl object-cover opacity-70" />
       )}
