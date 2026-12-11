@@ -1519,7 +1519,7 @@ export class CheckInError extends Error {
   }
 }
 
-function parseCheckInError(raw: string): CheckInError {
+export function parseCheckInError(raw: string): CheckInError {
   const m = raw.match(/(need_room_code|same_face|not_found|closed|locked|wrong_code|weak_gps|no_gps|out_of_range|duplicate_device|duplicate_matric|no_location|invalid|blocked)(?::(\d+))?(?::(\d+))?/);
   if (!m) {
     if (/function .*submit_attendance.* does not exist|schema cache/i.test(raw)) {
@@ -2222,7 +2222,7 @@ export async function refreshRecordsFromSupabase(): Promise<AttendanceRecord[] |
  * onNew with records that weren't there before. Returns a stop function.
  */
 /** Flags that put a check-in on the To review list (keep in sync with needsReview) */
-export const REVIEW_FLAGS = ["same_face_maybe", "face_is_other_student", "face_mismatch", "no_face_check", "different_phone", "matric_changed", "gps_too_still", "gps_round", "same_spot", "on_pin", "off_campus_net", "loc_far"];
+export const REVIEW_FLAGS = ["borrowed_phone", "same_face_maybe", "face_is_other_student", "face_mismatch", "no_face_check", "different_phone", "matric_changed", "gps_too_still", "gps_round", "same_spot", "on_pin", "off_campus_net", "loc_far"];
 
 /**
  * Flagged check-ins straight from the database (any date), merged into the

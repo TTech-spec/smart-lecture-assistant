@@ -184,12 +184,14 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
   const checks = [
     { label: "Class code", ok: Boolean(cf.roomCodeOk), value: cf.roomCodeOk ? "Correct" : "Not checked" },
     { label: "Location", ok: Boolean(cf.serverChecked) && locReasons.length === 0 && !locFar, value: locReasons.length ? `Suspicious · ${r.distanceMeters ?? 0} m away` : locFar ? `Unconfirmed · ${r.distanceMeters ?? 0} m away` : locCode ? `Room code · ${r.distanceMeters ?? 0} m away` : r.distanceMeters ? `${r.distanceMeters} m away` : "No location" },
-    { label: "Phone", ok: !flags.includes("different_phone"), value: flags.includes("different_phone") ? "Different phone" : "Registered phone" },
+    { label: "Phone", ok: !flags.includes("different_phone") && !flags.includes("borrowed_phone"), value: flags.includes("borrowed_phone") ? `Friend's phone${cf.borrowedFromName ? ` (${String(cf.borrowedFromName)})` : ""}` : flags.includes("different_phone") ? "Different phone" : "Registered phone" },
     { label: "Face", ok: !flags.includes("face_mismatch") && !flags.includes("no_face_check"), value: flags.includes("no_face_check") ? "Not checked" : matchPct != null ? `${matchPct}% match` : "—" },
     ...(serverFace ? [{ label: "Face server", ok: serverFace === "match" || serverFace === "enrolled", value: SERVER_FACE[serverFace] ?? serverFace }] : []),
   ];
   const edits = (Array.isArray(cf.edits) ? cf.edits : []) as { at: string; from: Record<string, string>; to: Record<string, string> }[];
-  const hint = locReasons.length
+  const hint = flags.includes("borrowed_phone")
+    ? `Checked in on ${cf.borrowedFromName ? `${String(cf.borrowedFromName)}'s` : "a friend's"} phone (their own phone wasn't working). The face matched on both face checks. Look at the selfie: if it's this student in your lecture hall, approve it.`
+    : locReasons.length
     ? `The location may be faked: ${locReasons.join("; ")}. Look at the selfie background: is it your lecture hall? If yes, approve; if it's a room or outdoors elsewhere, reject.`
     : locFar
     ? "Look at the selfie background: is it your lecture hall? If yes, approve; if it's a room or outdoors elsewhere, reject."

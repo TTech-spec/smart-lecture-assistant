@@ -62,6 +62,7 @@ export function checkStatus(customFields: Record<string, unknown> | undefined): 
   const f = String(customFields?.flags ?? "");
   if (customFields?.reviewed === "approved") return { label: "Approved", tone: "green" };
   if (customFields?.addedByLecturer) return { label: "Added by you", tone: "grey" };
+  if (f.includes("borrowed_phone")) return { label: "Friend's phone", tone: "amber" };
   if (f.includes("matric_changed")) return { label: "Matric changed", tone: "amber" };
   if (/gps_too_still|gps_round|same_spot|on_pin|off_campus_net/.test(f)) return { label: "Suspicious location", tone: "amber" };
   if (f.includes("loc_far")) return { label: "Location unconfirmed", tone: "amber" };

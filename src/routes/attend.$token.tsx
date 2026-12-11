@@ -3,9 +3,10 @@ import { studentError } from "@/lib/friendly-error";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PhotoReminder } from "@/components/ProfilePhoto";
 import { FaceHelpAsk } from "@/components/FaceHelpAsk";
+import { borrowCheckIn, MAX_BORROW, type BorrowFail } from "@/lib/borrow-checkin-server";
 import {
   CheckCircle2, XCircle, Loader2, ArrowLeft, ArrowRight, MapPin, ChevronDown, KeyRound, Copy, RotateCcw,
-  ScanFace, IdCard, X,
+  ScanFace, IdCard, X, Users,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { toast } from "sonner";
@@ -28,6 +29,7 @@ import {
   getRegisteredMatric,
   submitAttendance,
   CheckInError,
+  parseCheckInError,
   type StudentProfile,
   getDeviceId,
   claimRoomPass,
@@ -131,6 +133,8 @@ function AttendTokenPage() {
   const [copied, setCopied]         = useState(false);
   // Device-level block: set to true if this phone already submitted today
   const [deviceBlocked, setDeviceBlocked] = useState(false);
+  // Checking in a friend whose own phone isn't working (this phone already checked in)
+  const [friend, setFriend] = useState(false);
   // Live stamped selfie (required before submit)
   const [photo, setPhoto] = useState<TakenPhoto | null>(null);
   // Registered profile for the typed matric (details come from it, not the form)
@@ -294,6 +298,12 @@ function AttendTokenPage() {
     if (!photo) { setFace(null); return; }
     try { serverImageRef.current = frameJpeg(photo.frame); } catch { /* phone reader only */ }
     const hasFace = !!profile && profile.descriptor.length === 128;
+    // On a friend's phone both checks must agree: either one saying "no" wins.
+    const strict = friend;
+    let phoneOk: boolean | null = null;
+    let serverSays: "match" | "mismatch" | null = null;
+    const strictState = (): "checking" | "match" | "mismatch" =>
+      phoneOk === false || serverSays === "mismatch" ? "mismatch" : phoneOk ? "match" : "checking";
     let cancelled = false;
     if (hasFace) setFace({ state: "checking" }); else setFace(null);
     selfieJobRef.current = analyseFace(photo.frame, { withDescriptor: true })
@@ -303,7 +313,9 @@ function AttendTokenPage() {
         selfieDescRef.current = Array.from(f.descriptor);
         if (!hasFace) return;
         const d = faceDistance(f.descriptor, profile!.descriptor);
-        setFace((cur) => cur?.server ? { ...cur, distance: d } : { state: d <= FACE_MATCH_THRESHOLD ? "match" : "mismatch", distance: d });
+        phoneOk = d <= FACE_MATCH_THRESHOLD;
+        if (strict) { setFace((cur) => ({ state: strictState(), distance: d, server: cur?.server })); return; }
+        setFace((cur) => cur?.server ? { ...cur, distance: d } : { state: phoneOk ? "match" : "mismatch", distance: d });
       })
       .catch(() => { if (!cancelled && hasFace) setFace((cur) => cur?.server ? cur : { state: "noface" }); });
     // Second opinion from our face server. If it's asleep or slow, the phone's answer stands.
@@ -312,16 +324,17 @@ function AttendTokenPage() {
       checkServerFace({ data: { id: profile!.matricNumber, image: img } })
         .then((s) => {
           if (cancelled || (s.status !== "match" && s.status !== "mismatch")) return;
-          setFace((cur) => ({ state: s.status as "match" | "mismatch", distance: cur?.distance, server: true }));
+          serverSays = s.status;
+          setFace((cur) => ({ state: strict ? strictState() : s.status as "match" | "mismatch", distance: cur?.distance, server: true }));
         })
         .catch(() => null);
     }
     return () => { cancelled = true; };
-  }, [photo, profile]);
+  }, [photo, profile, friend]);
 
   // ── Device-level duplicate check (runs once link is known) ─────────────────
   useEffect(() => {
-    if (!link || link === "loading") return;
+    if (!link || link === "loading" || friend) return;
     const today = todayKey();
 
     // 1. Fast local check
@@ -333,7 +346,7 @@ function AttendTokenPage() {
     hasDeviceMarkedAttendanceTodayRemote(deviceId, link.courseCode, today).then((blocked) => {
       if (blocked) setDeviceBlocked(true);
     });
-  }, [link, deviceId]);
+  }, [link, deviceId, friend]);
 
   // Matric-level duplicate check (live as user types)
   const alreadyMarked = useMemo(() => {
@@ -372,8 +385,16 @@ function AttendTokenPage() {
 
     const today = todayKey();
 
+    // On a friend's phone the face must match: there is no "submit anyway"
+    if (friend) {
+      if (!profile) return toast.error("Your number must be on your lecturer's list to check in on a friend's phone.");
+      if (profile.descriptor.length !== 128) return toast.error("You haven't added your face yet, so you can't check in on a friend's phone. Use your own phone or see your lecturer.");
+      if (face?.state !== "match") return toast.error("Your face must match your saved face to check in on a friend's phone. Retake the photo in better light.");
+      if (!serverImageRef.current) return toast.error("Please retake your photo.");
+    }
+
     // Fast local checks (the server repeats them authoritatively)
-    if (hasDeviceMarkedAttendanceToday(deviceId, link.courseCode, today)) {
+    if (!friend && hasDeviceMarkedAttendanceToday(deviceId, link.courseCode, today)) {
       setDeviceBlocked(true);
       return toast.error("This phone has already been used to mark attendance for this course today.");
     }
@@ -446,10 +467,29 @@ function AttendTokenPage() {
     };
     lastInputRef.current = input;
     setBusyNote(null);
-    const saved = await submitAttendance(input);
+    const saved = friend ? await sendForFriend(input) : await submitAttendance(input);
     // Face server: check the saved selfie and note the result on the record (background, never blocks)
     if (serverImageRef.current) void attachServerFace({ data: { recordId: saved.id, image: serverImageRef.current } }).catch(() => null);
     return saved;
+  }
+
+  /** Friend's phone: the server checks the face strictly, then sends the check-in under its own phone slot. */
+  async function sendForFriend(input: SubmitAttendanceInput): Promise<SubmitAttendanceResult> {
+    if (!input.faceDescriptor || !serverImageRef.current) throw new BorrowError(BORROW_FAIL.no_match);
+    const r = await borrowCheckIn({ data: { input: { ...input, faceDescriptor: input.faceDescriptor }, owner: deviceId, image: serverImageRef.current } });
+    if (r.ok) return { id: r.id, distance: r.distance, classCode: r.classCode, dayKey: r.dayKey, submittedAt: r.submittedAt } as SubmitAttendanceResult;
+    if (r.reason === "refused") throw parseCheckInError(r.raw);
+    throw new BorrowError(BORROW_FAIL[r.reason]);
+  }
+
+  /** Start over for a friend on this phone (keeps the class and this phone's room pass). */
+  function checkInFriend() {
+    setFriend(true);
+    setDone(false); setDeviceBlocked(false); setFailure(null); setProofNeeded(false);
+    setForm(empty); setProfile(null); setPastMatch(null); setMyCode(null);
+    setPhoto(null); setFace(null); setAssignedCode(null); setStage(1);
+    lastInputRef.current = null;
+    window.scrollTo({ top: 0 });
   }
 
   /**
@@ -493,6 +533,10 @@ function AttendTokenPage() {
       toast.success("Attendance marked successfully!");
       return "saved";
     } catch (err) {
+      if (err instanceof BorrowError) {
+        toast.error(err.message, { duration: 12000 });
+        return "refused";
+      }
       if (err instanceof CheckInError) {
         if (err.code === "need_room_code") {
           // Not an error: the photo and details are kept and the student adds the code on the lecturer's screen
@@ -615,7 +659,8 @@ function AttendTokenPage() {
           <p className="mt-2 text-xs text-muted-foreground">
             If you believe this is a mistake, contact your lecturer.
           </p>
-          <Button asChild className="mt-8 w-full sm:w-auto" variant="outline">
+          <FriendButton onClick={checkInFriend} className="mt-8" />
+          <Button asChild className="mt-3 w-full sm:w-auto" variant="outline">
             <Link to="/">Back to home</Link>
           </Button>
         </div>
@@ -668,7 +713,7 @@ function AttendTokenPage() {
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-gradient-primary text-primary-foreground shadow-glow">
               <CheckCircle2 className="h-8 w-8" />
             </div>
-            <h1 className="mt-6 text-2xl font-bold sm:text-3xl">You're checked in!</h1>
+            <h1 className="mt-6 text-2xl font-bold sm:text-3xl">{friend ? `${form.fullName.split(" ")[0] || "Your friend"} is checked in!` : "You're checked in!"}</h1>
             <p className="mt-2 text-sm text-muted-foreground sm:text-base">
               Attendance for{" "}
               <span className="font-semibold text-foreground">{(link as AttendanceLink).courseCode}</span>{" "}
@@ -676,7 +721,8 @@ function AttendTokenPage() {
             </p>
           </div>
 
-          <PhotoReminder id={form.matricNumber} className="mt-6" />
+          {!friend && <PhotoReminder id={form.matricNumber} className="mt-6" />}
+          <FriendButton onClick={checkInFriend} again={friend} className="mt-6" />
 
           {/* Class code reveal — only shown if the link had assignClassCode=true */}
           {assignedCode && (
@@ -726,9 +772,11 @@ function AttendTokenPage() {
           )}
 
           <div className="mt-6 flex flex-col items-center gap-2">
-            <Button asChild variant="outline">
-              <Link to="/me">Review or correct my details</Link>
-            </Button>
+            {!friend && (
+              <Button asChild variant="outline">
+                <Link to="/me">Review or correct my details</Link>
+              </Button>
+            )}
             <Button asChild variant="ghost">
               <Link to="/">Back to home</Link>
             </Button>
@@ -838,6 +886,13 @@ function AttendTokenPage() {
             )
           )}
         </div>
+
+        {isValid && friend && (
+          <div className="mt-4 rounded-2xl border-2 border-primary/40 bg-primary/5 p-4 text-sm" data-testid="friend-mode">
+            <p className="flex items-center gap-2 font-semibold"><Users className="h-4 w-4 text-primary" /> Checking in a friend on this phone</p>
+            <p className="mt-1 text-muted-foreground">Your own check-in is already saved. Your friend types their own number and takes their own live photo. Their face must match their saved face. This phone can check in up to {MAX_BORROW} friends for this class, and your lecturer sees that it was a friend's phone.</p>
+          </div>
+        )}
 
         {/* Form */}
         {isValid && (
@@ -1041,12 +1096,14 @@ function AttendTokenPage() {
                   : "bg-amber-50 text-amber-800 dark:bg-amber-900/20 dark:text-amber-300"}`}>
                   {face.state === "checking" && <><Loader2 className="h-4 w-4 animate-spin" /> Comparing with your registered face…</>}
                   {face.state === "match" && <><CheckCircle2 className="h-4 w-4" /> Face matches your registration</>}
-                  {face.state === "mismatch" && <>Face doesn't clearly match your saved face. You can still submit: your lecturer will review it.</>}
+                  {face.state === "mismatch" && (friend
+                    ? <>Face doesn't clearly match the saved face. On a friend's phone it must match.</>
+                    : <>Face doesn't clearly match your saved face. You can still submit: your lecturer will review it.</>)}
                   {face.state === "noface" && <>No face found in the photo. Retake it facing the light.</>}
                 </p>
               )}
               {profile && photo && face?.state === "mismatch" && (
-                <FaceMissHelp id={profile.matricNumber} deviceId={deviceId} frame={photo.frame}
+                <FaceMissHelp allowAsk={!friend} id={profile.matricNumber} deviceId={deviceId} frame={photo.frame}
                   descriptor={selfieDescRef.current} serverPhoto={serverImageRef.current} onRetake={() => setPhoto(null)} />
               )}
             </Field>
@@ -1098,13 +1155,42 @@ function AttendTokenPage() {
   );
 }
 
+/** A refusal from the friend's-phone check-in, shown as a message (not the full error screen). */
+class BorrowError extends Error {}
+const BORROW_FAIL: Record<BorrowFail, string> = {
+  owner_not_in: "The owner of this phone has to check in first, on this phone. Then they can check in a friend.",
+  limit: `This phone has already checked in ${MAX_BORROW} friends for this class. Use another phone or see your lecturer.`,
+  no_face: "You haven't added your face yet, so you can't check in on a friend's phone. Use your own phone or see your lecturer.",
+  no_server_face: "Your face isn't fully set up yet, so you can't check in on a friend's phone today. Use your own phone or see your lecturer.",
+  no_match: "Your face didn't match your saved face, so you can't check in on a friend's phone. Retake the photo in better light, or see your lecturer.",
+  face_server: "We couldn't confirm your face right now. Try again in a minute, or see your lecturer.",
+  busy: "Too many tries on this phone. Wait a while or see your lecturer.",
+  not_found: "We can't find that number on your lecturer's list.",
+  not_configured: "This isn't switched on yet. Please tell your lecturer.",
+  error: "Something went wrong. Check your internet and try again.",
+};
+
+function FriendButton({ onClick, again = false, className = "" }: { onClick: () => void; again?: boolean; className?: string }) {
+  return (
+    <div className={`rounded-2xl border bg-card p-4 text-left ${className}`}>
+      <p className="font-semibold">{again ? "Another friend with a bad phone?" : "Is a friend's phone not working?"}</p>
+      <p className="mt-1 text-sm text-muted-foreground">They can check in on this phone. Their face must match their saved face. Up to {MAX_BORROW} friends per phone, per class.</p>
+      <Button type="button" className="mt-3 h-11 w-full rounded-full" onClick={onClick} data-testid="friend-start">
+        <Users className="mr-2 h-4 w-4" /> {again ? "Check in another friend" : "Check in a friend"}
+      </Button>
+    </div>
+  );
+}
+
 /**
  * The check-in photo didn't match the saved face: light tips and a retake first,
  * then the student can send this photo to the lecturer (Face help), who decides
  * whether it becomes their face. Submitting the check-in still works either way.
  */
-function FaceMissHelp({ id, deviceId, frame, descriptor, serverPhoto, onRetake }: {
+function FaceMissHelp({ id, deviceId, frame, descriptor, serverPhoto, onRetake, allowAsk = true }: {
   id: string; deviceId: string; frame: HTMLCanvasElement; descriptor: number[] | null; serverPhoto: string | null; onRetake: () => void;
+  /** Off on a friend's phone: the lecturer's fix would tie the friend's phone to this student */
+  allowAsk?: boolean;
 }) {
   // A small copy of the photo for the lecturer to look at
   const small = useMemo(() => {
@@ -1130,7 +1216,8 @@ function FaceMissHelp({ id, deviceId, frame, descriptor, serverPhoto, onRetake }
       <Button type="button" className="h-11 w-full rounded-full" onClick={onRetake} data-testid="face-miss-retake">
         <RotateCcw className="mr-2 h-4 w-4" /> Retake in better light
       </Button>
-      {descriptor && descriptor.length === 128 && small && (
+      {!allowAsk && <p className="text-sm">On a friend's phone your face must match. If it still doesn't, use your own phone or see your lecturer.</p>}
+      {allowAsk && descriptor && descriptor.length === 128 && small && (
         <FaceHelpAsk checkIn id={id} deviceId={deviceId} scan={{ descriptor, photo: small, serverPhoto: serverPhoto ?? undefined }} />
       )}
     </div>
