@@ -74,6 +74,22 @@ async function sfaceClash(admin: Admin, emb: number[], except: string): Promise<
   return false;
 }
 
+/** The other student whose server face is closest to this one, if it counts as the same face. */
+export async function findFaceClash(admin: Admin, emb: number[], except: string[]): Promise<{ matric: string; score: number } | null | "error"> {
+  const rows = await loadFaceList(admin);
+  if (rows === "error") return "error";
+  let best: { matric: string; score: number } | null = null;
+  for (const [matric, other] of rows) {
+    if (except.includes(matric)) continue;
+    const score = cosine(other, emb);
+    if (score >= SFACE_SAME_FACE && (!best || score > best.score)) best = { matric, score };
+  }
+  return best;
+}
+
+/** A server face was cleared or its student removed: stop counting it in the in-memory list. */
+export function forgetServerFace(matric: string) { faceList?.rows.delete(matric); }
+
 export async function saveEmbedding(admin: Admin, matric: string, emb: number[]): Promise<"saved" | "face_exists" | "error"> {
   const clash = await sfaceClash(admin, emb, matric);
   if (clash === "error") return "error";
