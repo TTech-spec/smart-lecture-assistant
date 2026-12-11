@@ -33,7 +33,11 @@ const FAIL: Record<string, string> = {
   error: "Couldn't send it. Check your internet and try again.",
 };
 
-export function FaceHelpAsk({ id, deviceId, scan, className = "" }: { id: string; deviceId: string; scan: FaceScanResult; className?: string }) {
+export function FaceHelpAsk({ id, deviceId, scan, className = "", checkIn = false }: {
+  id: string; deviceId: string; scan: FaceScanResult; className?: string;
+  /** On the check-in page: the student still has to submit their attendance after asking. */
+  checkIn?: boolean;
+}) {
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
   const [err, setErr] = useState<string | null>(null);
 
@@ -50,7 +54,9 @@ export function FaceHelpAsk({ id, deviceId, scan, className = "" }: { id: string
     return (
       <div className={`rounded-2xl border border-primary/30 bg-primary/5 p-4 text-[15px] leading-6 ${className}`} role="status" data-testid="face-help-sent">
         <p className="flex items-center gap-2 font-semibold"><CheckCircle2 className="h-5 w-5 text-primary" /> Sent to your lecturer</p>
-        <p className="mt-1 text-sm text-muted-foreground">They'll compare your scan with the face on file. When they confirm it's you, you'll get a notification and can finish your profile. You can close this page now.</p>
+        <p className="mt-1 text-sm text-muted-foreground">{checkIn
+          ? "Your lecturer will compare this photo with your saved face. If it's you, this photo becomes your face and you'll get a notification. Now submit your attendance: it still counts."
+          : "They'll compare your scan with the face on file. When they confirm it's you, you'll get a notification and can finish your profile. You can close this page now."}</p>
         {!notifOn && <Link to="/app" className="mt-2 inline-block text-sm font-semibold text-primary underline-offset-4 hover:underline">Turn on notifications so you don't miss it</Link>}
       </div>
     );
@@ -58,8 +64,10 @@ export function FaceHelpAsk({ id, deviceId, scan, className = "" }: { id: string
 
   return (
     <div className={`rounded-2xl border bg-card p-4 ${className}`} data-testid="face-help-ask">
-      <p className="font-semibold">Still not working?</p>
-      <p className="mt-1 text-sm text-muted-foreground">The face saved for your number may be old or unclear. Send your scan to your lecturer: they'll check it's you and fix it.</p>
+      <p className="font-semibold">{checkIn ? "Still not matching?" : "Still not working?"}</p>
+      <p className="mt-1 text-sm text-muted-foreground">{checkIn
+        ? "The face saved for your number may be old or unclear. Send this photo to your lecturer: they'll check it's you and fix it."
+        : "The face saved for your number may be old or unclear. Send your scan to your lecturer: they'll check it's you and fix it."}</p>
       {err && <p className="mt-2 text-sm font-medium text-red-700 dark:text-red-400" role="alert">{err}</p>}
       <button type="button" onClick={() => void send()} disabled={state === "sending"}
         className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground text-[15px] font-semibold text-background disabled:opacity-60">

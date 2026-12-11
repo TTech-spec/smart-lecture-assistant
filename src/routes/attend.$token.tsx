@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { studentError } from "@/lib/friendly-error";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PhotoReminder } from "@/components/ProfilePhoto";
+import { FaceHelpAsk } from "@/components/FaceHelpAsk";
 import {
   CheckCircle2, XCircle, Loader2, ArrowLeft, ArrowRight, MapPin, ChevronDown, KeyRound, Copy, RotateCcw,
   ScanFace, IdCard, X,
@@ -1040,9 +1041,13 @@ function AttendTokenPage() {
                   : "bg-amber-50 text-amber-800 dark:bg-amber-900/20 dark:text-amber-300"}`}>
                   {face.state === "checking" && <><Loader2 className="h-4 w-4 animate-spin" /> Comparing with your registered face…</>}
                   {face.state === "match" && <><CheckCircle2 className="h-4 w-4" /> Face matches your registration</>}
-                  {face.state === "mismatch" && <>Face doesn't clearly match your registration. You can still submit — your lecturer will review it. Better light usually fixes this; try Retake.</>}
+                  {face.state === "mismatch" && <>Face doesn't clearly match your saved face. You can still submit: your lecturer will review it.</>}
                   {face.state === "noface" && <>No face found in the photo. Retake it facing the light.</>}
                 </p>
+              )}
+              {profile && photo && face?.state === "mismatch" && (
+                <FaceMissHelp id={profile.matricNumber} deviceId={deviceId} frame={photo.frame}
+                  descriptor={selfieDescRef.current} serverPhoto={serverImageRef.current} onRetake={() => setPhoto(null)} />
               )}
             </Field>
             <div className="sm:col-span-2 flex flex-col gap-2 pt-1">
@@ -1089,6 +1094,45 @@ function AttendTokenPage() {
           </div>
         )}
       </main>
+    </div>
+  );
+}
+
+/**
+ * The check-in photo didn't match the saved face: light tips and a retake first,
+ * then the student can send this photo to the lecturer (Face help), who decides
+ * whether it becomes their face. Submitting the check-in still works either way.
+ */
+function FaceMissHelp({ id, deviceId, frame, descriptor, serverPhoto, onRetake }: {
+  id: string; deviceId: string; frame: HTMLCanvasElement; descriptor: number[] | null; serverPhoto: string | null; onRetake: () => void;
+}) {
+  // A small copy of the photo for the lecturer to look at
+  const small = useMemo(() => {
+    try {
+      const k = Math.min(1, 400 / Math.max(frame.width, frame.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(frame.width * k); c.height = Math.round(frame.height * k);
+      c.getContext("2d")!.drawImage(frame, 0, 0, c.width, c.height);
+      return c.toDataURL("image/jpeg", 0.75);
+    } catch { return null; }
+  }, [frame]);
+  return (
+    <div className="mt-2 space-y-3 rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200" data-testid="face-miss">
+      <div>
+        <p className="font-semibold">Your face didn't match your saved face</p>
+        <p className="mt-1 text-sm">This is usually poor light, or an old picture on file.</p>
+        <ul className="mt-2 space-y-1 text-sm">
+          <li>💡 Face a window or a light</li>
+          <li>🚫 The light must not be behind you</li>
+          <li>🧢 Remove your cap or scarf</li>
+        </ul>
+      </div>
+      <Button type="button" className="h-11 w-full rounded-full" onClick={onRetake} data-testid="face-miss-retake">
+        <RotateCcw className="mr-2 h-4 w-4" /> Retake in better light
+      </Button>
+      {descriptor && descriptor.length === 128 && small && (
+        <FaceHelpAsk checkIn id={id} deviceId={deviceId} scan={{ descriptor, photo: small, serverPhoto: serverPhoto ?? undefined }} />
+      )}
     </div>
   );
 }
