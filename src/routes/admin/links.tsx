@@ -21,7 +21,8 @@ import {
 import {
   addLink, disableLink, deleteLink, generateToken, isLinkValid,
   fetchLinksFromSupabase, saveLinks, loadTests, addTestLink, loadTestLinks, deleteTestLink,
-  type AttendanceLink, type TestConfig, type TestLink, loadSettings, saveSettings, type Venue
+  type AttendanceLink, type TestConfig, type TestLink, loadSettings, saveSettings, type Venue,
+  ANYWHERE_RADIUS, ANYWHERE_CENTRE, isAnywhereLink,
 } from "@/lib/attendance-store";
 import { useStore } from "@/hooks/use-store";
 
@@ -142,6 +143,7 @@ function GenerateLinkForm({
   const [creating, setCreating] = useState(false);
   const [linkType, setLinkType] = useState<"attendance" | "test" | null>(null); // null = not answered yet
   const [assignClassCode, setAssignClassCode] = useState<boolean | null>(null); // null = not answered yet
+  const [checkHall, setCheckHall] = useState(true); // off: students can mark from anywhere (live photo only)
   const [requireRoomCode, setRequireRoomCode] = useState(false); // projector code: off unless the lecturer wants it
   const [selectedTestId, setSelectedTestId] = useState<string | null>(null); // for test links
   // Lecturer-verified location (attendance links)
@@ -238,7 +240,7 @@ function GenerateLinkForm({
     : linkType === null ? "choose Attendance or Test."
     : linkType === "test" ? (!selectedTestId ? "choose a test." : null)
     : assignClassCode === null ? "answer the class code question (Yes or No)."
-    : !anchor ? (roughFix ? "drag the pin onto your hall on the map, or tap “The pin is already on my hall”." : "tap “Verify my location” and wait for it to finish (about 12 seconds).")
+    : checkHall && !anchor ? (roughFix ? "drag the pin onto your hall on the map, or tap “The pin is already on my hall”." : "tap “Verify my location” and wait for it to finish (about 12 seconds).")
     : null;
   const tests = loadTests();
 
@@ -254,9 +256,9 @@ function GenerateLinkForm({
     if (linkType === null) return toast.error("Please select whether this link is for attendance or test.");
     if (linkType === "attendance" && assignClassCode === null) return toast.error("Please answer the class code question above.");
     if (linkType === "test" && !selectedTestId) return toast.error("Please select a test for this link.");
-    if (linkType === "attendance" && !anchor)
+    if (linkType === "attendance" && checkHall && !anchor)
       return toast.error("Verify your location first — stand in the lecture hall and tap “Verify my location”.");
-    if (linkType === "attendance" && !venueId && anchorTakenAt != null && Date.now() - anchorTakenAt > ANCHOR_MAX_AGE_MS)
+    if (linkType === "attendance" && checkHall && !venueId && anchorTakenAt != null && Date.now() - anchorTakenAt > ANCHOR_MAX_AGE_MS)
       return toast.error("Check your location again; it was taken a while ago");
     setCreating(true);
     try {
@@ -297,7 +299,15 @@ function GenerateLinkForm({
           assignClassCode: linkType === "attendance" ? (assignClassCode ?? false) : false,
           requireRoomCode: linkType === "attendance" ? requireRoomCode : false,
           linkType: linkType,
-          ...(anchor
+          ...(linkType === "attendance" && !checkHall
+            ? {
+                anchorLat: ANYWHERE_CENTRE.lat,
+                anchorLng: ANYWHERE_CENTRE.lng,
+                anchorAccuracy: 0,
+                anchorRadius: ANYWHERE_RADIUS,
+                anchorAt: new Date().toISOString(),
+              }
+            : anchor
             ? {
                 anchorLat: anchor.lat,
                 anchorLng: anchor.lng,
@@ -441,8 +451,36 @@ function GenerateLinkForm({
         </label>
       )}
 
-      {/* ── Lecturer location (attendance links) ── */}
+      {/* ── Check that students are in the hall? ── */}
       {linkType === "attendance" && (
+        <div data-tour="check-hall" className="rounded-xl border bg-secondary/40 p-4 space-y-3">
+          <div className="flex items-start gap-2">
+            <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <div>
+              <p className="text-sm font-semibold">Check that students are in the hall?</p>
+              <p className="text-xs text-muted-foreground">Students turn on their location either way, so their live photo shows where they were.</p>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button type="button" data-testid="hall-yes" onClick={() => setCheckHall(true)}
+              className={`flex-1 rounded-lg border px-3 py-2 text-sm font-medium transition-all ${checkHall ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-border bg-white text-muted-foreground hover:bg-secondary dark:bg-background"}`}>
+              Yes, in the hall
+            </button>
+            <button type="button" data-testid="hall-no" onClick={() => setCheckHall(false)}
+              className={`flex-1 rounded-lg border px-3 py-2 text-sm font-medium transition-all ${!checkHall ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-border bg-white text-muted-foreground hover:bg-secondary dark:bg-background"}`}>
+              No, from anywhere
+            </button>
+          </div>
+          {!checkHall && (
+            <p className="text-xs text-muted-foreground">
+              Students can mark attendance from anywhere with their live photo. The face check works as usual. You don't need to verify your location for this link.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* ── Lecturer location (attendance links) ── */}
+      {linkType === "attendance" && checkHall && (
         <div className="rounded-xl border bg-secondary/40 p-4 space-y-3">
           <div className="flex items-start gap-2">
             <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />

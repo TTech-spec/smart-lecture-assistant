@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useStore } from "@/hooks/use-store";
 import {
   disableLink, fetchAttempts, fetchRoomCode, countStudents, isLinkValid, todayKey,
-  type AttendanceLink, type CheckInAttempt,
+  type AttendanceLink, type CheckInAttempt, isAnywhereLink,
 } from "@/lib/attendance-store";
 import { needsReview } from "@/components/admin/AdminSidebar";
 import { Avatar, Panel, PanelTitle, PinBanners, Stat, StatusPill, checkStatus } from "@/components/admin/ui";
@@ -136,7 +136,7 @@ function OverviewPage() {
               </div>
               <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-[#9aa6b8]">
                 <span>Closes in <strong className="text-white">{closesIn}</strong></span>
-                {live.anchorRadius && <span>Within <strong className="text-white">{live.anchorRadius} m</strong> of you</span>}
+                {isAnywhereLink(live) ? <span>Open from <strong className="text-white">anywhere</strong></span> : live.anchorRadius && <span>Within <strong className="text-white">{live.anchorRadius} m</strong> of you</span>}
                 <span><strong className="text-amber-300">{liveFlagged}</strong> flagged</span>
               </div>
             </div>
@@ -179,7 +179,7 @@ function OverviewPage() {
                   <Avatar src={r.customFields?.photoThumb || r.customFields?.photo} name={r.fullName} size={36} />
                   <div className="min-w-0 flex-grow">
                     <p className="truncate text-sm font-medium">{r.fullName}</p>
-                    <p className="text-xs text-amber-700 dark:text-amber-400">{checkStatus(r.customFields).label}</p>
+                    <p className="text-xs text-amber-700 dark:text-amber-400">{checkStatus(r.customFields, r.linkId).label}</p>
                   </div>
                   <Button asChild size="sm" variant="outline" className="h-8 rounded-lg text-xs">
                     <Link to="/admin/review" search={{ id: r.id }}>Review</Link>
@@ -241,7 +241,7 @@ function OverviewPage() {
                 </thead>
                 <tbody>
                   {latest.map((r) => {
-                    const st = checkStatus(r.customFields);
+                    const st = checkStatus(r.customFields, r.linkId);
                     return (
                       <tr key={r.id} className="border-t border-[rgba(27,36,57,0.06)]">
                         <td className="px-1 py-2.5"><span className="flex items-center gap-2.5"><Avatar src={r.customFields?.photoThumb || r.customFields?.photo} name={r.fullName} size={28} /><span className="min-w-0"><span className="block truncate font-medium">{r.fullName}</span><span className="block font-mono text-[11px] text-muted-foreground sm:hidden">{r.matricNumber}</span></span></span></td>

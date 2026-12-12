@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { activeFlags, isAnywhereRecord } from "@/lib/attendance-store";
 
 /** Page header used by the redesigned admin pages. */
 export function PageHeader({ eyebrow, title, actions }: { eyebrow?: ReactNode; title: ReactNode; actions?: ReactNode }) {
@@ -58,8 +59,8 @@ export function Avatar({ src, name, size = 32 }: { src?: string | null; name: st
 }
 
 /** Human label + tone for a record's server flags. */
-export function checkStatus(customFields: Record<string, unknown> | undefined): { label: string; tone: "green" | "amber" | "grey" } {
-  const f = String(customFields?.flags ?? "");
+export function checkStatus(customFields: Record<string, unknown> | undefined, linkId?: string | null): { label: string; tone: "green" | "amber" | "grey" } {
+  const f = activeFlags(customFields, linkId);
   if (customFields?.reviewed === "approved") return { label: "Approved", tone: "green" };
   if (customFields?.addedByLecturer) return { label: "Added by you", tone: "grey" };
   if (f.includes("borrowed_phone")) return { label: "Friend's phone", tone: "amber" };
@@ -76,7 +77,8 @@ export function checkStatus(customFields: Record<string, unknown> | undefined): 
   if (f.includes("loc_code")) return { label: "Room code used", tone: "grey" };
   if (customFields?.serverChecked) {
     const edited = Array.isArray(customFields?.edits) && (customFields.edits as unknown[]).length > 0;
-    return { label: edited ? "Verified · edited" : "Verified", tone: "green" };
+    const where = isAnywhereRecord(linkId) ? " · anywhere" : "";
+    return { label: (edited ? "Verified · edited" : "Verified") + where, tone: "green" };
   }
   return { label: "Unverified", tone: "grey" };
 }

@@ -22,13 +22,15 @@ type Props = {
   onMove?: (pos: { lat: number; lng: number }) => void;
   className?: string;
   zoom?: number;
+  /** Leave out the centre pin (a check-in open from anywhere has no class location) */
+  hideCentre?: boolean;
 };
 
 /**
  * Free street map (OpenStreetMap tiles via Leaflet) — no API key, no billing.
  * Leaflet touches `window`, so it is only loaded in the browser.
  */
-export function LeafletMap({ center, radius, points = [], draggable, onMove, className, zoom = 17 }: Props) {
+export function LeafletMap({ center, radius, points = [], draggable, onMove, className, zoom = 17, hideCentre }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const lib = useRef<typeof L | null>(null);
@@ -57,8 +59,8 @@ export function LeafletMap({ center, radius, points = [], draggable, onMove, cla
         iconSize: [22, 22],
         iconAnchor: [11, 22],
       });
-      centreMarker.current = Lf.marker([center.lat, center.lng], { icon, draggable: Boolean(draggable), title: "Class location" }).addTo(m);
-      centreMarker.current.on("dragend", () => {
+      if (!hideCentre) centreMarker.current = Lf.marker([center.lat, center.lng], { icon, draggable: Boolean(draggable), title: "Class location" }).addTo(m);
+      centreMarker.current?.on("dragend", () => {
         const p = centreMarker.current!.getLatLng();
         circle.current?.setLatLng(p);
         onMoveRef.current?.({ lat: p.lat, lng: p.lng });

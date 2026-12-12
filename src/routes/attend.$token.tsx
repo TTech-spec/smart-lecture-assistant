@@ -43,6 +43,7 @@ import {
   loadSettings,
   todayKey,
   markClassCodeUsed,
+  isAnywhereLink,
   type AttendanceLink,
   type Gender,
 } from "@/lib/attendance-store";
@@ -432,7 +433,10 @@ function AttendTokenPage() {
     if (!photo) throw new Error("Take your live photo first.");
     // Where the phone is now (all readings since the page opened), not where it was when the photo was taken.
     // The rough network position is only ever stamped on the photo; it is never sent.
-    const pos = getFusedFix() ?? (photo.pos?.source === "gps" ? photo.pos : lateFixRef.current);
+    // A link open from anywhere doesn't check the distance, so any reading the phone has will do.
+    const anywhere = link !== "loading" && isAnywhereLink(link);
+    const pos = getFusedFix() ?? (photo.pos?.source === "gps" ? photo.pos : lateFixRef.current) ?? (anywhere ? photo.pos ?? null : null);
+    if (anywhere && !pos) throw new SayError("Turn on your phone's location, then try again. Your live photo needs it.");
     const stored = uploadRef.current?.dataUrl === photo.dataUrl ? await withTimeout(uploadRef.current.job, 8000) : null;
     // The selfie's face reading is usually done by now; wait a moment if not
     if (!selfieDescRef.current && selfieJobRef.current) await withTimeout(selfieJobRef.current, 4000).catch(() => null);
@@ -452,7 +456,8 @@ function AttendTokenPage() {
       roomPass: extra?.roomPass ?? roomPass ?? heldPassRef.current,
       lat: pos ? pos.lat : null,
       lng: pos ? pos.lng : null,
-      accuracy: pos ? (pos.accuracy ?? null) : null,
+      // Anywhere links: a rough reading is fine, so it isn't refused for being rough
+      accuracy: pos ? (anywhere ? Math.min(pos.accuracy ?? 100, 100) : pos.accuracy ?? null) : null,
       faceDistance: face?.distance ?? null,
       faceDescriptor: selfieDescRef.current,
       gps: getSamplerStats(),
@@ -463,6 +468,7 @@ function AttendTokenPage() {
         photoTemperatureC: photo.info.temperatureC != null ? String(photo.info.temperatureC) : "",
         photoWeather: photo.info.weather,
         photoTakenAt: photo.info.takenAt.toISOString(),
+        ...(anywhere && pos ? { gpsAccuracyReal: String(Math.round(pos.accuracy ?? 0)) } : {}),
       },
     };
     lastInputRef.current = input;
@@ -533,7 +539,7 @@ function AttendTokenPage() {
       toast.success("Attendance marked successfully!");
       return "saved";
     } catch (err) {
-      if (err instanceof BorrowError) {
+      if (err instanceof BorrowError || err instanceof SayError) {
         toast.error(err.message, { duration: 12000 });
         return "refused";
       }
@@ -1157,6 +1163,8 @@ function AttendTokenPage() {
 
 /** A refusal from the friend's-phone check-in, shown as a message (not the full error screen). */
 class BorrowError extends Error {}
+/** A plain message for the student, shown as it is. */
+class SayError extends Error {}
 const BORROW_FAIL: Record<BorrowFail, string> = {
   owner_not_in: "The owner of this phone has to check in first, on this phone. Then they can check in a friend.",
   limit: `This phone has already checked in ${MAX_BORROW} friends for this class. Use another phone or see your lecturer.`,

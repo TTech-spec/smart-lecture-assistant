@@ -11,7 +11,7 @@ export function AdminAssistant() {
   const { records } = useStore();
   const rows: AiRow[] = useMemo(() => [...records].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).map((r) => ({
     name: r.fullName, matric: r.matricNumber, dept: r.department, level: r.level, gender: r.gender,
-    course: r.courseCode, status: checkStatus(r.customFields).label, distance: r.distanceMeters || undefined,
+    course: r.courseCode, status: checkStatus(r.customFields, r.linkId).label, distance: r.distanceMeters || undefined,
     at: r.submittedAt, classCode: r.assignedClassCode || undefined,
   })), [records]);
 

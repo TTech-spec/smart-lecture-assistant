@@ -22,7 +22,7 @@ import {
   loadTestSubmissions, loadSettings, saveTestSubmissions, syncTestSubmission,
   type AttendanceRecord, type AttendanceLink, type Gender,
   type TestSubmission, type TestType, type TestConfig, type TheoryAnswer,
-  isTheory, questionMarks, unmarkedTheory,
+  isTheory, questionMarks, unmarkedTheory, isAnywhereRecord,
 } from "@/lib/attendance-store";
 import { markTheoryAnswer } from "@/lib/ai-server";
 import { useStore } from "@/hooks/use-store";
@@ -683,7 +683,7 @@ function RecordsPage() {
 
   // ── Status for each record (Verified / needs review / other) ──
   const statusOf = (r: AttendanceRecord): "ok" | "review" | "other" => {
-    const st = checkStatus(r.customFields);
+    const st = checkStatus(r.customFields, r.linkId);
     return st.tone === "green" ? "ok" : st.tone === "amber" ? "review" : "other";
   };
   const shown = statusFilter === "all" ? filtered : filtered.filter((r) => statusOf(r) === statusFilter);
@@ -707,7 +707,7 @@ function RecordsPage() {
     const t = testResultMap.get(r.matricNumber.toLowerCase()) ?? {};
     return {
       name: r.fullName, matric: r.matricNumber, dept: r.department, level: r.level, gender: r.gender,
-      course: r.courseCode, status: checkStatus(r.customFields).label, distance: r.distanceMeters || undefined,
+      course: r.courseCode, status: checkStatus(r.customFields, r.linkId).label, distance: (!isAnywhereRecord(r.linkId) && r.distanceMeters) || undefined,
       at: r.submittedAt, classCode: r.assignedClassCode || undefined,
       tests: TEST_TYPES.map((k) => (t[k] ? `${k} ${t[k]!.cheated ? "cheated" : `${t[k]!.score}/${t[k]!.total}`}` : "")).filter(Boolean).join(", ") || undefined,
     };
@@ -847,7 +847,7 @@ function RecordsPage() {
           <ul className="divide-y divide-border/50">
             {shown.map((r) => {
               const s = statusOf(r);
-              const st = checkStatus(r.customFields);
+              const st = checkStatus(r.customFields, r.linkId);
               const sf = serverFaceMark(r);
               const byType = testResultMap.get(r.matricNumber.toLowerCase()) ?? {};
               return (
@@ -878,7 +878,7 @@ function RecordsPage() {
                     </span>
                     <span className="hidden md:block">
                       <span className={`inline-flex rounded-full px-2.5 py-1 text-[12px] font-semibold ${pillClass(s)}`}>{st.label}</span>
-                      {r.distanceMeters ? <span className="ml-2 text-[12px] text-muted-foreground tabular-nums">{r.distanceMeters} m</span> : null}
+                      {r.distanceMeters && !isAnywhereRecord(r.linkId) ? <span className="ml-2 text-[12px] text-muted-foreground tabular-nums">{r.distanceMeters} m</span> : null}
                       {sf && <span className="mt-1 block" title={`Face server: ${sf.label}`}><StatusPill tone={sf.tone}>{sf.short}</StatusPill></span>}
                     </span>
                     <span className="hidden gap-1 md:flex">
@@ -921,7 +921,7 @@ function RecordsPage() {
         {selected && (
           <SideSheet title={selected.fullName} subtitle={selected.matricNumber} onClose={() => setSelectedId(null)}>
             <CheckInPhotos record={selected} />
-            <span className={`inline-flex w-fit rounded-full px-3 py-1 text-[13px] font-semibold ${pillClass(statusOf(selected))}`}>{checkStatus(selected.customFields).label}</span>
+            <span className={`inline-flex w-fit rounded-full px-3 py-1 text-[13px] font-semibold ${pillClass(statusOf(selected))}`}>{checkStatus(selected.customFields, selected.linkId).label}</span>
             {(() => {
               const sf = serverFaceMark(selected);
               return sf && (
@@ -938,7 +938,7 @@ function RecordsPage() {
                 ["Department", selected.department || "—"],
                 ["Gender", selected.gender ? selected.gender[0].toUpperCase() + selected.gender.slice(1) : "—"],
                 ["Phone", selected.phone || "—"],
-                ["Distance", selected.distanceMeters ? `${selected.distanceMeters} m from you` : "—"],
+                ["Distance", isAnywhereRecord(selected.linkId) ? "Not checked (from anywhere)" : selected.distanceMeters ? `${selected.distanceMeters} m from you` : "—"],
                 ["Class code", selected.assignedClassCode || "—"],
                 ["Link", selected.linkId ? linkMap.get(selected.linkId) ?? "—" : "—"],
                 ["Topic", selected.topic || "—"],

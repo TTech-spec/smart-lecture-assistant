@@ -6,13 +6,13 @@ import {
 import { countReports } from "@/lib/reports-server";
 import { countFaceHelp } from "@/lib/face-help-server";
 import { supabase } from "@/lib/supabase";
-import { isLinkValid, type AttendanceLink, type AttendanceRecord } from "@/lib/attendance-store";
+import { activeFlags, isLinkValid, type AttendanceLink, type AttendanceRecord } from "@/lib/attendance-store";
 
 type Item = { to: string; label: string; icon: React.ReactNode; exact?: boolean; badge?: React.ReactNode };
 
 /** Records the server flagged that the lecturer hasn't decided on yet. */
 export function needsReview(r: AttendanceRecord): boolean {
-  const flags = String(r.customFields?.flags ?? "");
+  const flags = activeFlags(r.customFields, r.linkId);
   const decided = r.customFields?.reviewed;
   if (decided) return false;
   if (/borrowed_phone|same_face_maybe|face_is_other_student|face_mismatch|no_face_check|different_phone|matric_changed|gps_too_still|gps_round|same_spot|on_pin|off_campus_net|loc_far/.test(flags)) return true;

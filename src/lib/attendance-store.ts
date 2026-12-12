@@ -584,6 +584,43 @@ export function clearSessions() {
 
 // ── Attendance links ──────────────────────────────────────────────────────────
 
+/**
+ * "Mark from anywhere" links: the lecturer chose not to check that students are
+ * in the hall. The link gets a circle bigger than the Earth, so the check-in
+ * server accepts any location. Students still share their location, so the
+ * live photo carries where they were.
+ */
+export const ANYWHERE_RADIUS = 20_100_000;
+/** Any fixed point works as the centre of an anywhere circle (Ado-Ekiti). */
+export const ANYWHERE_CENTRE = { lat: 7.718624, lng: 5.253971 };
+export function isAnywhereLink(l: { anchorRadius?: number | null } | null | undefined): boolean {
+  return (l?.anchorRadius ?? 0) >= ANYWHERE_RADIUS;
+}
+/** Flags that only mean something when the student had to be in the hall. */
+const HALL_FLAGS = new Set(["gps_too_still", "gps_round", "same_spot", "on_pin", "off_campus_net", "loc_far", "loc_code"]);
+let anywhereCache: { raw: string | null; ids: Set<string> } = { raw: null, ids: new Set() };
+/**
+ * Was this check-in made through a link open from anywhere? Decided from the
+ * lecturer's own copy of the link, never from what the student's phone sent.
+ */
+export function isAnywhereRecord(linkId: string | null | undefined): boolean {
+  if (!linkId || typeof window === "undefined") return false;
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(LINKS_KEY); } catch { return false; }
+  if (raw !== anywhereCache.raw) {
+    let ids = new Set<string>();
+    try { ids = new Set((JSON.parse(raw || "[]") as AttendanceLink[]).filter(isAnywhereLink).map((l) => l.id)); } catch { /* keep empty */ }
+    anywhereCache = { raw, ids };
+  }
+  return anywhereCache.ids.has(linkId);
+}
+/** The record's flags, without the location ones when it came from an anywhere link. */
+export function activeFlags(cf: Record<string, unknown> | undefined, linkId?: string | null): string {
+  const f = String(cf?.flags ?? "");
+  if (!isAnywhereRecord(linkId)) return f;
+  return f.split(",").filter((x) => x && !HALL_FLAGS.has(x.trim())).join(",");
+}
+
 function linkToDb(l: AttendanceLink): Row {
   return {
     id: l.id,

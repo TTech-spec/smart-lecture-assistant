@@ -12,7 +12,7 @@ import { NotifyStudents } from "@/components/admin/NotifyStudents";
 import { useStore } from "@/hooks/use-store";
 import {
   blockStudent, deleteRecordById, disableLink, fetchAttempts, fetchSessionBlocks, setLinkExpiry, unblockStudent,
-  type AttendanceLink, type SessionBlock, type AttendanceRecord, type CheckInAttempt,
+  type AttendanceLink, type SessionBlock, type AttendanceRecord, type CheckInAttempt, isAnywhereLink,
 } from "@/lib/attendance-store";
 import { needsReview } from "@/components/admin/AdminSidebar";
 import { ATTEMPT_LABEL, Avatar, PageHeader, Panel, PanelTitle, PinBanners, Stat } from "@/components/admin/ui";
@@ -94,7 +94,7 @@ function LivePage() {
 
       <div className="grid gap-4 xl:grid-cols-5 [&>*]:min-w-0">
         <Panel className="flex min-h-[420px] flex-col xl:col-span-3">
-          <PanelTitle action={live.anchorRadius ? <span className="text-xs text-muted-foreground">Allowed: within {live.anchorRadius} m of you</span> : null}>
+          <PanelTitle action={isAnywhereLink(live) ? <span className="text-xs text-muted-foreground">Open from anywhere</span> : live.anchorRadius ? <span className="text-xs text-muted-foreground">Allowed: within {live.anchorRadius} m of you</span> : null}>
             Where students checked in from
           </PanelTitle>
           <CheckInMap link={live} records={mine} attempts={attempts} />
@@ -173,11 +173,12 @@ function CheckInMap({ link, records, attempts }: { link: AttendanceLink; records
   if (link.anchorLat == null || link.anchorLng == null) {
     return <p className="m-auto max-w-sm py-10 text-center text-sm text-muted-foreground">This check-in has no verified lecturer location, so there's nothing to map. New check-ins ask you to verify your location first.</p>;
   }
+  const anywhere = isAnywhereLink(link);
   const points: MapPoint[] = [
     ...records.filter((r) => r.lat && r.lng).map((r) => ({
       id: `r${r.id}`, lat: r.lat, lng: r.lng,
       color: needsReview(r) ? "#f59e0b" : "#12b886",
-      label: `${r.fullName}${r.distanceMeters ? ` · ${r.distanceMeters} m` : ""}`,
+      label: `${r.fullName}${r.distanceMeters && !anywhere ? ` · ${r.distanceMeters} m` : ""}`,
     })),
     ...attempts.filter((a) => a.lat != null && a.lng != null).map((a) => ({
       id: `a${a.id}`, lat: a.lat!, lng: a.lng!, color: a.reason === "need_room_code" ? "#f59e0b" : "#ef4444",
@@ -188,12 +189,14 @@ function CheckInMap({ link, records, attempts }: { link: AttendanceLink; records
     <div className="relative mt-3 flex-grow overflow-hidden rounded-2xl border border-[rgba(27,36,57,0.06)]">
       <LeafletMap
         center={{ lat: link.anchorLat, lng: link.anchorLng }}
-        radius={link.anchorRadius ?? 100}
+        hideCentre={anywhere}
+        radius={anywhere ? undefined : link.anchorRadius ?? 100}
+        zoom={anywhere ? 7 : undefined}
         points={points}
         className="h-full min-h-[340px] w-full"
       />
       <div className="absolute bottom-3 left-3 z-[1000] flex flex-wrap gap-3 rounded-lg border border-[rgba(27,36,57,0.08)] bg-white/90 px-3 py-1.5 text-xs dark:bg-black/60">
-        <Legend color="#121a2b" label="You" />
+        {!anywhere && <Legend color="#121a2b" label="You" />}
         <Legend color="#12b886" label="Accepted" />
         <Legend color="#f59e0b" label="Flagged" />
         <Legend color="#ef4444" label="Blocked" />

@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useStore } from "@/hooks/use-store";
-import { fetchStudents, fetchReviewQueue, reviewRecord, type AttendanceRecord, type StudentProfile } from "@/lib/attendance-store";
+import { activeFlags, isAnywhereRecord, fetchStudents, fetchReviewQueue, reviewRecord, type AttendanceRecord, type StudentProfile } from "@/lib/attendance-store";
 import { needsReview } from "@/components/admin/AdminSidebar";
 import { useStudentPhoto } from "@/lib/student-photos";
 import { useProfilePhoto } from "@/lib/profile-photos-admin";
@@ -91,7 +91,7 @@ function ReviewPage() {
                   <Avatar src={r.customFields?.photoThumb || r.customFields?.photo} name={r.fullName} size={40} />
                   <div className="min-w-0 flex-grow">
                     <p className="truncate text-sm font-semibold">{r.fullName}</p>
-                    <p className="truncate text-xs text-amber-700 dark:text-amber-400">{checkStatus(r.customFields).label} · {r.courseCode}</p>
+                    <p className="truncate text-xs text-amber-700 dark:text-amber-400">{checkStatus(r.customFields, r.linkId).label} · {r.courseCode}</p>
                   </div>
                   <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">{new Date(r.submittedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
                 </Link>
@@ -152,7 +152,8 @@ function ReviewPage() {
 
 function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; registered: StudentProfile | null; onDecide: (d: "approved" | "rejected") => void }) {
   const cf = r.customFields ?? {};
-  const flags = String(cf.flags ?? "");
+  const flags = activeFlags(cf, r.linkId);
+  const anywhere = isAnywhereRecord(r.linkId);
   const faceDist = cf.faceDistance != null && cf.faceDistance !== "" ? Number(cf.faceDistance) : null;
   const matchPct = faceDist != null ? Math.max(0, Math.round((1 - faceDist / 1.2) * 100)) : null;
   // Our own face server's reading (written on the record after the check-in)
@@ -183,7 +184,9 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
   const locNote = locFar ? LOC_REASONS.loc_far : locCode ? LOC_REASONS.loc_code : null;
   const checks = [
     { label: "Class code", ok: Boolean(cf.roomCodeOk), value: cf.roomCodeOk ? "Correct" : "Not checked" },
-    { label: "Location", ok: Boolean(cf.serverChecked) && locReasons.length === 0 && !locFar, value: locReasons.length ? `Suspicious · ${r.distanceMeters ?? 0} m away` : locFar ? `Unconfirmed · ${r.distanceMeters ?? 0} m away` : locCode ? `Room code · ${r.distanceMeters ?? 0} m away` : r.distanceMeters ? `${r.distanceMeters} m away` : "No location" },
+    anywhere
+      ? { label: "Location", ok: true, value: "Not checked (link open from anywhere)" }
+      : { label: "Location", ok: Boolean(cf.serverChecked) && locReasons.length === 0 && !locFar, value: locReasons.length ? `Suspicious · ${r.distanceMeters ?? 0} m away` : locFar ? `Unconfirmed · ${r.distanceMeters ?? 0} m away` : locCode ? `Room code · ${r.distanceMeters ?? 0} m away` : r.distanceMeters ? `${r.distanceMeters} m away` : "No location" },
     { label: "Phone", ok: !flags.includes("different_phone") && !flags.includes("borrowed_phone"), value: flags.includes("borrowed_phone") ? `Friend's phone${cf.borrowedFromName ? ` (${String(cf.borrowedFromName)})` : ""}` : flags.includes("different_phone") ? "Different phone" : "Registered phone" },
     { label: "Face", ok: !flags.includes("face_mismatch") && !flags.includes("no_face_check"), value: flags.includes("no_face_check") ? "Not checked" : matchPct != null ? `${matchPct}% match` : "—" },
     ...(serverFace ? [{ label: "Face server", ok: serverFace === "match" || serverFace === "enrolled", value: SERVER_FACE[serverFace] ?? serverFace }] : []),
@@ -208,7 +211,7 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
   return (
     <Panel className="flex min-w-0 flex-col gap-5 p-4 sm:p-6">
       <div>
-        <p className="text-xs font-semibold uppercase text-amber-700 dark:text-amber-400">{checkStatus(cf).label}</p>
+        <p className="text-xs font-semibold uppercase text-amber-700 dark:text-amber-400">{checkStatus(cf, r.linkId).label}</p>
         <h2 className="mt-1 break-words font-display text-xl font-semibold sm:text-2xl">{r.fullName} <span className="block font-mono text-base sm:inline sm:text-lg"><span className="hidden sm:inline">· </span>{r.matricNumber}</span></h2>
         <p className="mt-0.5 text-[13px] text-muted-foreground">{r.courseCode} · {new Date(r.submittedAt).toLocaleString()} · {r.level ? `${r.level} Level · ` : ""}{r.department}</p>
       </div>
