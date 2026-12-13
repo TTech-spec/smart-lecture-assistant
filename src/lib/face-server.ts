@@ -191,9 +191,13 @@ export const attachServerFace = createServerFn({ method: "POST" })
         }
       }
     }
+    // A "no" from the face server sends the check-in to To review
+    const extra = result === "mismatch" ? "srv_face_no" : result === "face_exists" ? "srv_face_other" : null;
+    const oldFlags = String(cf.flags ?? "").split(",").filter(Boolean);
+    const flags = extra && !oldFlags.includes(extra) ? [...oldFlags, extra].join(",") : String(cf.flags ?? "");
     // "unavailable" is written too, so the Records page can show the server didn't answer
     const { error: e2 } = await admin.from("attendance_records")
-      .update({ custom_fields: { ...cf, serverFace: result, ...(score != null ? { serverFaceScore: score } : {}) } })
+      .update({ custom_fields: { ...cf, flags, serverFace: result, ...(score != null ? { serverFaceScore: score } : {}) } })
       .eq("id", rec.id);
     return { ok: !e2, result };
   });

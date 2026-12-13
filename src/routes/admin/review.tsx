@@ -200,6 +200,10 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
     ? "Look at the selfie background: is it your lecture hall? If yes, approve; if it's a room or outdoors elsewhere, reject."
     : flags.includes("matric_changed")
     ? "The student changed the matric number on this check-in after submitting. Make sure the person in the selfie is the student with the new matric number — a swap to an absent friend's number would show here."
+    : flags.includes("srv_face_other")
+    ? "Our face server thinks this selfie looks like another registered student. Compare the two photos: approve only if it's clearly the same person."
+    : flags.includes("srv_face_no") && !flags.includes("face_mismatch")
+    ? "The phone said the face matched, but our face server said it doesn't. Compare the two photos: if it's clearly the same person, approve it."
     : flags.includes("face_mismatch") && !flags.includes("different_phone")
     ? "The class code, location and phone all check out. A low face match is usually bad lighting — if the two photos are clearly the same person, approve it."
     : flags.includes("different_phone")

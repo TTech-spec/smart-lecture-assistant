@@ -68,6 +68,8 @@ export function checkStatus(customFields: Record<string, unknown> | undefined, l
   if (/gps_too_still|gps_round|same_spot|on_pin|off_campus_net/.test(f)) return { label: "Suspicious location", tone: "amber" };
   if (f.includes("loc_far")) return { label: "Location unconfirmed", tone: "amber" };
   if (f.includes("gps_help") && !/face_mismatch|different_phone|no_face_check/.test(f)) return { label: "GPS help", tone: "green" };
+  if (f.includes("srv_face_other")) return { label: "Looks like another student", tone: "amber" };
+  if (f.includes("srv_face_no")) return { label: "Face server mismatch", tone: "amber" };
   if (f.includes("face_is_other_student")) return { label: "Looks like another student", tone: "amber" };
   if (f.includes("same_face_maybe")) return { label: "Face seen under another name", tone: "amber" };
   if (f.includes("face_mismatch")) return { label: "Face mismatch", tone: "amber" };

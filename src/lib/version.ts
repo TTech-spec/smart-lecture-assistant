@@ -2,4 +2,4 @@
  * Shown in small print on the sign-up and check-in pages so a phone can be
  * checked against the latest release. Bump with each user-facing release.
  */
-export const APP_VERSION = "2026-12-12 · Attendance from anywhere";
+export const APP_VERSION = "2026-12-13 · Face server mismatches go to review";
