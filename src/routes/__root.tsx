@@ -22,7 +22,6 @@ import { Toaster } from "@/components/ui/sonner";
 import { StudentHelp } from "@/components/StudentHelp";
 import { ConfirmHost } from "@/components/ConfirmHost";
 import { AppLoadingScreen } from "@/components/LoadingScreen";
-import { fetchAllFromSupabaseOnce } from "@/lib/attendance-store";
 
 function NotFoundComponent() {
   return (
@@ -153,7 +152,6 @@ function RootShell({ children }: { children: ReactNode }) {
 }
 
 const MIN_SPLASH_MS = 1600;
-const MAX_SPLASH_MS = 5000;
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
@@ -185,25 +183,12 @@ function RootComponent() {
     });
   }, []);
 
+  // Splash only. This used to download every table (records, tests, links…) on every
+  // visit, students included, and throw the result away: with a whole class opening a
+  // link at once that overloaded the database. Lecturer pages load their own data.
   useEffect(() => {
-    const start = Date.now();
-    const minTimer = setTimeout(() => {
-      /* will be cleared if Supabase finishes first */
-    }, MIN_SPLASH_MS);
-
-    const maxTimer = setTimeout(() => setLoading(false), MAX_SPLASH_MS);
-
-    fetchAllFromSupabaseOnce().finally(() => {
-      const elapsed = Date.now() - start;
-      const remaining = Math.max(0, MIN_SPLASH_MS - elapsed);
-      clearTimeout(minTimer);
-      setTimeout(() => setLoading(false), remaining);
-    });
-
-    return () => {
-      clearTimeout(minTimer);
-      clearTimeout(maxTimer);
-    };
+    const t = setTimeout(() => setLoading(false), MIN_SPLASH_MS);
+    return () => clearTimeout(t);
   }, []);
 
   return (
