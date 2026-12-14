@@ -783,6 +783,23 @@ export async function deleteLinkRecords(linkId: string): Promise<{ ok: true } | 
   return { ok: true };
 }
 
+/** The made-up check-ins a load test leaves behind (matric LOADTEST/…, phone loadtest-device-…). Never matches a real student. */
+function loadTestRows<T extends { like: (c: string, v: string) => T }>(q: T): T {
+  return q.like("matric_number", "LOADTEST/%").like("device_id", "loadtest-device-%");
+}
+export async function countLoadTestRecords(): Promise<number | null> {
+  if (!supabase) return null;
+  const { count, error } = await loadTestRows(supabase.from("attendance_records").select("id", { count: "exact", head: true }));
+  return error ? null : count ?? 0;
+}
+export async function deleteLoadTestRecords(): Promise<boolean> {
+  if (!supabase) return false;
+  const { error } = await loadTestRows(supabase.from("attendance_records").delete());
+  if (error) return false;
+  saveRecords(loadRecords().filter((r) => !(r.matricNumber.startsWith("LOADTEST/") && r.deviceId.startsWith("loadtest-device-"))));
+  return true;
+}
+
 export function getLinkByToken(token: string): AttendanceLink | null {
   return loadLinks().find((l) => l.token === token) || null;
 }

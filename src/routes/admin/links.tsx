@@ -1,7 +1,7 @@
 import { askConfirm } from "@/components/ConfirmHost";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { friendlyError } from "@/lib/friendly-error";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Link2, Plus, X, Copy, Ban, ChevronDown, ChevronUp,
   Clock, CheckCircle2, XCircle, Users, RefreshCw, QrCode, Trash2, Eraser, KeyRound, FileQuestion,
@@ -19,7 +19,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import {
-  addLink, disableLink, deleteLink, countLinkRecords, deleteLinkRecords, generateToken, isLinkValid,
+  addLink, disableLink, deleteLink, countLinkRecords, deleteLinkRecords, countLoadTestRecords, deleteLoadTestRecords, generateToken, isLinkValid,
   fetchLinksFromSupabase, saveLinks, loadTests, addTestLink, loadTestLinks, deleteTestLink,
   type AttendanceLink, type TestConfig, type TestLink, loadSettings, saveSettings, type Venue,
   ANYWHERE_RADIUS, ANYWHERE_CENTRE, isAnywhereLink,
@@ -1044,6 +1044,18 @@ function LinksPage() {
     toast.success(`Link "${link?.title ?? ""}" deleted.`);
   }
 
+  // Left-over made-up check-ins from a load test (their link may already be deleted)
+  const [testLeft, setTestLeft] = useState(0);
+  useEffect(() => { void countLoadTestRecords().then((n) => setTestLeft(n ?? 0)); }, []);
+  async function handleClearLoadTest() {
+    const n = await countLoadTestRecords();
+    if (!n) { setTestLeft(0); toast.info("No test check-ins left."); return; }
+    if (!(await askConfirm(`Delete the ${n.toLocaleString()} made-up check-ins from the load test (named LOAD TEST, matric LOADTEST/...)? Real students are not touched. This cannot be undone.`, { okText: `Delete ${n.toLocaleString()}` }))) return;
+    if (!(await deleteLoadTestRecords())) { toast.error("Could not delete them. Nothing was removed. Try again."); return; }
+    const left = (await countLoadTestRecords()) ?? 0; setTestLeft(left);
+    if (left) toast.error(`${left.toLocaleString()} are still there. Try again.`); else toast.success(`Deleted ${n.toLocaleString()} test check-ins.`);
+  }
+
   async function handleClear(id: string) {
     const link = links.find((l) => l.id === id);
     const n = await countLinkRecords(id);
@@ -1131,6 +1143,15 @@ function LinksPage() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {testLeft > 0 && (
+        <div data-testid="loadtest-left" className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
+          <p className="text-sm"><b>{testLeft.toLocaleString()} test check-ins</b> are left from the load test (named LOAD TEST). They are not real students.</p>
+          <Button size="sm" variant="outline" onClick={handleClearLoadTest} className="gap-1.5 text-destructive hover:text-destructive border-destructive/30">
+            <Eraser className="h-3.5 w-3.5" /> Delete test check-ins
+          </Button>
+        </div>
+      )}
 
       {/* Filter */}
       {(links.length > 0 || testLinks.length > 0) && (
