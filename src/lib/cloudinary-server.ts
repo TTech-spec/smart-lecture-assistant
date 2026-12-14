@@ -7,6 +7,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { getLinkRow } from "./link-cache.server";
 
 function env(...names: string[]): string {
   for (const n of names) {
@@ -21,15 +22,11 @@ async function sha1Hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Is this attendance link real and open right now? */
+/** Is this attendance link real and open right now? (Remembered for a few seconds, so a rush of photos doesn't each ask the database.) */
 async function linkIsOpen(token: string): Promise<boolean> {
-  const url = env("SUPABASE_URL", "VITE_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL");
-  const anon = env("SUPABASE_ANON_KEY", "VITE_SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
-  if (!url || !anon) return false;
-  const sb = createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data, error } = await sb.rpc("get_attendance_link", { p_token: token });
-  if (error) return false;
-  const row = (Array.isArray(data) ? data[0] : data) as { is_active?: boolean; expires_at?: string } | null;
+  const a = await getLinkRow(token);
+  if (!a.ok) return false;
+  const row = a.row as { is_active?: boolean; expires_at?: string } | null;
   return Boolean(row?.is_active && row.expires_at && new Date(row.expires_at).getTime() > Date.now());
 }
 

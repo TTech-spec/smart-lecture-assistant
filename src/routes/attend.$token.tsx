@@ -195,7 +195,8 @@ function AttendTokenPage() {
     }
 
     loadLink();
-    pollRef.current = setInterval(loadLink, 10_000);
+    // Looks again every 30 s (a closed link is also refused by the server when submitting)
+    pollRef.current = setInterval(loadLink, 30_000);
     return () => {
       cancelled = true;
       if (pollRef.current) clearInterval(pollRef.current);

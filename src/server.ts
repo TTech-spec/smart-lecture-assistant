@@ -4,6 +4,7 @@ import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { handleFlutterwaveWebhook } from "./lib/flutterwave-webhook.server";
 import { pingFaceServers } from "./lib/face-call.server";
+import { handleLinkRequest } from "./lib/link-cache.server";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -50,6 +51,11 @@ export default {
       // Daily keep-awake for the face server (Vercel cron, see vercel.json)
       if (request.method === "GET" && url.pathname === "/api/face/ping") {
         return await pingFaceServers();
+      }
+
+      // Check-in link details for students, repeated from memory during a rush (see link-cache.server.ts)
+      if (request.method === "GET" && url.pathname.startsWith("/api/link/")) {
+        return await handleLinkRequest(decodeURIComponent(url.pathname.slice("/api/link/".length)));
       }
 
       const handler = await getServerEntry();

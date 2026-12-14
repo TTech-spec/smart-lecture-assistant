@@ -828,6 +828,18 @@ export async function fetchLinkByToken(token: string): Promise<AttendanceLink | 
 
   if (!supabase) return local;
 
+  // First ask our own site, which repeats one answer to everybody for a few seconds.
+  // In a big class this keeps thousands of identical questions away from the database.
+  if (typeof window !== "undefined") {
+    try {
+      const res = await fetch(`/api/link/${encodeURIComponent(token)}`, { signal: AbortSignal.timeout(6000), headers: { accept: "application/json" } });
+      if (res.ok && (res.headers.get("content-type") || "").includes("json")) {
+        const body = (await res.json()) as { row?: Record<string, unknown> | null };
+        if (body && "row" in body) return body.row ? linkFromDb(body.row as never) : null;
+      }
+    } catch { /* fall through to the database */ }
+  }
+
   try {
     // Students: server function that returns only this link, without the lecturer's GPS
     const rpc = await supabase.rpc("get_attendance_link", { p_token: token });
