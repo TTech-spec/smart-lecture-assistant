@@ -4,7 +4,7 @@ import { friendlyError } from "@/lib/friendly-error";
 import { useMemo, useState } from "react";
 import {
   Link2, Plus, X, Copy, Ban, ChevronDown, ChevronUp,
-  Clock, CheckCircle2, XCircle, Users, RefreshCw, QrCode, Trash2, KeyRound, FileQuestion,
+  Clock, CheckCircle2, XCircle, Users, RefreshCw, QrCode, Trash2, Eraser, KeyRound, FileQuestion,
   MapPin, Loader2, MonitorPlay,
 } from "lucide-react";
 import { surveyAnchor, distanceMeters, type Coords, type SurveyProgress } from "@/lib/geo";
@@ -19,7 +19,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import {
-  addLink, disableLink, deleteLink, generateToken, isLinkValid,
+  addLink, disableLink, deleteLink, countLinkRecords, deleteLinkRecords, generateToken, isLinkValid,
   fetchLinksFromSupabase, saveLinks, loadTests, addTestLink, loadTestLinks, deleteTestLink,
   type AttendanceLink, type TestConfig, type TestLink, loadSettings, saveSettings, type Venue,
   ANYWHERE_RADIUS, ANYWHERE_CENTRE, isAnywhereLink,
@@ -755,12 +755,14 @@ function LinkRow({
   records,
   onDisable,
   onDelete,
+  onClear,
   onShowQr,
 }: {
   link: AttendanceLink;
   records: Array<{ fullName: string; matricNumber: string; department: string; level: string; submittedAt: string; linkId?: string }>;
   onDisable: (id: string) => void;
   onDelete: (id: string) => void;
+  onClear: (id: string) => void;
   onShowQr: (link: AttendanceLink) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -834,6 +836,13 @@ function LinkRow({
               <Ban className="h-3.5 w-3.5" /> Disable
             </Button>
           )}
+          <Button
+            size="sm" variant="outline" data-testid="clear-checkins"
+            onClick={() => onClear(link.id)}
+            className="gap-1.5 text-xs text-destructive hover:text-destructive border-destructive/30 hover:border-destructive/50"
+          >
+            <Eraser className="h-3.5 w-3.5" /> Delete check-ins
+          </Button>
           <Button
             size="sm" variant="outline"
             onClick={() => onDelete(link.id)}
@@ -1035,6 +1044,20 @@ function LinksPage() {
     toast.success(`Link "${link?.title ?? ""}" deleted.`);
   }
 
+  async function handleClear(id: string) {
+    const link = links.find((l) => l.id === id);
+    const n = await countLinkRecords(id);
+    if (n === null) { toast.error("Could not reach the database. Check your internet and try again."); return; }
+    if (n === 0) { toast.info("This link has no check-ins to delete."); return; }
+    const name = `${link?.courseCode ?? ""} ${link?.title ?? ""}`.trim();
+    if (!(await askConfirm(`Delete all ${n.toLocaleString()} check-in${n !== 1 ? "s" : ""} made through this link (${name})? The link itself stays. This cannot be undone.`, { okText: `Delete ${n.toLocaleString()}` }))) return;
+    const r = await deleteLinkRecords(id);
+    if (!r.ok) { toast.error("Could not delete the check-ins. Nothing was removed. Try again."); return; }
+    const left = await countLinkRecords(id);
+    if (left) toast.error(`${left.toLocaleString()} check-ins are still there. Try again.`);
+    else toast.success(`Deleted ${n.toLocaleString()} check-in${n !== 1 ? "s" : ""}.`);
+  }
+
   function handleCreated(link: AttendanceLink) {
     setShowForm(false);
     const url = link.linkType === "test" ? buildTestUrl(link.token) : buildAttendUrl(link.token);
@@ -1164,6 +1187,7 @@ function LinksPage() {
                 records={records}
                 onDisable={handleDisable}
                 onDelete={handleDelete}
+                onClear={handleClear}
                 onShowQr={handleShowQr}
               />
             ))}

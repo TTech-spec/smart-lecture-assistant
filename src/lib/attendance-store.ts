@@ -767,6 +767,22 @@ export function deleteLink(id: string) {
   sync(supabase?.from("attendance_links").delete().eq("id", id));
 }
 
+/** Lecturer only: how many check-ins a link has in the database (null when it can't be reached). */
+export async function countLinkRecords(linkId: string): Promise<number | null> {
+  if (!supabase) return null;
+  const { count, error } = await supabase.from("attendance_records").select("id", { count: "exact", head: true }).eq("link_id", linkId);
+  return error ? null : count ?? 0;
+}
+
+/** Lecturer only: delete every check-in made through one link. The link itself stays. */
+export async function deleteLinkRecords(linkId: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (!supabase) return { ok: false, message: "Database not configured." };
+  const { error } = await supabase.from("attendance_records").delete().eq("link_id", linkId);
+  if (error) return { ok: false, message: error.message };
+  saveRecords(loadRecords().filter((r) => r.linkId !== linkId));
+  return { ok: true };
+}
+
 export function getLinkByToken(token: string): AttendanceLink | null {
   return loadLinks().find((l) => l.token === token) || null;
 }
