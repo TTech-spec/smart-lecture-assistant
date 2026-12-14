@@ -1776,14 +1776,24 @@ const STUDENT_LIST_COLUMNS = "matric_number, full_name, department, level, phone
 
 export async function fetchStudents(): Promise<StudentProfile[]> {
   if (!supabase) return [];
-  let { data, error } = await supabase.from("students").select(STUDENT_LIST_COLUMNS).order("created_at", { ascending: false });
-  // A database missing one of the newer columns: fall back to everything
-  if (error && /column|does not exist|schema cache/i.test(error.message)) {
-    ({ data, error } = await supabase.from("students").select("*").order("created_at", { ascending: false }) as never);
-  }
-  if (error) throw new Error(error.message);
+  // The database hands back at most 1,000 rows per request, so read page by page until all are in
+  const PAGE = 1000;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return ((data || []) as any[]).map((row) => ({
+  const all: any[] = [];
+  let cols = STUDENT_LIST_COLUMNS;
+  for (let from = 0; from < 100_000; from += PAGE) {
+    const page = () => supabase!.from("students").select(cols).order("created_at", { ascending: false }).order("matric_number", { ascending: true }).range(from, from + PAGE - 1);
+    let { data, error } = await page();
+    // A database missing one of the newer columns: fall back to everything
+    if (error && cols !== "*" && /column|does not exist|schema cache/i.test(error.message)) {
+      cols = "*";
+      ({ data, error } = await page());
+    }
+    if (error) throw new Error(error.message);
+    all.push(...(data || []));
+    if (!data || data.length < PAGE) break;
+  }
+  return all.map((row) => ({
     matricNumber: row.matric_number, fullName: row.full_name, department: row.department || "",
     level: row.level || "", phone: row.phone || "", gender: (row.gender as Gender) || "other",
     descriptor: [], status: row.status || "active", photo: row.photo, deviceId: row.device_id,
