@@ -15,7 +15,7 @@ export function needsReview(r: AttendanceRecord): boolean {
   const flags = activeFlags(r.customFields, r.linkId);
   const decided = r.customFields?.reviewed;
   if (decided) return false;
-  if (/borrowed_phone|srv_face_no|srv_face_other|same_face_maybe|face_is_other_student|face_mismatch|no_face_check|different_phone|matric_changed|gps_too_still|gps_round|same_spot|on_pin|off_campus_net|loc_far/.test(flags)) return true;
+  if (/borrowed_phone|srv_face_no|srv_face_other|same_face_maybe|face_is_other_student|face_mismatch|no_face_check|matric_changed|gps_too_still|gps_round|same_spot|on_pin|off_campus_net|loc_far/.test(flags)) return true;
   // Unverified: never went through the server checks (and not added by the lecturer)
   return isUnverified(r);
 }

@@ -2313,8 +2313,8 @@ export async function refreshRecordsFromSupabase(): Promise<AttendanceRecord[] |
  * inserts (works when Realtime is on for attendance_records). Calls
  * onNew with records that weren't there before. Returns a stop function.
  */
-/** Flags that put a check-in on the To review list (keep in sync with needsReview) */
-export const REVIEW_FLAGS = ["borrowed_phone", "srv_face_no", "srv_face_other", "same_face_maybe", "face_is_other_student", "face_mismatch", "no_face_check", "different_phone", "matric_changed", "gps_too_still", "gps_round", "same_spot", "on_pin", "off_campus_net", "loc_far"];
+/** Flags that put a check-in on the To review list (keep in sync with needsReview). "different_phone" on its own is shown on the record but does not need review: the face check still runs. */
+export const REVIEW_FLAGS = ["borrowed_phone", "srv_face_no", "srv_face_other", "same_face_maybe", "face_is_other_student", "face_mismatch", "no_face_check", "matric_changed", "gps_too_still", "gps_round", "same_spot", "on_pin", "off_campus_net", "loc_far"];
 
 /**
  * Flagged check-ins straight from the database (any date), merged into the
