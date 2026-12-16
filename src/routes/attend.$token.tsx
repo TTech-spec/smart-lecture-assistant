@@ -17,7 +17,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import {
-  fetchLinkByToken,
+  fetchLinkOrUnknown,
   fetchStudentProfile,
   createHelpRequest,
   getHelpRequest,
@@ -188,10 +188,19 @@ function AttendTokenPage() {
   useEffect(() => { preloadFaceModels(); }, []); // face files download while the student types
   useEffect(() => {
     let cancelled = false;
+    let loadedOnce = false;
+    let retry: ReturnType<typeof setTimeout> | null = null;
 
     async function loadLink() {
-      const l = await fetchLinkByToken(token);
-      if (!cancelled) setLink(l);
+      const l = await fetchLinkOrUnknown(token);
+      if (cancelled) return;
+      if (l === undefined) {
+        // Couldn't check (database busy): keep what's on screen; a first load tries again shortly
+        if (!loadedOnce) retry = setTimeout(loadLink, 8000 + Math.random() * 6000);
+        return;
+      }
+      loadedOnce = true;
+      setLink(l);
     }
 
     loadLink();
@@ -199,6 +208,7 @@ function AttendTokenPage() {
     pollRef.current = setInterval(loadLink, 30_000);
     return () => {
       cancelled = true;
+      if (retry) clearTimeout(retry);
       if (pollRef.current) clearInterval(pollRef.current);
     };
   }, [token]);

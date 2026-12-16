@@ -24,7 +24,18 @@ function makeClient() {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: false,
-      } 
+      },
+      // Database functions are small and quick. Give up after 20 s rather than
+      // leave a request hanging for minutes, which piles up when the database is busy.
+      global: {
+        fetch: (input: RequestInfo | URL, init?: RequestInit) => {
+          const u = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+          if (!init?.signal && u.includes("/rest/v1/rpc/") && typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+            return fetch(input, { ...init, signal: AbortSignal.timeout(20_000) });
+          }
+          return fetch(input, init);
+        },
+      },
     });
     console.log("Supabase client created successfully");
     return client;

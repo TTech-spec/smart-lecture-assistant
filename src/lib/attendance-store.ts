@@ -823,6 +823,17 @@ export function generateToken(): string {
  * Supabase is reachable but the query failed (e.g. migration not yet run).
  */
 export async function fetchLinkByToken(token: string): Promise<AttendanceLink | null> {
+  return (await fetchLinkOrUnknown(token)) ?? null;
+}
+
+/**
+ * Same lookup, but `undefined` means "couldn't check right now" (the database
+ * is busy or down). The check-in page then keeps what it already shows and
+ * asks our own site again later. It must NOT go to the database itself here:
+ * with a thousand pages open, every one of them piling slow requests onto a
+ * struggling database is what keeps it down.
+ */
+export async function fetchLinkOrUnknown(token: string): Promise<AttendanceLink | null | undefined> {
   // Always try localStorage first (covers the lecturer's own device without a round-trip)
   const local = getLinkByToken(token);
 
@@ -837,7 +848,9 @@ export async function fetchLinkByToken(token: string): Promise<AttendanceLink | 
         const body = (await res.json()) as { row?: Record<string, unknown> | null };
         if (body && "row" in body) return body.row ? linkFromDb(body.row as never) : null;
       }
-    } catch { /* fall through to the database */ }
+      // Only a site without this route (404) may ask the database directly
+      if (res.status !== 404) return local ?? undefined;
+    } catch { return local ?? undefined; }
   }
 
   try {
