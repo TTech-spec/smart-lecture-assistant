@@ -125,6 +125,8 @@ function AttendTokenPage() {
   const { token } = Route.useParams();
 
   const [link, setLink]             = useState<AttendanceLink | null | "loading">("loading");
+  // When this phone's turn comes (big classes are let in a group at a time); null = no wait
+  const [turnAt, setTurnAt] = useState<number | null>(null);
   const [form, setForm]             = useState<Form>(empty);
   const [deptManual, setDeptManual] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -190,6 +192,8 @@ function AttendTokenPage() {
     let cancelled = false;
     let loadedOnce = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
+    let entered = false;
+    let turnTimer: ReturnType<typeof setTimeout> | null = null;
 
     async function loadLink() {
       const l = await fetchLinkOrUnknown(token);
@@ -200,6 +204,15 @@ function AttendTokenPage() {
         return;
       }
       loadedOnce = true;
+      // Big classes: phones are let in a group at a time, so they don't all hit the database together
+      const wait = !entered && l && l.isActive ? entryWaitMs(l, getDeviceId()) : 0;
+      if (wait > 0) {
+        setTurnAt(Date.now() + wait);
+        if (!turnTimer) turnTimer = setTimeout(() => { turnTimer = null; entered = true; if (!cancelled) { setTurnAt(null); loadLink(); } }, wait);
+        return;
+      }
+      entered = true;
+      setTurnAt(null);
       setLink(l);
     }
 
@@ -209,6 +222,7 @@ function AttendTokenPage() {
     return () => {
       cancelled = true;
       if (retry) clearTimeout(retry);
+      if (turnTimer) clearTimeout(turnTimer);
       if (pollRef.current) clearInterval(pollRef.current);
     };
   }, [token]);
@@ -650,6 +664,7 @@ function AttendTokenPage() {
 
   // ── Loading ────────────────────────────────────────────────────────────────
   if (link === "loading") {
+    if (turnAt) return <TurnWait at={turnAt} />;
     return (
       <div className="flex min-h-screen items-center justify-center bg-gradient-hero">
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -1437,5 +1452,48 @@ function AddMatricCard({ id, deviceId }: { id: string; deviceId: string }) {
         </button>
       )}
     </NextStep>
+  );
+}
+
+
+// ── Entry in turns ────────────────────────────────────────────────────────────
+// For the first few minutes after a link is created, phones are let in a group
+// at a time (the group comes from the phone and the link, so refreshing doesn't
+// change it). A phone that is waiting asks the database nothing at all.
+const ENTRY_GROUPS = 10;
+const ENTRY_STEP_MS = 30_000;
+
+function entryWaitMs(l: AttendanceLink, deviceId: string): number {
+  if (l.linkType === "test") return 0;
+  const start = new Date(l.createdAt).getTime();
+  if (!Number.isFinite(start)) return 0;
+  const key = deviceId + l.id;
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  const mine = (h % ENTRY_GROUPS) * ENTRY_STEP_MS;
+  const wait = start + mine - Date.now();
+  // A phone whose clock is wrong never waits longer than its own group's delay
+  return Math.max(0, Math.min(wait, mine));
+}
+
+function TurnWait({ at }: { at: number }) {
+  const [left, setLeft] = useState(() => Math.max(0, Math.ceil((at - Date.now()) / 1000)));
+  useEffect(() => {
+    const t = setInterval(() => setLeft(Math.max(0, Math.ceil((at - Date.now()) / 1000))), 1000);
+    return () => clearInterval(t);
+  }, [at]);
+  const mm = Math.floor(left / 60), ss = String(left % 60).padStart(2, "0");
+  return (
+    <div className="min-h-screen bg-gradient-hero" data-testid="turn-wait">
+      <div className="mx-auto max-w-md px-4 py-16 text-center sm:px-6 sm:py-24">
+        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/30">
+          <Loader2 className="h-8 w-8 animate-spin text-emerald-600 dark:text-emerald-400" />
+        </div>
+        <h1 className="mt-6 text-2xl font-bold sm:text-3xl">Your turn is coming</h1>
+        <p className="mt-3 text-muted-foreground">This is a big class, so students are let in a few at a time.</p>
+        <p className="mt-6 text-5xl font-bold tabular-nums" aria-live="polite">{mm}:{ss}</p>
+        <p className="mt-6 text-sm text-muted-foreground">Keep this page open. It opens by itself when it is your turn. Refreshing will not make it faster.</p>
+      </div>
+    </div>
   );
 }
