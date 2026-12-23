@@ -2,4 +2,4 @@
  * Shown in small print on the sign-up and check-in pages so a phone can be
  * checked against the latest release. Bump with each user-facing release.
  */
-export const APP_VERSION = "2026-12-23 · Apple-style design, green menu, Nova voice";
+export const APP_VERSION = "2026-12-23 · New Apple-style setup screen with animations";
