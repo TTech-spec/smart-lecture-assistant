@@ -369,7 +369,7 @@ function Conversation({ file, onBack, onChanged }: { file: string; onBack: () =>
                   <button key={s.id} type="button" aria-pressed={on} onClick={() => move(s.id)}
                     disabled={!!busy || on || s.id === "new"}
                     className={`${SEG_BTN} flex-auto px-2.5 sm:flex-none sm:px-3 ${on ? SEG_ON : s.id === "new" ? "text-muted-foreground" : "text-foreground hover:bg-card/60"}`}>
-                    {doing === s.id && <Loader2 className="h-3.5 w-3.5 animate-spin" />}<span className="truncate">{s.label}</span>
+                    {doing === s.id && <Loader2 className="h-3.5 w-3.5 animate-spin" />}<span className="truncate">{s.id === "in_progress" ? <><span className="sm:hidden">Working</span><span className="max-sm:hidden">{s.label}</span></> : s.label}</span>
                   </button>
                 );
               })}
