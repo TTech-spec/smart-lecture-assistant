@@ -19,6 +19,7 @@ import {
 import { useInstallPrompt } from "@/hooks/use-install-prompt";
 import { IOSInstallHelp } from "@/components/IOSInstallHelp";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
+import { useAdminDark } from "@/lib/admin-theme";
 import { useStore } from "@/hooks/use-store";
 import { isLecturerSignedIn, onLecturerAuthChange, signInLecturer, signOutLecturer, usesSupabaseAuth, sendLecturerPasswordReset, verifyPasswordResetCode, createDeveloperLogin, currentAdminRole, type AdminRole } from "@/lib/lecturer-auth";
 
@@ -247,21 +248,12 @@ function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
   );
 }
 
-const DARK_KEY = "att.admin.dark";
-function loadDark(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    const v = localStorage.getItem(DARK_KEY);
-    return v === "1";
-  } catch { return false; /* private mode */ }
-}
-
 function AdminShell({ onLogout }: { onLogout: () => void }) {
   const [accountOpen, setAccountOpen] = useState(false);
   const [myRole, setMyRole] = useState<AdminRole>("lecturer");
   useEffect(() => { currentAdminRole().then(setMyRole); }, [accountOpen]);
   const [themeId, setThemeId] = useState<ThemeId>(() => loadDashboardTheme());
-  const [dark, setDark] = useState(loadDark);
+  const [dark, toggleDark] = useAdminDark();
   const [wizardOpen, setWizardOpen] = useState(false);
   const { canPromptInstall, isIOS, installed, promptInstall } = useInstallPrompt();
   const [showIOSHelp, setShowIOSHelp] = useState(false);
@@ -274,12 +266,6 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
     html.classList.toggle("dark", dark);
     return () => { html.classList.remove("admin-ui", "dark"); };
   }, [dark]);
-  function toggleDark() {
-    setDark((d) => {
-      try { localStorage.setItem(DARK_KEY, d ? "0" : "1"); } catch { /* private mode */ }
-      return !d;
-    });
-  }
 
   async function handleInstallClick() {
     if (canPromptInstall) {

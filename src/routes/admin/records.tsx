@@ -35,6 +35,8 @@ import { useProfilePhoto } from "@/lib/profile-photos-admin";
 
 export const Route = createFileRoute("/admin/records")({
   head: () => ({ meta: [{ title: "Attendance records — Attendly" }] }),
+  // ?q= fills the search box (used by the search on Home)
+  validateSearch: (s: Record<string, unknown>): { q?: string } => (typeof s.q === "string" && s.q ? { q: s.q.slice(0, 80) } : {}),
   component: RecordsPage,
 });
 
@@ -444,7 +446,8 @@ function RecordsPage() {
   const { records, testSubmissions: storeSubmissions, settings, links, tests } = useStore();
   // Also keep a local copy that we refresh directly from Supabase on mount
   const [localSubmissions, setLocalSubmissions] = useState<TestSubmission[]>(() => loadTestSubmissions());
-  const [matric, setMatric] = useState("");
+  const searchFromLink = Route.useSearch().q;
+  const [matric, setMatric] = useState(searchFromLink ?? "");
   const [dept, setDept] = useState("all");
   const [gender, setGender] = useState("all");
   const [level, setLevel] = useState("all");

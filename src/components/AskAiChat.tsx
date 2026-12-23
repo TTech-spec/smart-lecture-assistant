@@ -41,7 +41,7 @@ function speak(text: string) {
 }
 
 /** Chat with the attendance records (OpenRouter, via the server). */
-export function AskAiChat({ rows, onNavigate }: { rows: AiRow[]; onNavigate?: () => void }) {
+export function AskAiChat({ rows, onNavigate, queued }: { rows: AiRow[]; onNavigate?: () => void; queued?: { q: string; n: number } | null }) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -118,6 +118,16 @@ export function AskAiChat({ rows, onNavigate }: { rows: AiRow[]; onNavigate?: ()
       setBusy(false);
     }
   }
+
+  // A question sent in from a page: ask it once (or leave it in the box while busy)
+  const lastQueued = useRef(0);
+  useEffect(() => {
+    if (!queued || queued.n === lastQueued.current) return;
+    lastQueued.current = queued.n;
+    if (busy) setText(queued.q);
+    else ask(queued.q);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queued]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">

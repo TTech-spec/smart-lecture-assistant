@@ -257,7 +257,11 @@ html.admin-ui.dark .border-red-200:not([class*="dark:border-"]) { border-color: 
     linear-gradient(color-mix(in srgb, var(--color-foreground) 8%, transparent), color-mix(in srgb, var(--color-foreground) 8%, transparent)) border-box;
   animation: run-spin 4s linear infinite;
 }
-@media (prefers-reduced-motion: reduce) { .run-border { animation: none; } }
+@keyframes nova-float { 50% { transform: translateY(-8px); } }
+@keyframes nova-scan { 0%, 100% { transform: translateX(-180%) scaleY(.6); } 50% { transform: translateX(180%) scaleY(1.6); } }
+.nova-float { animation: nova-float 6s ease-in-out infinite; }
+.nova-scan { animation: nova-scan 3.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .run-border, .nova-float, .nova-scan { animation: none; } }
 
 @layer base {
   * {

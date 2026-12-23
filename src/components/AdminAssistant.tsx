@@ -8,6 +8,17 @@ import { AskAiChat, type AiRow } from "@/components/AskAiChat";
 /** Floating "Ask AI" on every admin page: how-to help, fixes, navigation and record questions. */
 export function AdminAssistant() {
   const [open, setOpen] = useState(false);
+  // A question sent from a page (Home's Nova bar and its suggestions)
+  const [queued, setQueued] = useState<{ q: string; n: number } | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const q = String((e as CustomEvent).detail ?? "").trim();
+      setOpen(true);
+      if (q) setQueued((p) => ({ q, n: (p?.n ?? 0) + 1 }));
+    };
+    window.addEventListener("att:ask", on);
+    return () => window.removeEventListener("att:ask", on);
+  }, []);
   const { records } = useStore();
   const rows: AiRow[] = useMemo(() => [...records].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).map((r) => ({
     name: r.fullName, matric: r.matricNumber, dept: r.department, level: r.level, gender: r.gender,
@@ -24,10 +35,10 @@ export function AdminAssistant() {
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} aria-label="Open the AI assistant"
+      <button type="button" onClick={() => setOpen(true)} aria-label="Open Nova, the AI assistant"
         className="fixed bottom-24 right-4 z-40 flex h-14 items-center gap-2 rounded-full bg-[#152033] pl-4 pr-5 font-semibold text-white shadow-[0_10px_30px_rgba(21,32,51,0.35)] transition-transform hover:scale-[1.03] active:scale-95 lg:bottom-6 lg:right-6"
         style={{ marginBottom: "env(safe-area-inset-bottom, 0px)" }}>
-        <Sparkles className="h-5 w-5 text-[#3ddc9f]" /> Ask AI
+        <Sparkles className="h-5 w-5 text-[#3ddc9f]" /> Ask Nova
       </button>
       <AnimatePresence>
         {open && (
@@ -37,12 +48,12 @@ export function AdminAssistant() {
               className="flex h-full w-full max-w-md flex-col gap-4 bg-background p-5 shadow-2xl sm:p-6" style={{ paddingBottom: "max(20px, env(safe-area-inset-bottom, 0px))" }}>
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h2 className="flex items-center gap-2 font-display text-2xl font-bold"><Sparkles className="h-5 w-5 text-primary" /> Attendly AI</h2>
+                  <h2 className="flex items-center gap-2 font-display text-2xl font-bold"><Sparkles className="h-5 w-5 text-primary" /> Nova</h2>
                   <p className="text-[13px] text-muted-foreground">How-to help, fixes, and answers about your records</p>
                 </div>
                 <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="rounded-full p-2 text-muted-foreground hover:bg-secondary hover:text-foreground"><X className="h-5 w-5" /></button>
               </div>
-              <AskAiChat rows={rows} onNavigate={() => setOpen(false)} />
+              <AskAiChat rows={rows} onNavigate={() => setOpen(false)} queued={queued} />
             </motion.aside>
           </motion.div>
         )}
