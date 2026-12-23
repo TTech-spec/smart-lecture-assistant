@@ -97,25 +97,24 @@ function AdminDashboard() {
     <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-5 sm:px-6 sm:pt-7 lg:pb-12">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
-          <p className="text-[13px] text-muted-foreground">Class setup</p>
-          <h1 className="mt-0.5 font-display text-2xl font-semibold tracking-tight sm:text-[28px]">Tests &amp; settings</h1>
+          <p className={SECTION_TITLE}>Class setup</p>
+          <h1 className="mt-1 text-[28px] font-bold leading-tight tracking-[-0.6px] sm:text-[34px]">Tests &amp; settings</h1>
         </div>
-        <div className="inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-xs font-medium sm:text-sm">
-          <span className={`h-2 w-2 rounded-full ${open ? "bg-[color:var(--color-success)]" : "bg-[color:var(--color-warning)]"}`} />
+        <div className="inline-flex h-8 items-center gap-2 rounded-full bg-card px-3 text-sm font-semibold">
+          <span className={`h-2 w-2 rounded-full ${open ? "bg-[#34c759]" : "bg-[#ff9500]"}`} />
           {open ? <span>Form open · {minsLeft === Infinity ? "no limit" : `${minsLeft} min left`}</span> : <span>Form locked</span>}
         </div>
       </div>
 
       {/* Section switcher: one section at a time on every screen size */}
-      <nav aria-label="Sections" className="sticky top-0 z-20 -mx-4 mt-5 bg-[#f6f8f8] px-4 py-2 dark:bg-background sm:-mx-6 sm:px-6">
-        <div role="tablist" className="grid grid-cols-4 gap-1 rounded-2xl border bg-card p-1 sm:inline-grid sm:min-w-[420px]">
-          {TABS.map(({ key, label, icon: Icon }) => {
+      <nav aria-label="Sections" className="sticky top-0 z-20 -mx-4 mt-5 bg-background/90 px-4 py-2 backdrop-blur-md sm:-mx-6 sm:px-6">
+        <div role="tablist" className="grid grid-cols-4 rounded-[10px] bg-[#e3e3e8] p-[2px] dark:bg-[#2c2c2e] sm:inline-grid sm:min-w-[440px]">
+          {TABS.map(({ key, label }) => {
             const active = tab === key;
             return (
               <button key={key} id={`tab-${key}`} role="tab" type="button" aria-selected={active} aria-controls={`panel-${key}`}
                 onClick={() => { setTab(key); if (window.scrollY > 120) window.scrollTo({ top: 0 }); }}
-                className={`flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 text-[13px] font-medium transition-colors sm:px-4 sm:text-sm ${active ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>
-                <Icon className="hidden h-4 w-4 shrink-0 sm:block" />
+                className={`flex h-9 min-w-0 items-center justify-center rounded-lg px-2 text-[13px] font-semibold transition-all sm:px-[18px] sm:text-sm ${active ? "bg-white text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.12)] dark:bg-[#636366]" : "text-foreground/75 hover:text-foreground"}`}>
                 <span className="truncate">{label}</span>
               </button>
             );
@@ -125,7 +124,7 @@ function AdminDashboard() {
 
       <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden={tab !== "settings"} className="mt-4">
         <SettingsCard />
-        <div className="mt-5"><PhotoStorageCard /></div>
+        <div className="mt-6"><PhotoStorageCard /></div>
       </div>
       <div id="panel-tests" role="tabpanel" aria-labelledby="tab-tests" hidden={tab !== "tests"} className="mt-4">
         <TestManager tests={tests} />
@@ -142,20 +141,51 @@ function AdminDashboard() {
 }
 
 // ── Shared pieces ──────────────────────────────────────────────────────────────
-function Card({ children, className = "", id }: { children: React.ReactNode; className?: string; id?: string }) {
-  return <section id={id} className={`min-w-0 rounded-2xl border bg-card p-4 shadow-soft sm:p-5 ${className}`}>{children}</section>;
+/** Text box look used across the page: grey fill, no outline, 44px tall. */
+const INPUT = "h-11 rounded-xl border-0 bg-secondary text-[15px] shadow-none";
+/** Pill button sizing. */
+const PILL = "h-11 rounded-full";
+/** iOS section heading that sits above a grouped card. */
+const SECTION_TITLE = "text-[13px] font-semibold uppercase tracking-[0.4px] text-muted-foreground";
+
+/** iOS grouped card: small grey heading above, white rounded card, optional note below. */
+function Card({ children, className = "", id, title, hint, action, flush }: {
+  children: React.ReactNode; className?: string; id?: string; title?: React.ReactNode; hint?: React.ReactNode; action?: React.ReactNode; flush?: boolean;
+}) {
+  return (
+    <div id={id} className="min-w-0">
+      {(title || action) && (
+        <div className="mb-2 flex min-h-8 items-end justify-between gap-3 px-1">
+          {title && <h2 className={SECTION_TITLE}>{title}</h2>}
+          {action}
+        </div>
+      )}
+      <section className={`min-w-0 overflow-hidden rounded-[20px] bg-card ${flush ? "" : "p-4 sm:p-5"} ${className}`}>{children}</section>
+      {hint && <p className="mt-2 px-1 text-[13px] leading-snug text-muted-foreground">{hint}</p>}
+    </div>
+  );
 }
 
-function CardTitle({ icon: Icon, children, hint, action }: { icon?: typeof MapPin; children: React.ReactNode; hint?: React.ReactNode; action?: React.ReactNode }) {
+/** iOS on/off switch. */
+function Switch({ on, onClick, label, tour }: { on: boolean; onClick: () => void; label: string; tour?: string }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-      <div className="min-w-0">
-        <h2 className="flex items-center gap-2 text-[15px] font-semibold">
-          {Icon && <Icon className="h-4 w-4 shrink-0 text-[color:var(--color-primary)]" />} {children}
-        </h2>
-        {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
-      </div>
-      {action}
+    <button type="button" role="switch" aria-checked={on} aria-label={label} data-tour={tour} onClick={onClick}
+      className={`inline-flex h-[31px] w-[51px] shrink-0 items-center rounded-full p-[2px] transition-colors duration-200 ${on ? "bg-[#34c759]" : "bg-[#e5e5ea] dark:bg-[#39393d]"}`}>
+      <span className={`h-[27px] w-[27px] rounded-full bg-white shadow-[0_2px_4px_rgba(0,0,0,0.2)] transition-transform duration-200 dark:bg-white ${on ? "translate-x-5" : "translate-x-0"}`} />
+    </button>
+  );
+}
+
+/** iOS segmented control. */
+function Segmented({ value, onPick, options, className = "" }: { value: string; onPick: (k: string) => void; options: readonly (readonly [string, string])[]; className?: string }) {
+  return (
+    <div className={`inline-grid auto-cols-fr grid-flow-col rounded-[10px] bg-[#e3e3e8] p-[2px] dark:bg-[#2c2c2e] ${className}`}>
+      {options.map(([k, label]) => (
+        <button key={k} type="button" aria-pressed={value === k} onClick={() => onPick(k)}
+          className={`h-9 min-w-0 truncate rounded-lg px-3 text-[13px] font-semibold transition-all ${value === k ? "bg-white text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.12)] dark:bg-[#636366]" : "text-foreground/75 hover:text-foreground"}`}>
+          {label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -163,9 +193,9 @@ function CardTitle({ icon: Icon, children, hint, action }: { icon?: typeof MapPi
 function Field({ label, hint, children, className = "" }: { label: React.ReactNode; hint?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <div className={`min-w-0 ${className}`}>
-      <Label className="text-sm">{label}</Label>
-      <div className="mt-1">{children}</div>
-      {hint && <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p>}
+      <Label className="text-[13px] font-medium text-muted-foreground">{label}</Label>
+      <div className="mt-1.5">{children}</div>
+      {hint && <p className="mt-1.5 text-[13px] text-muted-foreground">{hint}</p>}
     </div>
   );
 }
@@ -368,235 +398,220 @@ function SettingsCard() {
   const chipList = (items: string[], onRemove: (v: string) => void, empty: string) => (
     <div className="flex flex-wrap gap-1.5">
       {items.map((v) => (
-        <span key={v} className="inline-flex max-w-full items-center gap-1 rounded-full border bg-secondary/60 px-2.5 py-1 text-xs font-medium">
+        <span key={v} className="inline-flex h-9 max-w-full items-center gap-1 rounded-full bg-secondary pl-3 text-[13px] font-semibold">
           <span className="truncate">{v}</span>
-          <button type="button" onClick={() => onRemove(v)} aria-label={`Remove ${v}`} className="ml-0.5 shrink-0 text-muted-foreground transition-colors hover:text-destructive">
-            <X className="h-3 w-3" />
+          <button type="button" onClick={() => onRemove(v)} aria-label={`Remove ${v}`} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-destructive">
+            <X className="h-3.5 w-3.5" />
           </button>
         </span>
       ))}
-      {items.length === 0 && <p className="text-xs text-muted-foreground">{empty}</p>}
+      {items.length === 0 && <p className="text-[13px] text-muted-foreground">{empty}</p>}
     </div>
   );
 
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-12">
+    <div className="grid items-start gap-6 lg:grid-cols-12">
       {/* ── Left: where the class is ─────────────────────────────────────── */}
-      <div className="grid min-w-0 content-start gap-5 lg:col-span-5">
-        <Card>
-          <CardTitle icon={MapPin} hint="Students must be within the allowed radius of this pin.">Class location</CardTitle>
-          <div className="mt-4 overflow-hidden rounded-xl border">
-            {pinned ? (
-              <>
-                <ClientMap lat={draft.classLat as number} lng={draft.classLng as number} radius={draft.radiusMeters ?? 100} />
-                <a href={`https://www.google.com/maps/search/?api=1&query=${draft.classLat},${draft.classLng}`} target="_blank" rel="noopener noreferrer"
-                  className="block bg-background px-3 py-2 text-xs font-medium text-[color:var(--color-primary)] hover:underline">
-                  Open in Google Maps ↗
-                </a>
-              </>
-            ) : (
-              <div className="flex h-40 items-center justify-center bg-secondary/40 px-4 text-center text-xs text-muted-foreground">
-                No pin yet. Auto-detect in the hall, or paste coordinates below.
+      <div className="grid min-w-0 content-start gap-6 lg:col-span-5">
+        <Card title="Class location" flush
+          hint={<>Students must be within the allowed distance of this pin. Best from a <strong className="font-semibold text-foreground">phone</strong> while standing in the hall. A rough reading is not saved.</>}>
+          {pinned ? (
+            <ClientMap lat={draft.classLat as number} lng={draft.classLng as number} radius={draft.radiusMeters ?? 100} />
+          ) : (
+            <div className="flex h-[200px] items-center justify-center bg-[#e8ede9] px-6 dark:bg-[#2c2c2e]">
+              <div className="flex flex-col items-center gap-3 text-center">
+                <span aria-hidden="true" className="flex h-[88px] w-[88px] items-center justify-center rounded-full border-2 border-[#34c759] bg-[#34c759]/15">
+                  <MapPin className="h-7 w-7 text-[color:var(--panel-ink)]" />
+                </span>
+                <span className="text-[13px] text-muted-foreground">No pin yet. Auto-detect in the hall, or paste coordinates below.</span>
               </div>
-            )}
+            </div>
+          )}
+          <button data-tour="auto-detect" type="button" onClick={pinHere} disabled={pinning}
+            className="flex min-h-12 w-full items-center gap-2.5 border-b border-border px-4 py-3 text-left text-[15px] font-semibold text-[color:var(--panel-ink)] transition-colors hover:bg-secondary/60 disabled:opacity-60">
+            {pinning ? <><Loader2 className="h-[17px] w-[17px] shrink-0 animate-spin" /> Checking your location… about 15 seconds</> : <><MapPin className="h-[17px] w-[17px] shrink-0" /> Auto-detect my location</>}
+          </button>
+          {pinned && (
+            <a href={`https://www.google.com/maps/search/?api=1&query=${draft.classLat},${draft.classLng}`} target="_blank" rel="noopener noreferrer"
+              className="flex min-h-11 items-center justify-between gap-3 border-b border-border px-4 text-[15px] transition-colors hover:bg-secondary/60">
+              <span>Open in Google Maps</span><ChevronRight className="h-4 w-4 shrink-0 text-[#c7c7cc] dark:text-[#5a5a5e]" />
+            </a>
+          )}
+          <div className="p-4">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Latitude">
+                <Input type="number" step="any" inputMode="decimal" placeholder="e.g. 7.7161" value={draft.classLat ?? ""}
+                  onChange={(e) => { const v = parseFloat(e.target.value); update("classLat", isNaN(v) ? null : v); }} className={`${INPUT} font-mono text-[13px]`} />
+              </Field>
+              <Field label="Longitude">
+                <Input type="number" step="any" inputMode="decimal" placeholder="e.g. 5.2522" value={draft.classLng ?? ""}
+                  onChange={(e) => { const v = parseFloat(e.target.value); update("classLng", isNaN(v) ? null : v); }} className={`${INPUT} font-mono text-[13px]`} />
+              </Field>
+            </div>
+            <p className="mt-2 text-[13px] text-muted-foreground">Or paste the coordinates from Google Maps, then Save settings.</p>
           </div>
-          <Button data-tour="auto-detect" onClick={pinHere} disabled={pinning} className="mt-3 w-full">
-            {pinning ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Checking your location… about 15 seconds</> : <><MapPin className="mr-2 h-4 w-4" /> Auto-detect my location</>}
-          </Button>
-          <p className="mt-2 text-xs text-muted-foreground">
-            Best from a <strong>phone</strong> while standing in the hall. A rough reading is not saved.
-          </p>
-          <div className="mt-4 grid grid-cols-2 gap-3">
-            <Field label="Latitude">
-              <Input type="number" step="any" inputMode="decimal" placeholder="e.g. 7.7161" value={draft.classLat ?? ""}
-                onChange={(e) => { const v = parseFloat(e.target.value); update("classLat", isNaN(v) ? null : v); }} className="h-9 font-mono text-xs" />
-            </Field>
-            <Field label="Longitude">
-              <Input type="number" step="any" inputMode="decimal" placeholder="e.g. 5.2522" value={draft.classLng ?? ""}
-                onChange={(e) => { const v = parseFloat(e.target.value); update("classLng", isNaN(v) ? null : v); }} className="h-9 font-mono text-xs" />
-            </Field>
-          </div>
-          <p className="mt-1.5 text-xs text-muted-foreground">Or paste the coordinates from Google Maps, then Save settings.</p>
         </Card>
 
-        <Card>
-          <CardTitle icon={ListChecks}>Distance &amp; network</CardTitle>
-          <div className="mt-4 grid gap-4">
-            <Field label="Allowed radius (metres)" className="[&_p]:mt-1" >
-              <div data-tour="radius">
-                <Input type="number" min={100} max={5000} inputMode="numeric" value={draft.radiusMeters || ""}
-                  onChange={(e) => update("radiusMeters", Math.max(0, Number(e.target.value) || 0))}
-                  onBlur={() => update("radiusMeters", Math.max(100, draft.radiusMeters || 0))} className="h-9" />
-                <RadiusHint meters={draft.radiusMeters} />
+        <Card title="Distance & network">
+          <div className="grid gap-5">
+            <div data-tour="radius">
+              <div className="flex items-center justify-between gap-3 text-[15px]">
+                <Label htmlFor="radius-m" className="text-[15px] font-normal">Allowed distance</Label>
+                <span className="font-semibold">{draft.radiusMeters || 0} m</span>
               </div>
-            </Field>
+              <Input id="radius-m" type="number" min={100} max={5000} inputMode="numeric" value={draft.radiusMeters || ""}
+                onChange={(e) => update("radiusMeters", Math.max(0, Number(e.target.value) || 0))}
+                onBlur={() => update("radiusMeters", Math.max(100, draft.radiusMeters || 0))} className={`mt-2 ${INPUT}`} />
+              <RadiusHint meters={draft.radiusMeters} />
+            </div>
             <Field label={<span className="inline-flex items-center gap-1.5"><Wifi className="h-3.5 w-3.5" /> Campus internet addresses <span className="font-normal text-muted-foreground">(optional)</span></span>}
               hint='Check-ins from other networks are flagged for review, not blocked. Ask your IT unit for the campus Wi-Fi range, or copy the start of the "Network" address shown on flagged check-ins. Leave empty to turn this off.'>
-              <Input value={draft.campusIpPrefixes ?? ""} onChange={(e) => update("campusIpPrefixes", e.target.value.replace(/[^0-9a-fA-F.:, ]/g, ""))} placeholder="e.g. 102.89., 41.58.10." className="h-9 font-mono text-xs" />
+              <Input value={draft.campusIpPrefixes ?? ""} onChange={(e) => update("campusIpPrefixes", e.target.value.replace(/[^0-9a-fA-F.:, ]/g, ""))} placeholder="e.g. 102.89., 41.58.10." className={`${INPUT} font-mono text-[13px]`} />
             </Field>
           </div>
         </Card>
       </div>
 
       {/* ── Right: what the class is and how the form behaves ───────────── */}
-      <div className="grid min-w-0 content-start gap-5 lg:col-span-7">
-        <Card>
-          <CardTitle icon={GraduationCap}>Class details</CardTitle>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+      <div className="grid min-w-0 content-start gap-6 lg:col-span-7">
+        <Card title="Class">
+          <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Course code">
-              <Input value={draft.courseCode ?? ""} onChange={(e) => update("courseCode", e.target.value)} placeholder="CSC 401" className="h-9" />
+              <Input value={draft.courseCode ?? ""} onChange={(e) => update("courseCode", e.target.value)} placeholder="CSC 401" className={INPUT} />
             </Field>
             <Field label="Level">
-              <Input value={draft.level ?? ""} onChange={(e) => update("level", e.target.value)} placeholder="400" list="level-options" inputMode="numeric" className="h-9" />
+              <Input value={draft.level ?? ""} onChange={(e) => update("level", e.target.value)} placeholder="400" list="level-options" inputMode="numeric" className={INPUT} />
               <datalist id="level-options">
                 {["100", "200", "300", "400", "500", "600"].map((l) => <option key={l} value={l} />)}
               </datalist>
             </Field>
             <Field label="Topic" className="sm:col-span-2">
-              <Input value={draft.topic ?? ""} onChange={(e) => update("topic", e.target.value)} placeholder="Distributed Systems" className="h-9" />
+              <Input value={draft.topic ?? ""} onChange={(e) => update("topic", e.target.value)} placeholder="Distributed Systems" className={INPUT} />
             </Field>
             <Field label={<span className="inline-flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" /> Form open for (minutes)</span>} hint="0 means no time limit.">
-              <Input type="number" min={0} max={720} inputMode="numeric" value={draft.windowMinutes ?? 15} onChange={(e) => update("windowMinutes", Math.max(0, Number(e.target.value) || 0))} className="h-9" />
+              <Input type="number" min={0} max={720} inputMode="numeric" value={draft.windowMinutes ?? 15} onChange={(e) => update("windowMinutes", Math.max(0, Number(e.target.value) || 0))} className={INPUT} />
             </Field>
-            <button type="button" onClick={() => update("levelRestricted", !draft.levelRestricted)} aria-pressed={Boolean(draft.levelRestricted)}
-              className={`flex items-start gap-3 rounded-xl border p-3 text-left transition-colors sm:self-end ${draft.levelRestricted ? "border-primary/40 bg-primary/5" : "border-dashed bg-secondary/40"}`}>
-              <span className={`mt-0.5 flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${draft.levelRestricted ? "bg-primary" : "bg-muted-foreground/30"}`}>
-                <span className={`mx-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform duration-200 ${draft.levelRestricted ? "translate-x-4" : "translate-x-0"}`} />
+            <div className="flex items-center gap-3 rounded-xl bg-secondary px-3 py-2.5 sm:self-start sm:mt-[22px]">
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] leading-tight">Only {draft.level ? `${draft.level} Level` : "the chosen level"} can sign</span>
+                <span className="mt-0.5 block text-[13px] text-muted-foreground">{draft.levelRestricted ? "Other levels are blocked." : "Off: every level can submit."}</span>
               </span>
-              <span className="min-w-0">
-                <span className="block text-sm font-medium leading-tight">Only {draft.level ? `${draft.level} Level` : "the chosen level"} can sign</span>
-                <span className="mt-0.5 block text-xs text-muted-foreground">{draft.levelRestricted ? "Other levels are blocked." : "Off: every level can submit."}</span>
-              </span>
-            </button>
+              <Switch on={Boolean(draft.levelRestricted)} onClick={() => update("levelRestricted", !draft.levelRestricted)} label="Only the chosen level can sign" />
+            </div>
           </div>
         </Card>
 
-        <div className="grid gap-5 md:grid-cols-2">
-          <Card>
-            <CardTitle icon={ClipboardList}
-              action={!addingField && (
-                <button data-tour="custom-fields" type="button" onClick={() => setAddingField(true)} className="inline-flex items-center gap-1 text-xs font-medium text-[color:var(--color-primary)] hover:underline">
-                  <Plus className="h-3 w-3" /> Add field
-                </button>
-              )}>
-              Extra sign-in fields
-            </CardTitle>
-            <div className="mt-3 space-y-1.5">
+        <div className="grid gap-6 md:grid-cols-2">
+          <Card title="Extra sign-in fields"
+            action={!addingField && (
+              <button data-tour="custom-fields" type="button" onClick={() => setAddingField(true)} className="inline-flex min-h-8 items-center gap-1 text-[13px] font-semibold text-[color:var(--panel-ink)] hover:underline">
+                <Plus className="h-3.5 w-3.5" /> Add field
+              </button>
+            )}>
+            <div className="space-y-2">
               {(draft.customFields || []).map((field) => (
-                <div key={field.id} className="flex items-center gap-2 rounded-lg border bg-secondary/60 px-3 py-2">
-                  <span className="min-w-0 flex-1 truncate text-sm">{field.label}</span>
-                  {field.required && <span className="shrink-0 text-xs text-muted-foreground">required</span>}
-                  <button type="button" onClick={() => removeCustomField(field.id)} aria-label={`Remove ${field.label}`} className="shrink-0 text-muted-foreground transition-colors hover:text-destructive">
-                    <X className="h-3.5 w-3.5" />
+                <div key={field.id} className="flex min-h-11 items-center gap-2 rounded-xl bg-secondary pl-3 pr-1">
+                  <span className="min-w-0 flex-1 truncate text-[15px]">{field.label}</span>
+                  {field.required && <span className="shrink-0 text-[13px] text-muted-foreground">required</span>}
+                  <button type="button" onClick={() => removeCustomField(field.id)} aria-label={`Remove ${field.label}`} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-destructive">
+                    <X className="h-4 w-4" />
                   </button>
                 </div>
               ))}
               {(draft.customFields || []).length === 0 && !addingField && (
-                <p className="text-xs text-muted-foreground">Questions students must answer when signing in, e.g. Faculty or State of origin.</p>
+                <p className="text-[13px] text-muted-foreground">Questions students must answer when signing in, e.g. Faculty or State of origin.</p>
               )}
             </div>
             {addingField && (
-              <div className="mt-3 space-y-2 rounded-xl border bg-secondary/40 p-3">
-                <Input value={newFieldLabel} onChange={(e) => setNewFieldLabel(e.target.value)} placeholder="Field label (e.g. Faculty)" className="h-9 text-sm" autoFocus />
-                <Input value={newFieldPlaceholder} onChange={(e) => setNewFieldPlaceholder(e.target.value)} placeholder="Hint (e.g. Science)" className="h-9 text-sm" />
-                <label className="flex cursor-pointer items-center gap-2 text-sm">
-                  <input type="checkbox" checked={newFieldRequired} onChange={(e) => setNewFieldRequired(e.target.checked)} className="rounded" /> Required
+              <div className="mt-3 space-y-2 rounded-2xl bg-secondary p-3">
+                <Input value={newFieldLabel} onChange={(e) => setNewFieldLabel(e.target.value)} placeholder="Field label (e.g. Faculty)" className={`${INPUT} bg-card`} autoFocus />
+                <Input value={newFieldPlaceholder} onChange={(e) => setNewFieldPlaceholder(e.target.value)} placeholder="Hint (e.g. Science)" className={`${INPUT} bg-card`} />
+                <label className="flex min-h-10 cursor-pointer items-center gap-2 text-[15px]">
+                  <input type="checkbox" checked={newFieldRequired} onChange={(e) => setNewFieldRequired(e.target.checked)} className="h-4 w-4 rounded accent-[#34c759]" /> Required
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  <Button size="sm" onClick={addCustomField}>Add</Button>
-                  <Button size="sm" variant="outline" onClick={() => { setAddingField(false); setNewFieldLabel(""); setNewFieldPlaceholder(""); setNewFieldRequired(false); }}>Cancel</Button>
+                  <Button onClick={addCustomField} className={PILL}>Add</Button>
+                  <Button variant="outline" onClick={() => { setAddingField(false); setNewFieldLabel(""); setNewFieldPlaceholder(""); setNewFieldRequired(false); }} className={PILL}>Cancel</Button>
                 </div>
               </div>
             )}
           </Card>
 
-          <Card>
-            <CardTitle icon={KeyRound}
-              action={
-                <button data-tour="class-code-toggle" type="button" aria-pressed={Boolean(draft.classCodeEnabled)}
-                  onClick={() => {
-                    const next = { ...draft, classCodeEnabled: !draft.classCodeEnabled };
-                    if (!draft.classCode) next.classCode = newClassCode(draft.classCodeFormat);
-                    persist(next);
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${draft.classCodeEnabled ? "bg-[#e7f8f1] text-[#0b6b4f] dark:bg-emerald-900/30 dark:text-emerald-300" : "bg-secondary text-muted-foreground"}`}>
-                  {draft.classCodeEnabled ? <><ToggleRight className="h-4 w-4" /> Active</> : <><ToggleLeft className="h-4 w-4" /> Off</>}
-                </button>
-              }>
-              Class code
-            </CardTitle>
+          <Card title="Class code"
+            action={
+              <Switch tour="class-code-toggle" on={Boolean(draft.classCodeEnabled)} label="Class code"
+                onClick={() => {
+                  const next = { ...draft, classCodeEnabled: !draft.classCodeEnabled };
+                  if (!draft.classCode) next.classCode = newClassCode(draft.classCodeFormat);
+                  persist(next);
+                }} />
+            }>
             {draft.classCodeEnabled ? (
-              <div className="mt-3 space-y-3">
-                <div className="grid grid-cols-2 gap-2">
-                  {([["numbers", "Numbers", Hash], ["id", "ID format", KeyRound]] as const).map(([k, label, Icon]) => (
-                    <button key={k} type="button" onClick={() => persist({ ...draft, classCodeFormat: k, classCode: newClassCode(k) })}
-                      className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors ${draft.classCodeFormat === k ? "border-[color:var(--color-primary)] bg-[color:var(--color-primary)] text-primary-foreground" : "bg-card text-muted-foreground hover:border-[color:var(--color-primary)]"}`}>
-                      <Icon className="h-3 w-3" /> {label}
-                    </button>
-                  ))}
-                </div>
+              <div className="space-y-3">
+                <Segmented value={draft.classCodeFormat ?? ""} onPick={(k) => persist({ ...draft, classCodeFormat: k as AdminSettings["classCodeFormat"], classCode: newClassCode(k as AdminSettings["classCodeFormat"]) })}
+                  options={[["numbers", "Numbers"], ["id", "ID format"]]} className="w-full" />
                 <div className="flex items-center gap-2">
-                  <div className="min-w-0 flex-1 truncate rounded-lg border bg-secondary/60 px-3 py-2 text-center font-mono text-lg font-bold tracking-widest text-[color:var(--color-primary)]">
+                  <div className="min-w-0 flex-1 truncate rounded-xl bg-secondary px-3 py-2 text-center font-mono text-lg font-bold tracking-widest text-[color:var(--panel-ink)]">
                     {draft.classCode || "—"}
                   </div>
                   <button type="button" title="Generate new code" aria-label="Generate new code" onClick={() => persist({ ...draft, classCode: newClassCode(draft.classCodeFormat) })}
-                    className="rounded-lg border bg-card p-2.5 transition-colors hover:bg-secondary">
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-secondary transition-colors hover:bg-secondary/70">
                     <RefreshCw className="h-4 w-4 text-muted-foreground" />
                   </button>
                 </div>
-                <p className="text-xs text-muted-foreground">Students of any level get a unique code tied to their matric number.</p>
+                <p className="text-[13px] text-muted-foreground">Students of any level get a unique code tied to their matric number.</p>
               </div>
             ) : (
-              <p className="mt-3 text-xs text-muted-foreground">Give each student a personal code to sign in with. Switch on to generate one.</p>
+              <p className="text-[13px] text-muted-foreground">Give each student a personal code to sign in with. Switch on to generate one.</p>
             )}
           </Card>
         </div>
 
-        <div className="grid gap-5 md:grid-cols-2">
-          <Card>
-            <CardTitle icon={GraduationCap}>My courses</CardTitle>
-            <div className="mt-3">{chipList(draft.courses || [], removeCourse, "No courses yet.")}</div>
+        <div className="grid gap-6 md:grid-cols-2">
+          <Card title="My courses">
+            {chipList(draft.courses || [], removeCourse, "No courses yet.")}
             <div className="mt-3 flex gap-2">
-              <Input value={newCourse} onChange={(e) => setNewCourse(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCourse(); } }} placeholder="e.g. PSY104" className="h-9 text-sm" />
-              <Button type="button" size="sm" onClick={addCourse} className="h-9 shrink-0" aria-label="Add course"><Plus className="h-3.5 w-3.5" /></Button>
+              <Input value={newCourse} onChange={(e) => setNewCourse(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCourse(); } }} placeholder="e.g. PSY104" className={INPUT} />
+              <Button type="button" onClick={addCourse} className="h-11 w-11 shrink-0 rounded-full p-0" aria-label="Add course"><Plus className="h-4 w-4" /></Button>
             </div>
           </Card>
-          <Card>
-            <CardTitle icon={ClipboardList}>My departments</CardTitle>
-            <div className="mt-3">{chipList(draft.departments || [], removeDepartment, "No departments yet.")}</div>
+          <Card title="My departments">
+            {chipList(draft.departments || [], removeDepartment, "No departments yet.")}
             <div className="mt-3 flex gap-2">
-              <Input value={newDepartment} onChange={(e) => setNewDepartment(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addDepartment(); } }} placeholder="e.g. Economics" className="h-9 text-sm" />
-              <Button type="button" size="sm" onClick={addDepartment} className="h-9 shrink-0" aria-label="Add department"><Plus className="h-3.5 w-3.5" /></Button>
+              <Input value={newDepartment} onChange={(e) => setNewDepartment(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addDepartment(); } }} placeholder="e.g. Economics" className={INPUT} />
+              <Button type="button" onClick={addDepartment} className="h-11 w-11 shrink-0 rounded-full p-0" aria-label="Add department"><Plus className="h-4 w-4" /></Button>
             </div>
           </Card>
         </div>
 
-        <button data-tour="account-card" type="button" onClick={() => setAccountOpen(true)}
-          className="flex w-full items-center gap-3 rounded-2xl border bg-card p-4 text-left shadow-soft transition-colors hover:bg-secondary/40">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><KeyRound className="h-4 w-4" /></span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold">Your account</span>
-            <span className="block truncate text-xs text-muted-foreground">Change sign-in email or password</span>
-          </span>
-          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-        </button>
+        <Card title="Account" flush>
+          <button data-tour="account-card" type="button" onClick={() => setAccountOpen(true)}
+            className="flex min-h-[52px] w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-secondary/60">
+            <Lock className="h-[18px] w-[18px] shrink-0 text-[#8e8e93]" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px]">Email &amp; password</span>
+              <span className="block truncate text-[13px] text-muted-foreground">Change sign-in email or password</span>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-[#c7c7cc] dark:text-[#5a5a5e]" />
+          </button>
+        </Card>
         {accountOpen && <AccountSettings onClose={() => setAccountOpen(false)} />}
       </div>
 
       {/* ── Action bar: always within reach ─────────────────────────────── */}
       <div className="sticky bottom-[calc(88px+env(safe-area-inset-bottom))] z-10 sm:mr-[7.5rem] lg:bottom-3 lg:col-span-12">{/* right margin keeps clear of the floating Ask AI button */}
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border bg-card/95 p-2.5 shadow-lg backdrop-blur-sm supports-[backdrop-filter]:bg-card/90">
-          <p className="hidden min-w-0 flex-1 truncate pl-2 text-xs text-muted-foreground sm:block">
-            {hasChanges ? <span className="font-medium text-amber-700 dark:text-amber-400">Unsaved changes</span> : (draft.sessionOpenCount || 0) > 0 ? `Form opened ${draft.sessionOpenCount} time${draft.sessionOpenCount !== 1 ? "s" : ""} in total` : "All changes saved"}
+        <div className="flex flex-wrap items-center gap-2 rounded-[20px] bg-card/95 p-2.5 shadow-[0_8px_30px_rgba(0,0,0,0.12)] backdrop-blur-md supports-[backdrop-filter]:bg-card/85">
+          <p className="hidden min-w-0 flex-1 truncate pl-2 text-[13px] text-muted-foreground sm:block">
+            {hasChanges ? <span className="font-semibold text-[#c93400] dark:text-[#ff9f0a]">Unsaved changes</span> : (draft.sessionOpenCount || 0) > 0 ? `Form opened ${draft.sessionOpenCount} time${draft.sessionOpenCount !== 1 ? "s" : ""} in total` : "All changes saved"}
           </p>
-          <div className="grid w-full grid-cols-3 gap-2 sm:w-auto sm:flex">
-            <Button data-tour="save-settings" onClick={save} variant={hasChanges ? "default" : "secondary"} className="min-w-0 px-2 text-xs sm:px-4 sm:text-sm">
+          <div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto">
+            <Button data-tour="save-settings" onClick={save} variant={hasChanges ? "default" : "secondary"} className={`${PILL} min-w-0 px-2 text-[13px] sm:px-5 sm:text-sm`}>
               <span className="truncate">Save settings</span>
             </Button>
-            <Button data-tour="open-form" onClick={openWindow} variant={hasChanges ? "secondary" : "default"} className="min-w-0 px-2 text-xs sm:px-4 sm:text-sm">
+            <Button data-tour="open-form" onClick={openWindow} variant={hasChanges ? "secondary" : "default"} className={`${PILL} min-w-0 px-2 text-[13px] sm:px-5 sm:text-sm`}>
               <Unlock className="mr-1.5 hidden h-4 w-4 shrink-0 sm:block" /><span className="truncate">Open form</span>
             </Button>
-            <Button data-tour="lock-form" onClick={closeWindow} variant="outline" className="min-w-0 px-2 text-xs sm:px-4 sm:text-sm">
+            <Button data-tour="lock-form" onClick={closeWindow} variant="outline" className={`${PILL} min-w-0 px-2 text-[13px] sm:px-5 sm:text-sm`}>
               <Lock className="mr-1.5 hidden h-4 w-4 shrink-0 sm:block" /><span className="truncate">Lock form</span>
             </Button>
           </div>
@@ -619,14 +634,12 @@ function StatsRow({ records, allRecords, settings }: { records: AttendanceRecord
   return (
     <div className="grid grid-cols-2 items-start gap-3 md:grid-cols-4">
       {cards.map((c) => (
-        <div key={c.label} className="rounded-2xl border bg-card p-3 shadow-soft sm:p-5">
-          <div className="flex items-start justify-between gap-1">
-            <p className="text-[11px] sm:text-xs leading-tight text-muted-foreground">{c.label}</p>
-            <div className="flex h-7 w-7 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-primary text-primary-foreground">
-              <c.icon className="h-3 w-3 sm:h-4 sm:w-4" />
-            </div>
+        <div key={c.label} className="rounded-[20px] bg-card px-4 py-4 sm:px-[18px]">
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-[13px] font-semibold leading-tight text-muted-foreground">{c.label}</p>
+            <c.icon className="h-[18px] w-[18px] shrink-0 text-[#8e8e93]" />
           </div>
-          <p className="mt-2 text-2xl sm:text-3xl font-semibold leading-none">{c.value}</p>
+          <p className="mt-2 text-[28px] font-bold leading-none tracking-tight">{c.value}</p>
         </div>
       ))}
     </div>
@@ -696,16 +709,16 @@ function EarningsDisplay() {
   }
 
   return (
-    <section className="rounded-2xl border bg-card p-4 shadow-soft sm:p-6">
+    <section className="rounded-[20px] bg-card p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 data-tour="earnings" className="flex items-center gap-2 text-lg font-semibold">Earnings from materials</h2>
-        <div className="flex flex-wrap gap-1">
-          <Button variant="ghost" size="sm" onClick={load}>Refresh</Button>
-          <Button variant="outline" size="sm" onClick={runCheck} disabled={checking}>{checking ? <Loader2 className="h-4 w-4 animate-spin" /> : "Check payment setup"}</Button>
+        <h2 data-tour="earnings" className="text-[17px] font-semibold">Earnings from materials</h2>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={load} className="h-10 rounded-full px-4">Refresh</Button>
+          <Button variant="outline" onClick={runCheck} disabled={checking} className="h-10 rounded-full px-4">{checking ? <Loader2 className="h-4 w-4 animate-spin" /> : "Check payment setup"}</Button>
         </div>
       </div>
       {check && (
-        <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800/40 dark:bg-amber-900/20 dark:text-amber-200">
+        <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800/40 dark:bg-amber-900/20 dark:text-amber-200">
           <p className="font-semibold">Payment setup</p>
           <ul className="mt-1 list-disc pl-4">{check.lines.map((l) => <li key={l}>{l}</li>)}</ul>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -718,30 +731,30 @@ function EarningsDisplay() {
         </div>
       )}
       {error ? (
-        <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">{error}</p>
+        <p className="mt-3 rounded-2xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">{error}</p>
       ) : !summary ? (
         <p className="mt-3 text-sm text-muted-foreground">Loading…</p>
       ) : (
         <>
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <div className="rounded-xl bg-secondary/60 p-3"><p className="text-xs text-muted-foreground">Total earned</p><p className="mt-1 text-xl font-semibold">₦{summary.earned.toLocaleString()}</p></div>
-            <div className="rounded-xl bg-secondary/60 p-3"><p className="text-xs text-muted-foreground">Sales</p><p className="mt-1 text-xl font-semibold">{summary.salesCount}</p></div>
-            <div className="rounded-xl bg-secondary/60 p-3"><p className="text-xs text-muted-foreground">Still owed to you</p><p className="mt-1 text-xl font-semibold">₦{summary.owed.toLocaleString()}</p></div>
+            <div className="rounded-2xl bg-secondary px-4 py-3"><p className="text-[13px] font-semibold text-muted-foreground">Total earned</p><p className="mt-1.5 text-[24px] font-bold leading-none">₦{summary.earned.toLocaleString()}</p></div>
+            <div className="rounded-2xl bg-secondary px-4 py-3"><p className="text-[13px] font-semibold text-muted-foreground">Sales</p><p className="mt-1.5 text-[24px] font-bold leading-none">{summary.salesCount}</p></div>
+            <div className="rounded-2xl bg-secondary px-4 py-3"><p className="text-[13px] font-semibold text-muted-foreground">Still owed to you</p><p className="mt-1.5 text-[24px] font-bold leading-none">₦{summary.owed.toLocaleString()}</p></div>
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
             Each sale is paid automatically to the bank account saved on that material. If a transfer fails, it shows here as owed.
           </p>
           {summary.owed > 0 && (
-            <Button data-tour="payout" className="mt-3" onClick={payNow} disabled={paying}>
+            <Button data-tour="payout" className="mt-3 h-11 rounded-full px-5" onClick={payNow} disabled={paying}>
               {paying ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null} Pay out ₦{summary.owed.toLocaleString()} now
             </Button>
           )}
           {summary.payouts.length > 0 && (
             <div className="mt-5">
-              <p className="text-xs font-semibold text-muted-foreground">Recent transfers</p>
-              <div className="mt-2 divide-y rounded-xl border">
+              <p className={`${SECTION_TITLE} px-1`}>Recent transfers</p>
+              <div className="mt-2 divide-y divide-border rounded-2xl bg-secondary">
                 {summary.payouts.map((p, i) => (
-                  <div key={i} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-3 py-2 text-sm">
+                  <div key={i} className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-4 py-2.5 text-[15px]">
                     <span className="text-muted-foreground">{new Date(p.created_at as string).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · {p.kind === "platform" ? "Platform fee" : "To lecturer"} {p.account_number ?? ""}</span>
                     <span className={p.status === "sent" ? "font-medium" : "font-medium text-red-600"}>₦{Number(p.amount).toLocaleString()} {p.status === "sent" ? "" : "· failed"}</span>
                     {p.status !== "sent" && p.message ? <span className="w-full text-xs text-red-600">Reason from Flutterwave: {String(p.message).slice(0, 160)}</span> : null}
@@ -770,40 +783,40 @@ function SessionsPanel({ sessions, records, settings }: { sessions: AttendanceSe
   }
 
   return (
-    <div className="rounded-2xl border bg-card shadow-soft">
-      <div className="border-b p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 text-lg font-semibold">
-            <ClipboardList className="h-5 w-5 text-[color:var(--color-primary)]" /> Session history
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">{sorted.length} form open event{sorted.length !== 1 ? "s" : ""}</p>
+    <div className="overflow-hidden rounded-[20px] bg-card">
+      <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-secondary"><History className="h-[19px] w-[19px] text-[#3a3a3c] dark:text-[#d1d1d6]" /></span>
+          <div className="min-w-0">
+          <h2 className="text-[17px] font-semibold">Session history</h2>
+          <p className="text-[13px] text-muted-foreground">{sorted.length} form open event{sorted.length !== 1 ? "s" : ""}</p>
+          </div>
         </div>
         {sorted.length > 0 && (
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
             onClick={handleClearSessions}
-            className="text-destructive hover:text-destructive w-full sm:w-auto"
+            className="h-10 w-full rounded-full px-4 text-[#d70015] hover:text-[#d70015] dark:text-[#ff453a] dark:hover:text-[#ff453a] sm:w-auto"
           >
             <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Clear All
           </Button>
         )}
       </div>
       {sorted.length === 0 ? (
-        <p className="px-5 py-8 text-center text-sm text-muted-foreground">No sessions yet. Open the attendance form to start tracking.</p>
+        <p className="px-5 py-10 text-center text-[15px] text-muted-foreground">No sessions yet. Open the attendance form to start tracking.</p>
       ) : (
         <>
           {/* Mobile card list */}
-          <div className="sm:hidden divide-y">
+          <div className="divide-y divide-border sm:hidden">
             {sorted.map((s, i) => {
               const count = records.filter((r) => r.sessionId === s.id).length;
               const isOpen = !s.closedAt;
               return (
-                <div key={s.id} className="px-4 py-3 space-y-1.5">
+                <div key={s.id} className="space-y-1.5 px-4 py-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="shrink-0 text-xs text-muted-foreground">#{sorted.length - i}</span>
-                      <span className="font-medium text-sm truncate">{s.courseCode || "—"}</span>
+                      <span className="truncate text-[15px] font-semibold">{s.courseCode || "—"}</span>
                       {s.level && <span className="shrink-0 text-xs text-muted-foreground">· {s.level}</span>}
                     </div>
                     <span className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${isOpen ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-secondary text-muted-foreground"}`}>
@@ -823,8 +836,8 @@ function SessionsPanel({ sessions, records, settings }: { sessions: AttendanceSe
 
           {/* Desktop table */}
           <div className="hidden sm:block overflow-x-auto">
-            <table className="w-full text-sm min-w-[540px]">
-              <thead className="bg-secondary text-left text-xs uppercase tracking-wider text-muted-foreground">
+            <table className="w-full min-w-[540px] text-[15px]">
+              <thead className="text-left text-[12px] font-semibold uppercase tracking-[0.4px] text-muted-foreground">
                 <tr>
                   <th className="px-4 py-3">#</th>
                   <th className="px-4 py-3">Course</th>
@@ -840,7 +853,7 @@ function SessionsPanel({ sessions, records, settings }: { sessions: AttendanceSe
                   const count = records.filter((r) => r.sessionId === s.id).length;
                   const isOpen = !s.closedAt;
                   return (
-                    <tr key={s.id} className="border-t hover:bg-secondary/40 transition-colors">
+                    <tr key={s.id} className="border-t border-border transition-colors hover:bg-secondary/50">
                       <td className="px-4 py-3 text-muted-foreground">{sorted.length - i}</td>
                       <td className="px-4 py-3 font-medium">{s.courseCode || "—"}</td>
                       <td className="px-4 py-3">{s.level || "—"}</td>
@@ -1015,46 +1028,47 @@ function TestManager({ tests }: { tests: TestConfig[] }) {
     <>
     {warnFor && (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="warn-title">
-        <div className="w-full max-w-lg space-y-4 rounded-2xl border bg-card p-6 shadow-soft">
+        <div className="w-full max-w-lg space-y-4 rounded-[20px] bg-card p-6 shadow-2xl">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-primary">Test saved · one last step</p>
             <h2 id="warn-title" className="mt-1 text-lg font-semibold">What do you want to warn your students about cheating?</h2>
             <p className="mt-1 text-sm text-muted-foreground">Students see this before they can start <strong>{warnFor.title}</strong>, and must tick "I will not cheat" to continue.</p>
           </div>
-          <Textarea id="warn-text" value={warnText} onChange={(e) => setWarnText(e.target.value.slice(0, 600))} className="min-h-28 text-sm" autoFocus />
+          <Textarea id="warn-text" value={warnText} onChange={(e) => setWarnText(e.target.value.slice(0, 600))} className="min-h-28 rounded-xl border-0 bg-secondary text-[15px] shadow-none" autoFocus />
           <div className="flex flex-wrap gap-2">
             {[
               ["Zero score", SUGGESTED_WARNING],
               ["AI is detected", "This test records split screen, copying and how you type written answers. Answers written by AI will be detected and scored zero."],
               ["Phones only", "Use only your own phone. Answers that match another student's word for word will both be cancelled."],
             ].map(([label, text]) => (
-              <button key={label} type="button" onClick={() => setWarnText(text)} className="rounded-full border px-3 py-1 text-xs font-medium hover:bg-secondary">{label}</button>
+              <button key={label} type="button" onClick={() => setWarnText(text)} className="h-9 rounded-full bg-secondary px-3 text-[13px] font-semibold hover:bg-secondary/70">{label}</button>
             ))}
           </div>
           <p className="text-right text-xs text-muted-foreground">{warnText.length}/600</p>
           <div className="flex gap-2">
-            <Button className="flex-1" onClick={() => saveWarning(warnText)} disabled={!warnText.trim()}>Save warning</Button>
-            <Button variant="outline" onClick={() => saveWarning("")}>Skip</Button>
+            <Button className="h-11 flex-1 rounded-full" onClick={() => saveWarning(warnText)} disabled={!warnText.trim()}>Save warning</Button>
+            <Button variant="outline" className="h-11 rounded-full px-5" onClick={() => saveWarning("")}>Skip</Button>
           </div>
         </div>
       </div>
     )}
-    <div id="tests-quizzes" className="rounded-2xl border bg-card shadow-soft scroll-mt-24">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b p-4 sm:p-5">
-        <div>
-          <h2 className="flex items-center gap-2 text-lg font-semibold">
-            <FileQuestion className="h-5 w-5 text-[color:var(--color-primary)]" /> Tests &amp; quizzes
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">Type questions manually or upload a PDF, then activate for students.</p>
+    <div id="tests-quizzes" className="scroll-mt-24 overflow-hidden rounded-[20px] bg-card">
+      <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-secondary"><FileQuestion className="h-[19px] w-[19px] text-[#3a3a3c] dark:text-[#d1d1d6]" /></span>
+          <div className="min-w-0">
+            <h2 className="text-[17px] font-semibold">Tests &amp; quizzes</h2>
+            <p className="text-[13px] text-muted-foreground">Type questions manually or upload a PDF, then activate for students.</p>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <input ref={fileInputRef} type="file" accept=".pdf,application/pdf" className="sr-only" onChange={handlePdfUpload} />
-          <Button data-tour="upload-pdf" size="sm" variant="outline" onClick={() => fileInputRef.current?.click()} disabled={parsing} className="flex-1 sm:flex-none">
+          <Button data-tour="upload-pdf" variant="secondary" onClick={() => fileInputRef.current?.click()} disabled={parsing} className="h-10 flex-1 rounded-full px-4 sm:flex-none">
             {parsing ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-2 h-3.5 w-3.5" />}
             {parsing ? "Reading…" : "Upload PDF"}
           </Button>
           {!creating && (
-            <Button data-tour="new-test" size="sm" onClick={() => { setInputMode("manual"); setCreating(true); }} className="flex-1 sm:flex-none">
+            <Button data-tour="new-test" onClick={() => { setInputMode("manual"); setCreating(true); }} className="h-10 flex-1 rounded-full px-4 sm:flex-none">
               <Plus className="mr-2 h-3.5 w-3.5" /> New test
             </Button>
           )}
@@ -1063,22 +1077,14 @@ function TestManager({ tests }: { tests: TestConfig[] }) {
 
       {creating && (
           <div>
-            <div className="border-b p-4 sm:p-5 space-y-4">
+            <div className="space-y-4 border-b border-border p-4 sm:p-5">
               {/* Header + mode tabs */}
               <div className="flex items-center justify-between gap-3">
-                <h3 className="font-semibold">New test</h3>
-                <div className="flex rounded-lg border overflow-hidden text-xs font-medium">
-                  <button type="button" onClick={() => setInputMode("manual")}
-                    className={`px-3 py-1.5 transition-colors ${inputMode === "manual" ? "bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:bg-secondary"}`}>
-                    ✏️ Type manually
-                  </button>
-                  <button type="button" onClick={() => fileInputRef.current?.click()}
-                    className={`px-3 py-1.5 transition-colors border-l ${inputMode === "pdf" ? "bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:bg-secondary"}`}>
-                    📄 Upload PDF
-                  </button>
-                </div>
+                <h3 className="text-[17px] font-semibold">New test</h3>
+                <Segmented value={inputMode} onPick={(k) => (k === "manual" ? setInputMode("manual") : fileInputRef.current?.click())}
+                  options={[["manual", "Type manually"], ["pdf", "Upload PDF"]]} />
               </div>
-              <details className="rounded-xl border bg-secondary/40 p-3 text-xs text-muted-foreground">
+              <details className="rounded-2xl bg-secondary p-3 text-[13px] text-muted-foreground">
                 <summary className="cursor-pointer font-medium text-foreground">How to write the PDF (objective and theory in one file)</summary>
                 <pre className="mt-2 whitespace-pre-wrap font-mono text-[11px] leading-5">{`1. Which layer handles routing?
 A) Physical
@@ -1095,23 +1101,23 @@ Guide: TCP is reliable and connection-oriented; UDP is faster and connectionless
               {/* Metadata */}
               <div className="grid gap-4 grid-cols-1 sm:grid-cols-3">
                 <div className="sm:col-span-2">
-                  <Label className="text-sm">Test title</Label>
-                  <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Midterm Quiz — Chapter 3" className="mt-1 h-9" autoFocus />
+                  <Label className="text-[13px] font-medium text-muted-foreground">Test title</Label>
+                  <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Midterm Quiz — Chapter 3" className="mt-1 h-11 rounded-xl border-0 bg-secondary text-[15px] shadow-none" autoFocus />
                 </div>
                 <div>
-                  <Label className="text-sm">Course code</Label>
-                  <Input value={courseCode} onChange={(e) => setCourseCode(e.target.value)} placeholder="CSC 401" className="mt-1 h-9" />
+                  <Label className="text-[13px] font-medium text-muted-foreground">Course code</Label>
+                  <Input value={courseCode} onChange={(e) => setCourseCode(e.target.value)} placeholder="CSC 401" className="mt-1 h-11 rounded-xl border-0 bg-secondary text-[15px] shadow-none" />
                 </div>
               </div>
               <div className="grid gap-3 grid-cols-2">
                 <div>
-                  <Label className="text-sm">Duration (minutes)</Label>
-                  <Input type="number" min={1} max={180} value={duration} onChange={(e) => setDuration(Math.max(1, Number(e.target.value) || 1))} className="mt-1 h-9" />
+                  <Label className="text-[13px] font-medium text-muted-foreground">Duration (minutes)</Label>
+                  <Input type="number" min={1} max={180} value={duration} onChange={(e) => setDuration(Math.max(1, Number(e.target.value) || 1))} className="mt-1 h-11 rounded-xl border-0 bg-secondary text-[15px] shadow-none" />
                 </div>
                 <div>
-                  <Label className="text-sm">Assessment</Label>
+                  <Label className="text-[13px] font-medium text-muted-foreground">Assessment</Label>
                   <Select value={testType} onValueChange={(v) => setTestType(v as TestType)}>
-                    <SelectTrigger className="mt-1 h-9"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="mt-1 h-11 rounded-xl border-0 bg-secondary text-[15px] shadow-none"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="C1">C1</SelectItem>
                       <SelectItem value="C2">C2</SelectItem>
@@ -1122,17 +1128,17 @@ Guide: TCP is reliable and connection-oriented; UDP is faster and connectionless
               </div>
 
               {/* AI-detection trap toggle */}
-              <label className="flex cursor-pointer items-start gap-3 rounded-xl border bg-purple-50 dark:bg-purple-900/20 border-purple-200 dark:border-purple-800 p-4">
+              <label className="flex cursor-pointer items-start gap-3 rounded-2xl bg-secondary p-4">
                 <input type="checkbox" checked={includeAiTrap} onChange={(e) => setIncludeAiTrap(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded accent-primary shrink-0" />
-                <div>
-                  <p className="text-sm font-semibold text-purple-800 dark:text-purple-300">Include AI-detection trap question (recommended)</p>
-                  <p className="mt-0.5 text-xs text-purple-700 dark:text-purple-400">
+                  className="mt-0.5 h-5 w-5 shrink-0 rounded accent-[#34c759]" />
+                <div className="min-w-0">
+                  <p className="text-[15px] font-semibold">Include AI-detection trap question (recommended)</p>
+                  <p className="mt-0.5 text-[13px] text-muted-foreground">
                     Inserts one hidden trap question mid-test that looks like a normal question. AI tools almost always pick the wrong answer — honest students get it right easily.
                   </p>
                   {includeAiTrap && (
-                    <div className="mt-3 rounded-lg border border-purple-200 dark:border-purple-700 bg-white dark:bg-purple-900/30 px-3 py-2">
-                      <p className="text-xs font-medium text-purple-700 dark:text-purple-300 mb-1.5">Preview (students won't know which question is the trap):</p>
+                    <div className="mt-3 rounded-xl bg-card px-3 py-2">
+                      <p className="mb-1.5 text-xs font-medium text-muted-foreground">Preview (students won't know which question is the trap):</p>
                       <p className="text-xs font-semibold">{AI_TRAP_QUESTION.text}</p>
                       <ul className="mt-1.5 space-y-0.5">
                         {AI_TRAP_QUESTION.options.map((opt, oi) => (
@@ -1153,37 +1159,37 @@ Guide: TCP is reliable and connection-oriented; UDP is faster and connectionless
                   {inputMode === "pdf" && <span className="text-xs text-muted-foreground bg-secondary px-2 py-1 rounded-full">Imported from PDF — edit as needed</span>}
                 </div>
                 {questions.map((q, qi) => (
-                  <div key={q.id} className="rounded-xl border bg-secondary p-4 space-y-3">
+                  <div key={q.id} className="space-y-3 rounded-2xl bg-secondary p-4">
                     <div className="flex items-start justify-between gap-2">
                       <Label className="text-sm font-semibold">Question {qi + 1}</Label>
-                      <button type="button" onClick={() => removeQuestion(qi)} className="text-muted-foreground hover:text-destructive transition-colors">
-                        <Trash2 className="h-3.5 w-3.5" />
+                      <button type="button" onClick={() => removeQuestion(qi)} aria-label={`Remove question ${qi + 1}`} className="-m-2 flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-destructive">
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
-                    <div className="inline-flex rounded-full border bg-card p-0.5 text-xs font-medium">
+                    <div className="inline-flex rounded-[10px] bg-[#e3e3e8] p-[2px] text-[13px] font-semibold dark:bg-[#1c1c1e]">
                       {([["objective", "Multiple choice"], ["theory", "Theory (written)"]] as const).map(([k, label]) => (
                         <button key={k} type="button"
                           onClick={() => updateQuestion(qi, k === "theory" ? { kind: "theory", marks: q.marks ?? 5 } : { kind: "objective" })}
-                          className={`rounded-full px-3 py-1 transition-colors ${(q.kind ?? "objective") === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+                          className={`h-8 rounded-lg px-3 transition-all ${(q.kind ?? "objective") === k ? "bg-white text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.12)] dark:bg-[#636366]" : "text-foreground/75 hover:text-foreground"}`}>
                           {label}
                         </button>
                       ))}
                     </div>
                     {q.kind === "theory" ? (
-                      <Textarea value={q.text} onChange={(e) => updateQuestion(qi, { text: e.target.value })} placeholder="Enter the theory question…" className="text-sm min-h-16" />
+                      <Textarea value={q.text} onChange={(e) => updateQuestion(qi, { text: e.target.value })} placeholder="Enter the theory question…" className="min-h-16 rounded-xl border-0 bg-card text-[15px] shadow-none" />
                     ) : (
-                    <Input value={q.text} onChange={(e) => updateQuestion(qi, { text: e.target.value })} placeholder="Enter question text…" className="text-sm h-9" />
+                    <Input value={q.text} onChange={(e) => updateQuestion(qi, { text: e.target.value })} placeholder="Enter question text…" className="h-11 rounded-xl border-0 bg-card text-[15px] shadow-none" />
                     )}
                     {q.kind === "theory" ? (
                       <div className="space-y-2">
                         <div className="flex items-center gap-2">
                           <Label className="text-xs">Marks</Label>
                           <Input type="number" min={1} max={100} value={q.marks ?? 5}
-                            onChange={(e) => updateQuestion(qi, { marks: parseInt(e.target.value, 10) || 0 })} className="h-9 w-20 text-sm" />
+                            onChange={(e) => updateQuestion(qi, { marks: parseInt(e.target.value, 10) || 0 })} className="h-10 w-20 rounded-xl border-0 bg-card text-[15px] shadow-none" />
                         </div>
                         <Textarea value={q.modelAnswer ?? ""} onChange={(e) => updateQuestion(qi, { modelAnswer: e.target.value })}
                           placeholder="Marking guide: the points a good answer should cover (students never see this; the AI uses it to suggest a mark)"
-                          className="text-sm min-h-20" />
+                          className="min-h-20 rounded-xl border-0 bg-card text-[15px] shadow-none" />
                         <p className="text-xs text-muted-foreground">Students type their answer. Pasting is blocked and how they typed it is recorded. You mark it on the Records page, with an AI suggestion.</p>
                       </div>
                     ) : (<>
@@ -1193,7 +1199,7 @@ Guide: TCP is reliable and connection-oriented; UDP is faster and connectionless
                           <input type="radio" name={`correct-${q.id}`} checked={q.correctIndex === oi}
                             onChange={() => updateQuestion(qi, { correctIndex: oi as 0 | 1 | 2 | 3 })}
                             className="shrink-0 accent-primary" title="Mark as correct answer" />
-                          <Input value={opt} onChange={(e) => updateOption(qi, oi, e.target.value)} placeholder={`Option ${String.fromCharCode(65 + oi)}`} className="text-sm h-9" />
+                          <Input value={opt} onChange={(e) => updateOption(qi, oi, e.target.value)} placeholder={`Option ${String.fromCharCode(65 + oi)}`} className="h-11 rounded-xl border-0 bg-card text-[15px] shadow-none" />
                         </div>
                       ))}
                     </div>
@@ -1202,10 +1208,10 @@ Guide: TCP is reliable and connection-oriented; UDP is faster and connectionless
                   </div>
                 ))}
                 <div className="flex flex-wrap gap-2">
-                  <Button type="button" variant="outline" size="sm" onClick={addQuestion}>
+                  <Button type="button" variant="outline" onClick={addQuestion} className="h-10 rounded-full px-4">
                     <Plus className="mr-2 h-3.5 w-3.5" /> Add multiple-choice question
                   </Button>
-                  <Button data-tour="add-theory" type="button" variant="outline" size="sm"
+                  <Button data-tour="add-theory" type="button" variant="outline" className="h-10 rounded-full px-4"
                     onClick={() => setQuestions((qs) => [...qs, { ...emptyQuestion(), kind: "theory", marks: 5 }])}>
                     <Plus className="mr-2 h-3.5 w-3.5" /> Add theory question
                   </Button>
@@ -1214,23 +1220,24 @@ Guide: TCP is reliable and connection-oriented; UDP is faster and connectionless
               </div>
 
               <div className="flex gap-2 pt-2">
-                <Button data-tour="save-test" onClick={saveTest} className="flex-1">Save test</Button>
-                <Button variant="outline" onClick={resetForm} className="flex-1">Cancel</Button>
+                <Button data-tour="save-test" onClick={saveTest} className="h-11 flex-1 rounded-full">Save test</Button>
+                <Button variant="outline" onClick={resetForm} className="h-11 flex-1 rounded-full">Cancel</Button>
               </div>
             </div>
           </div>
       )}
 
       {tests.length === 0 && !creating ? (
-        <p className="px-5 py-8 text-center text-sm text-muted-foreground">No tests yet. Click "New test" to upload questions.</p>
+        <p className="px-5 py-10 text-center text-[15px] text-muted-foreground">No tests yet. Click "New test" to upload questions.</p>
       ) : (
-        <div className="divide-y">
+        <div className="divide-y divide-border">
           {tests.map((t) => (
             <div key={t.id}>
-              <div className="flex items-center gap-3 px-4 py-4 sm:px-5">
+              <div className="flex items-center gap-3 px-4 py-3.5 sm:px-5">
+                <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-secondary min-[420px]:flex"><ClipboardList className="h-[19px] w-[19px] text-[#3a3a3c] dark:text-[#d1d1d6]" /></span>
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <p className="min-w-0 break-words text-sm font-medium">{t.title}</p>
+                    <p className="min-w-0 break-words text-[15px] font-semibold">{t.title}</p>
                     <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">{t.testType || "C1"}</span>
                     {t.isActive && (
                       <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/30 dark:text-green-400">
@@ -1238,8 +1245,8 @@ Guide: TCP is reliable and connection-oriented; UDP is faster and connectionless
                       </span>
                     )}
                   </div>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    {t.courseCode} · {t.questions.length} Q · {t.durationMinutes} min
+                  <p className="mt-0.5 text-[13px] text-muted-foreground">
+                    {t.courseCode} · {t.questions.length} questions · {t.durationMinutes} min
                     {t.questions.some((q) => q.text.startsWith("[HUMAN VERIFICATION")) && (
                       <span className="ml-1.5 rounded-full bg-amber-100 dark:bg-amber-900/40 px-1.5 py-0.5 text-amber-700 dark:text-amber-300">
                         + AI trap
@@ -1247,18 +1254,13 @@ Guide: TCP is reliable and connection-oriented; UDP is faster and connectionless
                     )}
                   </p>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <Button data-tour="test-toggle" size="sm" variant={t.isActive ? "destructive" : "outline"} onClick={() => toggleActive(t)} className="text-xs px-2 sm:px-3">
-                    {t.isActive
-                      ? <><ToggleRight className="mr-1 h-3.5 w-3.5 shrink-0" /><span className="hidden min-[420px]:inline">Deactivate</span></>
-                      : <><ToggleLeft className="mr-1 h-3.5 w-3.5 shrink-0" /><span className="hidden min-[420px]:inline">Activate</span></>
-                    }
-                    <span className="min-[420px]:hidden">{t.isActive ? "Off" : "On"}</span>
-                  </Button>
-                  <button type="button" onClick={() => setExpandedId(expandedId === t.id ? null : t.id)} className="rounded-lg p-1.5 text-muted-foreground hover:bg-secondary transition-colors">
+                <div className="flex shrink-0 items-center gap-1">
+                  <span className="hidden text-[13px] text-muted-foreground sm:inline">{t.isActive ? "Live" : "Off"}</span>
+                  <span className="mr-1"><Switch tour="test-toggle" on={t.isActive} onClick={() => toggleActive(t)} label={`Live for students: ${t.title}`} /></span>
+                  <button type="button" onClick={() => setExpandedId(expandedId === t.id ? null : t.id)} aria-expanded={expandedId === t.id} aria-label={expandedId === t.id ? "Hide questions" : "Show questions"} className="flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary">
                     {expandedId === t.id ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                   </button>
-                  <button type="button" onClick={() => handleDelete(t)} className="rounded-lg p-1.5 text-muted-foreground hover:text-destructive transition-colors">
+                  <button type="button" onClick={() => handleDelete(t)} aria-label={`Delete ${t.title}`} className="flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-destructive">
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
@@ -1266,11 +1268,11 @@ Guide: TCP is reliable and connection-oriented; UDP is faster and connectionless
 
               {expandedId === t.id && (
                   <div>
-                    <div className="space-y-3 bg-secondary/40 px-4 pb-4 sm:px-5">
+                    <div className="space-y-3 bg-secondary/60 px-4 py-4 sm:px-5">
                       {t.questions.map((q, qi) => {
                         const isHC = q.text.startsWith("[HUMAN VERIFICATION");
                         return (
-                          <div key={q.id} className={`rounded-xl border bg-card p-4 ${isHC ? "border-amber-300 dark:border-amber-700" : ""}`}>
+                          <div key={q.id} className={`rounded-2xl border border-transparent bg-card p-4 ${isHC ? "border-amber-300 dark:border-amber-700" : ""}`}>
                             <div className="flex items-start gap-2">
                               <p className="flex-1 text-sm font-medium">
                                 <span className="mr-2 text-muted-foreground">Q{qi + 1}.</span>{q.text}
