@@ -6,8 +6,8 @@ export function PageHeader({ eyebrow, title, actions }: { eyebrow?: ReactNode; t
   return (
     <div className="flex flex-wrap items-end gap-3">
       <div className="min-w-0 flex-grow">
-        {eyebrow && <p className="text-[13px] text-muted-foreground">{eyebrow}</p>}
-        <h1 className="mt-0.5 break-words font-display text-2xl font-semibold sm:text-[28px]">{title}</h1>
+        <h1 className="break-words font-display text-[26px] font-semibold leading-[1.1] sm:text-[32px]">{title}</h1>
+        {eyebrow && <p className="mt-1 text-[14px] text-muted-foreground">{eyebrow}</p>}
       </div>
       {actions && <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap [&>*]:min-w-0">{actions}</div>}
     </div>
@@ -16,7 +16,7 @@ export function PageHeader({ eyebrow, title, actions }: { eyebrow?: ReactNode; t
 
 /** Raised surface: one step up from the page with a hairline border. */
 export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <section className={`min-w-0 rounded-[18px] border border-[rgba(27,36,57,0.08)] bg-card p-5 shadow-[0_1px_3px_rgba(0,0,0,0.04)] ${className}`}>{children}</section>;
+  return <section className={`min-w-0 rounded-[26px] bg-card p-5 transition-colors sm:p-6 ${className}`}>{children}</section>;
 }
 
 export function PanelTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
@@ -30,7 +30,7 @@ export function PanelTitle({ children, action }: { children: ReactNode; action?:
 
 export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: "green" | "amber" }) {
   return (
-    <div className="rounded-2xl border border-[rgba(27,36,57,0.08)] bg-card px-5 py-4">
+    <div className="rounded-[22px] bg-card px-5 py-4 transition-colors">
       <p className="text-[13px] text-muted-foreground">{label}</p>
       <p className={`mt-1.5 font-display text-[30px] font-semibold leading-none ${tone === "amber" ? "text-amber-700 dark:text-amber-400" : ""}`}>{value}</p>
       {hint && <p className={`mt-1.5 text-xs ${tone === "green" ? "text-[#0f8a66]" : "text-muted-foreground"}`}>{hint}</p>}
@@ -40,12 +40,12 @@ export function Stat({ label, value, hint, tone }: { label: string; value: React
 
 export function StatusPill({ tone, children }: { tone: "green" | "amber" | "grey" | "red"; children: ReactNode }) {
   const cls = {
-    green: "bg-[#e7f8f1] text-[#0b6b4f] dark:bg-emerald-900/30 dark:text-emerald-300",
-    amber: "bg-[#fdf3e2] text-[#92400e] dark:bg-amber-900/30 dark:text-amber-300",
+    green: "bg-[#e7f8f1] text-[#0b6b4f] dark:bg-emerald-400/15 dark:text-emerald-300",
+    amber: "bg-[#fdf3e2] text-[#92400e] dark:bg-amber-400/15 dark:text-amber-300",
     grey: "bg-secondary text-muted-foreground",
-    red: "bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300",
+    red: "bg-red-50 text-red-700 dark:bg-red-400/15 dark:text-red-300",
   }[tone];
-  return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${cls}`}>{children}</span>;
+  return <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${cls}`}>{children}</span>;
 }
 
 export function Avatar({ src, name, size = 32 }: { src?: string | null; name: string; size?: number }) {

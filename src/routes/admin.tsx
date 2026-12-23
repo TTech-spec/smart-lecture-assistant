@@ -1,10 +1,10 @@
 import { TourPlayer } from "@/components/TourPlayer";
 import { AccountSettings } from "@/components/admin/AccountSettings";
 import { AuthShell, AuthMark, AuthTitle, CodeBoxes, PasswordInput, authInput, authButton } from "@/components/auth/AuthUI";
-import { createFileRoute, Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { friendlyError } from "@/lib/friendly-error";
 import { useEffect, useState } from "react";
-import { ArrowLeft, ShieldCheck, LogOut, ClipboardList, LayoutDashboard, MapPin, BookOpen, Menu, X, Link2, Settings2, Download, Users, Mail } from "lucide-react";
+import { ArrowLeft, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,7 +20,7 @@ import { useInstallPrompt } from "@/hooks/use-install-prompt";
 import { IOSInstallHelp } from "@/components/IOSInstallHelp";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { useStore } from "@/hooks/use-store";
-import { isLecturerSignedIn, onLecturerAuthChange, signInLecturer, signOutLecturer, usesSupabaseAuth, sendLecturerPasswordReset, verifyPasswordResetCode, currentLecturerEmail, createDeveloperLogin, currentAdminRole, type AdminRole } from "@/lib/lecturer-auth";
+import { isLecturerSignedIn, onLecturerAuthChange, signInLecturer, signOutLecturer, usesSupabaseAuth, sendLecturerPasswordReset, verifyPasswordResetCode, createDeveloperLogin, currentAdminRole, type AdminRole } from "@/lib/lecturer-auth";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -247,16 +247,39 @@ function AdminLogin({ onSuccess }: { onSuccess: () => void }) {
   );
 }
 
+const DARK_KEY = "att.admin.dark";
+function loadDark(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const v = localStorage.getItem(DARK_KEY);
+    return v === "1";
+  } catch { return false; /* private mode */ }
+}
+
 function AdminShell({ onLogout }: { onLogout: () => void }) {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [myEmail, setMyEmail] = useState<string | null>(null);
   const [myRole, setMyRole] = useState<AdminRole>("lecturer");
-  useEffect(() => { currentLecturerEmail().then(setMyEmail); currentAdminRole().then(setMyRole); }, [accountOpen]);
+  useEffect(() => { currentAdminRole().then(setMyRole); }, [accountOpen]);
   const [themeId, setThemeId] = useState<ThemeId>(() => loadDashboardTheme());
+  const [dark, setDark] = useState(loadDark);
   const [wizardOpen, setWizardOpen] = useState(false);
   const { canPromptInstall, isIOS, installed, promptInstall } = useInstallPrompt();
   const [showIOSHelp, setShowIOSHelp] = useState(false);
+
+  // The dashboard's look lives on <html> so dialogs and toasts (drawn outside
+  // this box) match it too. Removed again when the lecturer leaves the dashboard.
+  useEffect(() => {
+    const html = document.documentElement;
+    html.classList.add("admin-ui");
+    html.classList.toggle("dark", dark);
+    return () => { html.classList.remove("admin-ui", "dark"); };
+  }, [dark]);
+  function toggleDark() {
+    setDark((d) => {
+      try { localStorage.setItem(DARK_KEY, d ? "0" : "1"); } catch { /* private mode */ }
+      return !d;
+    });
+  }
 
   async function handleInstallClick() {
     if (canPromptInstall) {
@@ -293,62 +316,25 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
   }, []);
 
   const { links, records } = useStore();
-  const sidebar = (onNavigate?: () => void) => (
-    <AdminSidebar
-      links={links}
-      records={records}
-      onNavigate={onNavigate}
-      onLogout={onLogout}
-      onSetup={() => { setWizardOpen(true); onNavigate?.(); }}
-      onInstall={() => { handleInstallClick(); onNavigate?.(); }}
-      showInstall={!installed}
-      onAccount={() => setAccountOpen(true)}
-    />
-  );
 
   return (
-    <div className="admin-soft min-h-screen bg-[#f6f8f8] pb-28 lg:flex lg:pb-0" style={getThemeVars(themeId)}>
-      {/* Desktop sidebar */}
-      <div className="sticky top-0 hidden h-screen shrink-0 lg:block">{sidebar()}</div>
-
-      {/* Mobile top bar + slide-in sidebar */}
-      <header className="sticky top-0 z-40 flex items-center justify-between border-b bg-[#121a2b] px-4 py-3 text-white lg:hidden">
-        <Link to="/admin" className="flex items-center gap-2 font-display text-lg font-semibold">
-          <ShieldCheck className="h-5 w-5 text-[#4fd8a8]" /> Attendly
-        </Link>
-        <div className="flex items-center gap-1.5">
-          <button type="button" onClick={() => setAccountOpen(true)} aria-label={`Your account${myEmail ? `: ${myEmail}` : ""}`}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-[#12b886]/20 text-xs font-semibold text-[#4fd8a8] ring-1 ring-white/10 hover:ring-[#4fd8a8]/60">
-            {(myEmail ?? "L").slice(0, 2).toUpperCase()}
-          </button>
-          <button
-            onClick={() => setMobileMenuOpen(true)}
-            aria-label="Open menu"
-            className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-white/10"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-        </div>
-      </header>
+    // A colour theme from the setup wizard applies in light mode; dark mode uses the dashboard's own dark colours
+    <div className="admin-soft min-h-screen bg-background pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-0 lg:pl-[104px]" style={dark ? undefined : getThemeVars(themeId)}>
+      <AdminSidebar
+        links={links}
+        records={records}
+        onLogout={onLogout}
+        onSetup={() => setWizardOpen(true)}
+        onInstall={() => { handleInstallClick(); }}
+        showInstall={!installed}
+        onAccount={() => setAccountOpen(true)}
+        dark={dark}
+        onToggleDark={toggleDark}
+      />
       {accountOpen && <AccountSettings onClose={() => setAccountOpen(false)} onSignOut={onLogout} />}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true">
-          <button aria-label="Close menu" className="absolute inset-0 bg-black/50" onClick={() => setMobileMenuOpen(false)} />
-          <div className="relative h-full w-[248px] shadow-xl">
-            {sidebar(() => setMobileMenuOpen(false))}
-            <button
-              onClick={() => setMobileMenuOpen(false)}
-              aria-label="Close menu"
-              className="absolute right-2 top-4 flex h-9 w-9 items-center justify-center rounded-lg text-[#c9d1dc] hover:bg-white/10"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      )}
 
-      <div className="min-w-0 flex-grow">
-      <Outlet />
+      <div className="min-w-0">
+        <Outlet />
       </div>
       <InstallAppButton />
       <AdminAssistant />

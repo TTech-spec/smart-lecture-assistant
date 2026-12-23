@@ -51,8 +51,8 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Space Grotesk", "Inter", sans-serif;
+  --font-sans: "Poppins", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Poppins", "Inter", ui-sans-serif, sans-serif;
 
   --shadow-soft: 0 1px 2px oklch(0.15 0.04 240 / 0.06), 0 8px 24px -8px oklch(0.15 0.04 240 / 0.10);
   --shadow-glow: 0 10px 40px -10px oklch(0.72 0.17 162 / 0.45);
@@ -152,6 +152,113 @@
   --sidebar-ring: oklch(0.78 0.15 162);
 }
 
+/* Lecturer dashboard look (html.admin-ui is set while the dashboard is open).
+   Tailwind reads the --color-* names, so those are set directly. */
+html.admin-ui {
+  --color-background: #eef0ed;
+  --color-foreground: #15161c;
+  --color-card: #ffffff;
+  --color-card-foreground: #15161c;
+  --color-popover: #ffffff;
+  --color-popover-foreground: #15161c;
+  --color-primary: #12b886;
+  --color-primary-foreground: #ffffff;
+  --color-primary-glow: #4fd8a8;
+  --color-secondary: #f5f6f3;
+  --color-secondary-foreground: #15161c;
+  --color-muted: #f5f6f3;
+  --color-muted-foreground: #6f727b;
+  --color-accent: #e3f6ef;
+  --color-accent-foreground: #0b5e46;
+  --color-success: #12b886;
+  --color-border: #e6e8e3;
+  --color-input: #e6e8e3;
+  --color-ring: #12b886;
+  --run-acc: #12b886;
+}
+html.admin-ui.dark {
+  --color-background: #0c0d12;
+  --color-foreground: #f1f2f6;
+  --color-card: #16171e;
+  --color-card-foreground: #f1f2f6;
+  --color-popover: #16171e;
+  --color-popover-foreground: #f1f2f6;
+  --color-primary: #34d399;
+  --color-primary-foreground: #06201a;
+  --color-primary-glow: #6ee7b7;
+  --color-secondary: #1d1e27;
+  --color-secondary-foreground: #f1f2f6;
+  --color-muted: #1d1e27;
+  --color-muted-foreground: #8c8e9c;
+  --color-accent: #173a2f;
+  --color-accent-foreground: #b6f5dc;
+  --color-success: #34d399;
+  --color-border: #262734;
+  --color-input: #262734;
+  --color-ring: #34d399;
+  --run-acc: #34d399;
+  color-scheme: dark;
+}
+html.admin-ui body { background-color: var(--color-background); transition: background-color .4s, color .4s; }
+
+/* Dark mode safety net for older admin screens that use fixed light colours
+   (skipped wherever a screen already sets its own dark colour). */
+html.admin-ui.dark .bg-white:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-white\/90:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-\[\#f6f9f8\]:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-\[\#f2f6f5\]:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-\[\#f6f8f8\]:not([class*="dark:bg-"]) { background-color: var(--color-card); }
+html.admin-ui.dark .bg-\[\#e7f8f1\]:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-\[\#cdeee1\]:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-green-50:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-green-100:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-emerald-50:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-emerald-100:not([class*="dark:bg-"]) { background-color: rgb(52 211 153 / .14); }
+html.admin-ui.dark .bg-\[\#fdf3e2\]:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-amber-50:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-amber-100:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-yellow-50:not([class*="dark:bg-"]) { background-color: rgb(251 191 36 / .14); }
+html.admin-ui.dark .bg-red-50:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-red-100:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-rose-50:not([class*="dark:bg-"]) { background-color: rgb(248 113 113 / .14); }
+html.admin-ui.dark .bg-slate-50:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-slate-100:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-gray-50:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-gray-100:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-blue-50:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-sky-50:not([class*="dark:bg-"]) { background-color: var(--color-secondary); }
+html.admin-ui.dark :is(.text-\[\#0b6b4f\], .text-\[\#0f8a66\], .text-\[\#0b7a59\]):not([class*="dark:text-"]) { color: #6ee7b7; }
+html.admin-ui.dark .text-\[\#92400e\]:not([class*="dark:text-"]) { color: #fcd34d; }
+html.admin-ui.dark .bg-green-50\/60:not([class*="dark:bg-"]),
+html.admin-ui.dark .bg-emerald-50\/60:not([class*="dark:bg-"]) { background-color: rgb(52 211 153 / .12); }
+html.admin-ui.dark .bg-amber-50\/60:not([class*="dark:bg-"]) { background-color: rgb(251 191 36 / .12); }
+html.admin-ui.dark .text-green-800:not([class*="dark:text-"]),
+html.admin-ui.dark .text-green-700:not([class*="dark:text-"]),
+html.admin-ui.dark .text-emerald-800:not([class*="dark:text-"]),
+html.admin-ui.dark .text-emerald-700:not([class*="dark:text-"]) { color: #6ee7b7; }
+html.admin-ui.dark .text-amber-800:not([class*="dark:text-"]),
+html.admin-ui.dark .text-amber-700:not([class*="dark:text-"]),
+html.admin-ui.dark .text-amber-900:not([class*="dark:text-"]) { color: #fcd34d; }
+html.admin-ui.dark .text-red-700:not([class*="dark:text-"]),
+html.admin-ui.dark .text-red-800:not([class*="dark:text-"]) { color: #fca5a5; }
+html.admin-ui.dark .border-green-200:not([class*="dark:border-"]),
+html.admin-ui.dark .border-emerald-200:not([class*="dark:border-"]),
+html.admin-ui.dark .border-amber-200:not([class*="dark:border-"]),
+html.admin-ui.dark .border-red-200:not([class*="dark:border-"]) { border-color: rgb(255 255 255 / .1); }
+
+/* Running light border for the main card of a page */
+@property --run-a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes run-spin { to { --run-a: 360deg; } }
+.run-border {
+  border: 2px solid transparent;
+  background:
+    linear-gradient(var(--color-card), var(--color-card)) padding-box,
+    conic-gradient(from var(--run-a), transparent 0 70%, var(--run-acc, #12b886) 85%, #d4fffa 90%, transparent 95%) border-box,
+    linear-gradient(color-mix(in srgb, var(--color-foreground) 8%, transparent), color-mix(in srgb, var(--color-foreground) 8%, transparent)) border-box;
+  animation: run-spin 4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) { .run-border { animation: none; } }
+
 @layer base {
   * {
     border-color: var(--color-border);
@@ -166,7 +273,7 @@
 
   h1, h2, h3, h4 {
     font-family: var(--font-display);
-    letter-spacing: -0.02em;
+    letter-spacing: -0.01em;
   }
 }
 
@@ -196,9 +303,9 @@
 .admin-soft :where(div, section, article, aside, li, form)[class~="border"][class*="rounded"]
   :where(div, section, li)[class~="border"][class*="rounded"] {
   box-shadow: none;
-  background-color: oklch(0.97 0.006 200 / 0.7);
+  background-color: color-mix(in srgb, var(--color-secondary) 85%, transparent);
 }
 .dark .admin-soft :where(div, section, article, aside, li, form)[class~="border"][class*="rounded"]
   :where(div, section, li)[class~="border"][class*="rounded"] {
-  background-color: oklch(1 0 0 / 0.04);
+  background-color: var(--color-secondary);
 }

@@ -584,7 +584,7 @@ function SettingsCard() {
       </div>
 
       {/* ── Action bar: always within reach ─────────────────────────────── */}
-      <div className="sticky bottom-3 z-10 sm:mr-[7.5rem] lg:col-span-12">{/* right margin keeps clear of the floating Ask AI button */}
+      <div className="sticky bottom-[calc(88px+env(safe-area-inset-bottom))] z-10 sm:mr-[7.5rem] lg:bottom-3 lg:col-span-12">{/* right margin keeps clear of the floating Ask AI button */}
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border bg-card/95 p-2.5 shadow-lg backdrop-blur-sm supports-[backdrop-filter]:bg-card/90">
           <p className="hidden min-w-0 flex-1 truncate pl-2 text-xs text-muted-foreground sm:block">
             {hasChanges ? <span className="font-medium text-amber-700 dark:text-amber-400">Unsaved changes</span> : (draft.sessionOpenCount || 0) > 0 ? `Form opened ${draft.sessionOpenCount} time${draft.sessionOpenCount !== 1 ? "s" : ""} in total` : "All changes saved"}
