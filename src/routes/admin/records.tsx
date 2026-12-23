@@ -228,11 +228,11 @@ function RecordModal({ mode, initial, onSave, onClose }: {
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <motion.div initial={{ opacity: 0, scale: 0.93, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.93, y: 12 }} transition={{ duration: 0.22, ease: "circOut" }}
-        className="relative w-full max-w-lg rounded-2xl border bg-card p-6 shadow-soft max-h-[90vh] overflow-y-auto">
-        <button type="button" aria-label="Close" onClick={onClose} className="absolute right-4 top-4 rounded-md p-1 text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors">
+        className="relative w-full max-w-lg rounded-[20px] bg-card p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <button type="button" aria-label="Close" onClick={onClose} className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground">
           <X className="h-4 w-4" />
         </button>
-        <h2 className="mb-5 text-lg font-semibold">{mode === "add" ? "Add attendance record" : "Edit record"}</h2>
+        <h2 className="mb-5 pr-10 text-[22px] font-bold tracking-[-0.3px]">{mode === "add" ? "Add attendance record" : "Edit record"}</h2>
         <form onSubmit={save} className="grid gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <Label className="text-sm">Full name *</Label>
@@ -279,10 +279,10 @@ function RecordModal({ mode, initial, onSave, onClose }: {
             </Select>
           </div>
           <div className="sm:col-span-2 flex gap-2 pt-2">
-            <Button type="submit" className="flex-1">
+            <Button type="submit" className="h-11 flex-1 rounded-full bg-[#1c1c1e] text-[15px] font-semibold text-white hover:bg-[#1c1c1e]/85 dark:bg-white dark:text-[#1c1c1e] dark:hover:bg-white/85">
               {mode === "add" ? <><Plus className="mr-2 h-4 w-4" /> Add record</> : <><CheckCircle2 className="mr-2 h-4 w-4" /> Save changes</>}
             </Button>
-            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="button" variant="ghost" onClick={onClose} className="h-11 rounded-full bg-secondary px-5 text-[15px] font-semibold hover:bg-secondary/70">Cancel</Button>
           </div>
         </form>
       </motion.div>
@@ -331,11 +331,11 @@ function TestResultModal({ submission, test, onSave, onClose }: {
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <motion.div initial={{ opacity: 0, scale: 0.93, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.93, y: 12 }} transition={{ duration: 0.22, ease: "circOut" }}
-        className={`relative max-h-[90svh] w-full overflow-y-auto rounded-2xl border bg-card p-6 shadow-soft ${hasTheory ? "max-w-2xl" : "max-w-sm"}`}>
-        <button onClick={onClose} className="absolute right-4 top-4 rounded-md p-1 text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors">
+        className={`relative max-h-[90svh] w-full overflow-y-auto rounded-[20px] bg-card p-6 shadow-2xl ${hasTheory ? "max-w-2xl" : "max-w-sm"}`}>
+        <button onClick={onClose} className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground">
           <X className="h-4 w-4" />
         </button>
-        <h2 className="mb-1 text-lg font-semibold">Edit test result</h2>
+        <h2 className="mb-1 pr-10 text-[22px] font-bold tracking-[-0.3px]">Edit test result</h2>
         <p className="mb-5 text-sm text-muted-foreground">
           {submission.studentName} · {submission.matricNumber}
           {submission.level && <> · {submission.level} Level</>}
@@ -371,8 +371,8 @@ function TestResultModal({ submission, test, onSave, onClose }: {
             </div>
           </label>
           <div className="flex gap-2 pt-1">
-            <Button type="submit" className="flex-1"><CheckCircle2 className="mr-2 h-4 w-4" /> Save result</Button>
-            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" className="h-11 flex-1 rounded-full bg-[#1c1c1e] text-[15px] font-semibold text-white hover:bg-[#1c1c1e]/85 dark:bg-white dark:text-[#1c1c1e] dark:hover:bg-white/85"><CheckCircle2 className="mr-2 h-4 w-4" /> Save result</Button>
+            <Button type="button" variant="ghost" onClick={onClose} className="h-11 rounded-full bg-secondary px-5 text-[15px] font-semibold hover:bg-secondary/70">Cancel</Button>
           </div>
         </form>
       </motion.div>
@@ -718,99 +718,105 @@ function RecordsPage() {
   const selected = selectedId ? records.find((r) => r.id === selectedId) ?? null : null;
   const initials = (n: string) => n.split(" ").filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   const pillClass = (s: "ok" | "review" | "other") =>
-    s === "ok" ? "bg-[#34c759]/12 text-[#0b7a59] dark:text-[#5fe3b0]" : s === "review" ? "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300" : "bg-secondary text-muted-foreground";
+    s === "ok" ? "bg-[#e8f8ec] text-[#1a7f37] dark:bg-[#30d158]/15 dark:text-[#30d158]" : s === "review" ? "bg-[#fff3e0] text-[#b25000] dark:bg-[#ff9f0a]/15 dark:text-[#ff9f0a]" : "bg-secondary text-muted-foreground";
 
   return (
-    <main className="mx-auto max-w-6xl px-4 pb-32 pt-6 sm:px-6 sm:pt-8 lg:pb-16">
+    <main className="mx-auto max-w-[1140px] px-4 pb-32 pt-6 sm:px-6 sm:pt-8 lg:pb-16">
       {/* ── Header ── */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3.5">
         <div>
-          <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+          <p className="flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.4px] text-muted-foreground">
             <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#34c759] opacity-60" /><span className="relative inline-flex h-2 w-2 rounded-full bg-[#34c759]" /></span>
             Live · checked {lastSync.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           </p>
-          <h1 className="mt-1.5 font-display text-[28px] font-bold leading-tight tracking-tight sm:text-[32px]">Records</h1>
+          <h1 className="mt-1 text-[30px] font-bold leading-tight tracking-[-0.6px] sm:text-[34px]">Records</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="ghost" onClick={() => setShowAi(true)} className="hidden h-10 rounded-full px-3 sm:inline-flex sm:px-4"><Sparkles className="mr-1.5 h-4 w-4" /> Ask AI</Button>
+          <Button variant="ghost" onClick={() => setShowAi(true)} className="hidden h-10 rounded-full px-4 text-[15px] font-semibold sm:inline-flex"><Sparkles className="mr-1.5 h-4 w-4" /> Ask AI</Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button data-tour="export" variant="outline" disabled={shown.length === 0} className="h-10 rounded-full px-3 sm:px-4"><Download className="mr-1.5 h-4 w-4" /> Export</Button>
+              <Button data-tour="export" variant="ghost" disabled={shown.length === 0} className="h-10 rounded-full bg-card px-4 text-[15px] font-semibold text-foreground shadow-none hover:bg-card/80"><Download className="mr-1.5 h-[17px] w-[17px]" /> Export</Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent align="end" className="rounded-[14px]">
               <DropdownMenuItem onClick={() => exportCSV(shown, testResultMap, linkMap)}><FileText className="mr-2 h-4 w-4" /> CSV ({shown.length})</DropdownMenuItem>
               <DropdownMenuItem onClick={() => exportJSON(shown, testResultMap)}><FileText className="mr-2 h-4 w-4" /> JSON ({shown.length})</DropdownMenuItem>
               <DropdownMenuItem onClick={exportEverything}><FileText className="mr-2 h-4 w-4" /> CSV, all time</DropdownMenuItem>
               <DropdownMenuItem onClick={clearAll} className="text-destructive focus:text-destructive"><Trash2 className="mr-2 h-4 w-4" /> Clear all records…</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button data-tour="add-record" onClick={openAdd} className="h-10 rounded-full bg-foreground px-3 text-background sm:px-4 hover:bg-foreground/85"><Plus className="mr-1.5 h-4 w-4" /> Add</Button>
+          <Button data-tour="add-record" onClick={openAdd} className="h-10 rounded-full bg-[#1c1c1e] px-[18px] text-[15px] font-semibold text-white hover:bg-[#1c1c1e]/85 dark:bg-white dark:text-[#1c1c1e] dark:hover:bg-white/85"><Plus className="mr-1.5 h-[15px] w-[15px]" /> Add record</Button>
         </div>
       </div>
 
       {/* ── Today only, unless the lecturer wants older records ── */}
       {olderCount > 0 && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-secondary/40 px-4 py-3 text-sm">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[18px] bg-card px-[18px] py-3 text-[14px]">
           <span className="text-muted-foreground">
             {showOlder
               ? <>Showing <strong className="text-foreground">all check-ins</strong>, including {olderCount} older one{olderCount === 1 ? "" : "s"}.</>
               : <>Showing <strong className="text-foreground">today's check-ins</strong>. {olderCount} older check-in{olderCount === 1 ? " is" : "s are"} hidden; search a name to find one.</>}
           </span>
           <button type="button" onClick={() => setShowOlder((v) => !v)}
-            className="inline-flex h-9 items-center rounded-full bg-card px-4 text-[13px] font-semibold shadow-sm ring-1 ring-border hover:bg-secondary">
+            className="inline-flex h-10 items-center rounded-full bg-secondary px-4 text-[14px] font-semibold text-foreground hover:bg-secondary/70">
             {showOlder ? "Show only today" : "Show older records"}
           </button>
         </div>
       )}
 
       {/* ── Summary ── */}
-      <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {([
           ["all", "All records", records.length, "in this view: " + filtered.length],
           ["ok", "Verified", counts.ok, "location, code and face OK"],
           ["review", "To review", counts.review, "face, phone or location"],
           ["today", "Today", todayCount, new Date().toLocaleDateString([], { weekday: "long" })],
         ] as const).map(([key, label, value, hint]) => {
-          const active = key !== "today" && statusFilter === key;
+          const active = (key === "ok" || key === "review") && statusFilter === key;
           return (
             <button key={key} type="button" disabled={key === "today"}
               onClick={() => key !== "today" && setStatusFilter(key)}
-              className={`rounded-2xl p-4 text-left transition-all ${active ? "bg-foreground text-background" : "bg-card shadow-soft hover:-translate-y-0.5"} disabled:cursor-default disabled:hover:translate-y-0`}>
-              <p className={`text-[13px] ${active ? "opacity-75" : "text-muted-foreground"}`}>{label}</p>
-              <p className="mt-1 font-display text-[28px] font-bold leading-none tabular-nums">{value}</p>
-              <p className={`mt-1.5 truncate text-[12px] ${active ? "opacity-60" : "text-muted-foreground/80"}`}>{hint}</p>
+              aria-pressed={key !== "today" ? statusFilter === key : undefined}
+              className={`min-w-0 rounded-[18px] px-[18px] py-3.5 text-left transition-colors ${active ? "bg-card ring-2 ring-foreground/80" : "bg-card hover:bg-card/80"} disabled:cursor-default`}>
+              <p className={`text-[13px] font-semibold ${key === "ok" ? "text-[#248a3d] dark:text-[#30d158]" : key === "review" ? "text-[#c93400] dark:text-[#ff9f0a]" : "text-muted-foreground"}`}>{label}</p>
+              <p className="mt-1.5 text-[28px] font-bold leading-none tabular-nums">{value}</p>
+              <p className="mt-1.5 truncate text-[12px] text-muted-foreground">{hint}</p>
             </button>
           );
         })}
       </div>
 
       {/* ── Toolbar ── */}
-      <div className="mt-6 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-0 flex-1 basis-60">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input id="rec-search" value={matric} onChange={(e) => setMatric(e.target.value)} placeholder="Search name or matric number"
-              className="h-11 rounded-full border-0 bg-card pl-10 text-base shadow-soft" />
-          </div>
-          <div className="flex rounded-full bg-secondary/70 p-1">
-            {([["all", "All"], ["ok", "Verified"], ["review", "Review"]] as const).map(([k, l]) => (
+      <div className="mt-5 flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <label className="flex h-10 min-w-0 flex-[1_1_260px] items-center gap-2 rounded-xl bg-[#e3e3e8] px-3.5 text-muted-foreground dark:bg-[#2c2c2e]">
+            <Search className="h-4 w-4 shrink-0" />
+            <span className="sr-only">Search records</span>
+            <input id="rec-search" type="search" value={matric} onChange={(e) => setMatric(e.target.value)} placeholder="Name or matric number"
+              className="min-w-0 flex-1 border-0 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground sm:text-[15px]" />
+          </label>
+          <div role="group" aria-label="Status" className="flex rounded-[10px] bg-[#e3e3e8] p-0.5 dark:bg-[#2c2c2e]">
+            {([["all", "All"], ["ok", "Verified"], ["review", "To review"]] as const).map(([k, l]) => (
               <button key={k} type="button" onClick={() => setStatusFilter(k)} aria-pressed={statusFilter === k}
-                className={`h-9 rounded-full px-3.5 text-sm font-medium transition-colors ${statusFilter === k ? "bg-card text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground"}`}>
-                {l}{k === "review" && counts.review ? <span className="ml-1.5 rounded-full bg-amber-500 px-1.5 text-[11px] font-bold text-white">{counts.review}</span> : null}
+                className={`h-9 rounded-lg px-3.5 text-[14px] font-semibold transition-colors ${statusFilter === k ? "bg-white text-[#1c1c1e] shadow-[0_1px_3px_rgba(0,0,0,0.12)] dark:bg-[#636366] dark:text-white" : "text-foreground/80 hover:text-foreground"}`}>
+                {l}{k === "review" && counts.review ? <span className="ml-1.5 rounded-full bg-[#ff9500] px-1.5 text-[11px] font-bold text-white">{counts.review}</span> : null}
               </button>
             ))}
           </div>
-          <Button data-tour="filters" variant="outline" onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters} className="h-11 rounded-full px-4">
-            <SlidersHorizontal className="mr-1.5 h-4 w-4" /> Filters{activeFilters.length ? ` · ${activeFilters.length}` : ""}
-          </Button>
+          <Select value={course} onValueChange={setCourse}>
+            <SelectTrigger aria-label="Course" className="h-10 w-auto min-w-[120px] gap-1.5 rounded-xl border-0 bg-card px-3.5 text-[15px] font-semibold shadow-none"><SelectValue /></SelectTrigger>
+            <SelectContent>{[["all", "All courses"], ...courses.map((c) => [c, c])].map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
+          </Select>
+          <button type="button" data-tour="filters" onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-card px-3.5 text-[15px] font-semibold hover:bg-card/80">
+            <SlidersHorizontal className="h-4 w-4" /> Filters{activeFilters.length ? ` · ${activeFilters.length}` : ""}
+          </button>
         </div>
 
         <AnimatePresence initial={false}>
           {showFilters && (
             <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-              <div className="grid grid-cols-2 gap-3 rounded-2xl bg-card p-4 shadow-soft sm:grid-cols-3 lg:grid-cols-6">
+              <div className="grid grid-cols-2 gap-3 rounded-[20px] bg-card p-4 sm:grid-cols-3 lg:grid-cols-5">
                 <FilterSelect label="Level" value={level} onChange={setLevel} options={[["all", "All levels"], ...["100", "200", "300", "400", "500", "600"].map((l) => [l, `${l} Level`] as [string, string])]} />
-                <FilterSelect label="Course" value={course} onChange={setCourse} options={[["all", "All courses"], ...courses.map((c) => [c, c] as [string, string])]} />
                 <FilterSelect label="Department" value={dept} onChange={setDept} options={[["all", "All departments"], ...departments.map((d) => [d, d] as [string, string])]} />
                 <FilterSelect label="Gender" value={gender} onChange={setGender} options={[["all", "All"], ["male", "Male"], ["female", "Female"], ["other", "Other"]]} />
                 <FilterSelect label="Link used" value={linkFilter} onChange={setLinkFilter} options={[["all", "All links"], ["__none__", "No link"], ...usedLinks.map((l) => [l.id, l.title] as [string, string])]} />
@@ -823,11 +829,11 @@ function RecordsPage() {
         {activeFilters.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             {activeFilters.map((f) => (
-              <button key={f.label} type="button" onClick={f.clear} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-foreground/90 px-3 text-[13px] font-medium text-background hover:bg-foreground">
+              <button key={f.label} type="button" onClick={f.clear} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-card px-3.5 text-[14px] font-semibold text-foreground hover:bg-card/80">
                 {f.label} <X className="h-3.5 w-3.5" />
               </button>
             ))}
-            <button type="button" onClick={resetFilters} className="text-[13px] font-medium text-muted-foreground underline-offset-4 hover:underline">Clear filters</button>
+            <button type="button" onClick={resetFilters} className="h-10 px-2 text-[14px] font-semibold text-muted-foreground underline-offset-4 hover:underline">Clear filters</button>
           </div>
         )}
       </div>
@@ -836,18 +842,18 @@ function RecordsPage() {
       <FaceServerSummary records={shown} />
 
       {/* ── List ── */}
-      <div className="mt-4 overflow-hidden rounded-3xl bg-card shadow-soft">
-        <div className="hidden grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1fr)_auto] gap-4 px-5 pb-2 pt-4 text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground md:grid">
+      <div className="mt-5 overflow-hidden rounded-[20px] bg-card">
+        <div className="hidden gap-4 border-b-[0.5px] border-[#e5e5ea] px-4 pb-2.5 pt-3.5 text-[12px] font-semibold uppercase tracking-[0.4px] text-muted-foreground dark:border-[#38383a] md:grid grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto]">
           <span>Student</span><span>Course</span><span>Status</span><span>Tests</span><span className="w-28 text-right">Time</span>
         </div>
         {shown.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
-            <ClipboardList className="h-10 w-10 text-muted-foreground/30" />
-            <p className="font-medium">{records.length === 0 ? "No check-ins yet" : "Nothing matches"}</p>
-            <p className="max-w-xs text-sm text-muted-foreground">{records.length === 0 ? "Start a check-in from Links. Students appear here as they sign in." : "Try a different search, or clear the filters."}</p>
+            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-secondary"><ClipboardList className="h-7 w-7 text-muted-foreground" /></span>
+            <p className="mt-1 text-[17px] font-semibold">{records.length === 0 ? "No check-ins yet" : "Nothing matches"}</p>
+            <p className="max-w-xs text-[15px] text-muted-foreground">{records.length === 0 ? "Start a check-in from Links. Students appear here as they sign in." : "Try a different search, or clear the filters."}</p>
           </div>
         ) : (
-          <ul className="divide-y divide-border/50">
+          <ul className="divide-y-[0.5px] divide-[#e5e5ea] dark:divide-[#38383a]">
             {shown.map((r) => {
               const s = statusOf(r);
               const st = checkStatus(r.customFields, r.linkId);
@@ -856,31 +862,31 @@ function RecordsPage() {
               return (
                 <li key={r.id}>
                   <button type="button" onClick={() => setSelectedId(r.id)}
-                    className={`grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-3 text-left transition-colors duration-500 hover:bg-secondary/50 sm:px-5 md:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1fr)_auto] ${freshIds.has(r.id) ? "bg-[#34c759]/12" : ""}`}>
+                    className={`grid min-h-[56px] w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-2.5 text-left transition-colors duration-500 hover:bg-secondary/60 md:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto] ${freshIds.has(r.id) ? "bg-[#34c759]/12" : ""}`}>
                     <span className="flex min-w-0 items-center gap-3">
                       {r.customFields?.photo
-                        ? <img src={r.customFields.photoThumb || r.customFields.photo} alt="" loading="lazy" className="h-11 w-11 shrink-0 rounded-xl object-cover" />
-                        : <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-xs font-semibold text-muted-foreground">{initials(r.fullName)}</span>}
+                        ? <img src={r.customFields.photoThumb || r.customFields.photo} alt="" loading="lazy" className="h-9 w-9 shrink-0 rounded-full object-cover" />
+                        : <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e5e5ea] text-[13px] font-semibold text-[#3a3a3c] dark:bg-[#3a3a3c] dark:text-[#e5e5ea]">{initials(r.fullName)}</span>}
                       <span className="min-w-0">
-                        <span className="block truncate font-semibold">{r.fullName}</span>
-                        <span className="block truncate font-mono text-[12px] text-muted-foreground">{r.matricNumber}</span>
+                        <span className="block truncate text-[15px] font-medium">{r.fullName}</span>
+                        <span className="block truncate text-[13px] text-muted-foreground">{r.matricNumber}</span>
                         <span className="mt-1 flex flex-wrap gap-1">
                           {r.assignedClassCode && (
                             <span title="Class code" className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-foreground">
                               <KeyRound className="h-3 w-3" />{r.assignedClassCode}
                             </span>
                           )}
-                          <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold md:hidden ${pillClass(s)}`}>{st.label}</span>
+                          <span className={`inline-flex h-[22px] items-center rounded-full px-2 text-[12px] font-semibold md:hidden ${pillClass(s)}`}>{st.label}</span>
                           {sf && <span className="md:hidden" title={`Face server: ${sf.label}`}><StatusPill tone={sf.tone}>{sf.short}</StatusPill></span>}
                         </span>
                       </span>
                     </span>
                     <span className="hidden min-w-0 md:block">
-                      <span className="block truncate text-sm font-medium">{r.courseCode || "—"}</span>
+                      <span className="block truncate text-[15px]">{r.courseCode || "—"}</span>
                       <span className="block truncate text-[12px] text-muted-foreground">{r.level ? `${r.level} Level` : ""}{r.department ? ` · ${r.department}` : ""}</span>
                     </span>
                     <span className="hidden md:block">
-                      <span className={`inline-flex rounded-full px-2.5 py-1 text-[12px] font-semibold ${pillClass(s)}`}>{st.label}</span>
+                      <span className={`inline-flex h-[26px] items-center whitespace-nowrap rounded-full px-2.5 text-[13px] font-semibold ${pillClass(s)}`}>{st.label}</span>
                       {r.distanceMeters && !isAnywhereRecord(r.linkId) ? <span className="ml-2 text-[12px] text-muted-foreground tabular-nums">{r.distanceMeters} m</span> : null}
                       {sf && <span className="mt-1 block" title={`Face server: ${sf.label}`}><StatusPill tone={sf.tone}>{sf.short}</StatusPill></span>}
                     </span>
@@ -889,15 +895,15 @@ function RecordsPage() {
                         const res = byType[t];
                         return (
                           <span key={t} title={res ? `${t}: ${res.cheated ? "cheated" : `${res.score}/${res.total}`}${unmarkedTheory(res) > 0 ? " (* theory answers to mark)" : ""}` : `${t}: not taken`}
-                            className={`inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 text-[11px] font-semibold tabular-nums ${!res ? "bg-secondary/60 text-muted-foreground/60" : res.cheated ? "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300" : res.score / res.total >= 0.5 ? "bg-[#34c759]/12 text-[#0b7a59] dark:text-[#5fe3b0]" : "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"}`}>
+                            className={`inline-flex h-[22px] min-w-6 items-center justify-center rounded-full px-2 text-[12px] font-semibold tabular-nums ${!res ? "bg-secondary text-muted-foreground/70" : res.cheated ? "bg-[#ffecec] text-[#c4001b] dark:bg-[#ff453a]/15 dark:text-[#ff6961]" : res.score / res.total >= 0.5 ? "bg-[#e8f8ec] text-[#1a7f37] dark:bg-[#30d158]/15 dark:text-[#30d158]" : "bg-[#fff3e0] text-[#b25000] dark:bg-[#ff9f0a]/15 dark:text-[#ff9f0a]"}`}>
                             {res ? (res.cheated ? "✕" : `${res.score}/${res.total}${unmarkedTheory(res) > 0 ? "*" : ""}`) : t}
                           </span>
                         );
                       })}
                     </span>
-                    <span className="w-auto text-right text-[12px] tabular-nums text-muted-foreground md:w-28">
+                    <span className="w-auto whitespace-nowrap text-right text-[13px] tabular-nums text-muted-foreground md:w-28 md:text-[15px]">
                       {new Date(r.submittedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                      <span className="block">{new Date(r.submittedAt).toLocaleDateString([], { day: "numeric", month: "short" })}</span>
+                      <span className="block text-[12px] md:text-[13px]">{new Date(r.submittedAt).toLocaleDateString([], { day: "numeric", month: "short" })}</span>
                     </span>
                   </button>
                 </li>
@@ -905,18 +911,18 @@ function RecordsPage() {
             })}
           </ul>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 px-5 py-3 text-[12px] text-muted-foreground">
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 text-[14px] text-muted-foreground">
           <span>
             {shown.length > 0 ? `Showing ${shown.length} of ${records.length}. ` : ""}
             {loadedSince ? `Check-ins since ${new Date(loadedSince).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}.` : "All check-ins loaded."}
           </span>
           {loadedSince && (
             <button type="button" disabled={loadingOlder} onClick={loadOlder}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-secondary/70 px-4 text-[13px] font-medium text-foreground hover:bg-secondary disabled:opacity-60">
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-card px-4 text-[14px] font-semibold text-foreground hover:bg-card/80 disabled:opacity-60">
               {loadingOlder ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null} Load older
             </button>
           )}
-        </div>
       </div>
 
       {/* ── Detail drawer ── */}
@@ -924,17 +930,17 @@ function RecordsPage() {
         {selected && (
           <SideSheet title={selected.fullName} subtitle={selected.matricNumber} onClose={() => setSelectedId(null)}>
             <CheckInPhotos record={selected} />
-            <span className={`inline-flex w-fit rounded-full px-3 py-1 text-[13px] font-semibold ${pillClass(statusOf(selected))}`}>{checkStatus(selected.customFields, selected.linkId).label}</span>
+            <span className={`inline-flex h-[26px] w-fit items-center rounded-full px-3 text-[13px] font-semibold ${pillClass(statusOf(selected))}`}>{checkStatus(selected.customFields, selected.linkId).label}</span>
             {(() => {
               const sf = serverFaceMark(selected);
               return sf && (
-                <div className="rounded-2xl border px-4 py-3 text-sm">
-                  <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">Face server</p>
+                <div className="rounded-[14px] bg-card px-4 py-3 text-[15px]">
+                  <p className="text-[12px] font-semibold uppercase tracking-[0.4px] text-muted-foreground">Face server</p>
                   <p className={`mt-0.5 font-medium ${sf.tone === "green" ? "text-[#0b6b4f] dark:text-emerald-300" : sf.tone === "amber" ? "text-amber-700 dark:text-amber-300" : ""}`}>{sf.label}</p>
                 </div>
               );
             })()}
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-2xl bg-secondary/50 p-4 text-sm">
+            <dl className="divide-y-[0.5px] divide-[#e5e5ea] overflow-hidden rounded-[14px] bg-card text-[15px] dark:divide-[#38383a]">
               {([
                 ["Course", selected.courseCode || "—"],
                 ["Level", selected.level ? `${selected.level} Level` : "—"],
@@ -947,9 +953,9 @@ function RecordsPage() {
                 ["Topic", selected.topic || "—"],
                 ["Signed", new Date(selected.submittedAt).toLocaleString()],
               ] as const).map(([k, v]) => (
-                <div key={k} className="min-w-0">
-                  <dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">{k}</dt>
-                  <dd className="mt-0.5 break-words font-medium">{v}</dd>
+                <div key={k} className="flex min-h-11 min-w-0 items-center justify-between gap-4 px-4 py-2.5">
+                  <dt className="shrink-0 text-muted-foreground">{k}</dt>
+                  <dd className="min-w-0 break-words text-right font-medium">{v}</dd>
                 </div>
               ))}
             </dl>
@@ -957,15 +963,15 @@ function RecordsPage() {
               <p className="text-[13px] text-muted-foreground"><MapPin className="mr-1 inline h-3.5 w-3.5" />{selected.customFields.photoAddress}</p>
             )}
             <div>
-              <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">Tests</p>
+              <p className="mb-2 px-1 text-[12px] font-semibold uppercase tracking-[0.4px] text-muted-foreground">Tests</p>
               <div className="grid grid-cols-3 gap-2">
                 {TEST_TYPES.map((t) => {
                   const res = (testResultMap.get(selected.matricNumber.toLowerCase()) ?? {})[t];
                   return (
                     <button key={t} type="button" disabled={!res} onClick={() => res && setEditingTestResult(res)}
-                      className="rounded-xl bg-secondary/50 p-3 text-left transition-colors enabled:hover:bg-secondary disabled:opacity-60">
+                      className="rounded-[14px] bg-card p-3 text-left transition-colors enabled:hover:bg-card/80 disabled:opacity-60">
                       <span className="block text-[12px] text-muted-foreground">{t}</span>
-                      <span className="block font-display text-lg font-bold tabular-nums">{res ? (res.cheated ? "Cheated" : `${res.score}/${res.total}`) : "—"}</span>
+                      <span className="block text-lg font-bold tabular-nums">{res ? (res.cheated ? "Cheated" : `${res.score}/${res.total}`) : "—"}</span>
                       {res && (unmarkedTheory(res) > 0
                         ? <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">{unmarkedTheory(res)} to mark</span>
                         : <span className="text-[11px] text-muted-foreground">Tap to edit</span>)}
@@ -975,8 +981,8 @@ function RecordsPage() {
               </div>
             </div>
             <div className="mt-auto grid grid-cols-2 gap-2 pt-2">
-              <Button variant="outline" onClick={() => { const r = selected; setSelectedId(null); openEdit(r); }} className="h-11 rounded-full"><Pencil className="mr-1.5 h-4 w-4" /> Edit</Button>
-              <Button variant="outline" onClick={() => { const id = selected.id; setSelectedId(null); deleteRecord(id); }} className="h-11 rounded-full text-destructive hover:text-destructive"><Trash2 className="mr-1.5 h-4 w-4" /> Delete</Button>
+              <Button variant="ghost" onClick={() => { const r = selected; setSelectedId(null); openEdit(r); }} className="h-11 rounded-full bg-card text-[15px] font-semibold hover:bg-card/80"><Pencil className="mr-1.5 h-4 w-4" /> Edit</Button>
+              <Button variant="ghost" onClick={() => { const id = selected.id; setSelectedId(null); deleteRecord(id); }} className="h-11 rounded-full bg-card text-[15px] font-semibold text-[#d70015] hover:bg-card/80 hover:text-[#d70015] dark:text-[#ff453a] dark:hover:text-[#ff453a]"><Trash2 className="mr-1.5 h-4 w-4" /> Delete</Button>
             </div>
           </SideSheet>
         )}
@@ -987,7 +993,7 @@ function RecordsPage() {
         {showAi && (
           <SideSheet title="Ask AI" subtitle="About your attendance records" onClose={() => setShowAi(false)}>
             <AskAiChat rows={aiRows} onNavigate={() => setShowAi(false)} />
-            <details className="rounded-2xl bg-secondary/40 p-3 text-sm">
+            <details className="rounded-[14px] bg-card p-3 text-sm">
               <summary className="cursor-pointer font-medium text-muted-foreground">Voice assistant (works offline)</summary>
               <div className="mt-3"><VoiceAssistant records={records} /></div>
             </details>
@@ -1037,10 +1043,10 @@ function SideSheet({ title, subtitle, onClose, children }: { title: string; subt
         className="flex h-full w-full max-w-md flex-col gap-4 overflow-y-auto bg-background p-5 pb-8 shadow-2xl sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="truncate font-display text-2xl font-bold">{title}</h2>
-            {subtitle && <p className="truncate font-mono text-[13px] text-muted-foreground">{subtitle}</p>}
+            <h2 className="truncate text-[28px] font-bold tracking-[-0.4px]">{title}</h2>
+            {subtitle && <p className="truncate text-[15px] text-muted-foreground">{subtitle}</p>}
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-full p-2 text-muted-foreground hover:bg-secondary hover:text-foreground"><X className="h-5 w-5" /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-card text-muted-foreground hover:text-foreground"><X className="h-5 w-5" /></button>
         </div>
         {children}
       </motion.aside>
