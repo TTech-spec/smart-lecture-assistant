@@ -35,8 +35,11 @@ function ReviewPage() {
       setLoading(false);
     });
     pull();
-    const t = setInterval(pull, 15_000);
-    return () => { alive = false; clearInterval(t); };
+    // Every 30 s, and only while this tab is on screen
+    const t = setInterval(() => { if (document.visibilityState === "visible") pull(); }, 30_000);
+    const onShow = () => { if (document.visibilityState === "visible") pull(); };
+    document.addEventListener("visibilitychange", onShow);
+    return () => { alive = false; clearInterval(t); document.removeEventListener("visibilitychange", onShow); };
   }, []);
 
   const queue = useMemo(

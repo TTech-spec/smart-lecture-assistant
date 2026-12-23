@@ -1483,9 +1483,59 @@ export async function fetchAllFromSupabaseOnce(): Promise<AllData | null> {
   }
 }
 
-export async function syncFromSupabase(): Promise<void> {
+// Every dashboard screen (and the frame and Nova around it) asks for a sync
+// when it opens. Without these guards each page change downloaded the whole
+// 60-day window several times over. Now: one download at a time, a full one
+// at most every 10 minutes, and in between only the newest check-ins.
+const FULL_SYNC_EVERY_MS = 10 * 60_000;
+/** Recent check-ins are fetched again so late face results and flags arrive. */
+const RECENT_OVERLAP_MS = 15 * 60_000;
+let lastFullSync = 0;
+let syncing: Promise<void> | null = null;
+
+/** Brings the dashboard's data up to date. `force` always does a full download. */
+export function syncFromSupabase(opts: { force?: boolean } = {}): Promise<void> {
+  if (syncing) return syncing;
+  const full = opts.force || Date.now() - lastFullSync > FULL_SYNC_EVERY_MS;
+  syncing = (full ? fullSync() : syncRecentRecords()).finally(() => { syncing = null; });
+  return syncing;
+}
+
+/** Check-ins from the last few minutes before our newest one, merged in by id. */
+async function syncRecentRecords(): Promise<void> {
+  if (!supabase || typeof window === "undefined") return;
+  const current = loadRecords();
+  const newest = current.reduce((m, r) => (r.submittedAt > m ? r.submittedAt : m), "");
+  if (!newest) return fullSync();
+  const since = new Date(new Date(newest).getTime() - RECENT_OVERLAP_MS).toISOString();
+  const [{ data, error }, linksRes] = await Promise.all([
+    supabase.from("attendance_records").select("*").gte("submitted_at", since).order("submitted_at", { ascending: false }).limit(1000),
+    supabase.from("attendance_links").select("*").order("created_at", { ascending: false }),
+  ]);
+  if (!error && data) {
+    if (data.length >= 1000) return fullSync(); // a lot arrived: take the full window instead
+    const byId = new Map(current.map((r) => [r.id, r]));
+    let changed = false;
+    for (const row of data as Row[]) {
+      const fresh = recordFromDb(row);
+      const old = byId.get(fresh.id);
+      if (!old || JSON.stringify(old) !== JSON.stringify(fresh)) { byId.set(fresh.id, fresh); changed = true; }
+    }
+    if (changed) {
+      writeRecords([...byId.values()].sort((x, y) => y.submittedAt.localeCompare(x.submittedAt)));
+      window.dispatchEvent(new Event("att:records"));
+    }
+  }
+  if (!linksRes.error && linksRes.data && linksRes.data.length > 0) {
+    localStorage.setItem(LINKS_KEY, JSON.stringify(linksRes.data.map(linkFromDb)));
+    window.dispatchEvent(new Event("att:links"));
+  }
+}
+
+async function fullSync(): Promise<void> {
   const data = await fetchAllFromSupabaseOnce();
   if (!data || typeof window === "undefined") return;
+  lastFullSync = Date.now();
 
   if (data.settings) {
     localStorage.setItem(SET_KEY, JSON.stringify(data.settings));
@@ -2341,6 +2391,7 @@ export async function fetchReviewQueue(): Promise<{ ok: true; count: number } | 
     .from("attendance_records")
     .select("*")
     .or(orFilter)
+    .is("custom_fields->>reviewed", null) // decided ones arrive with the regular sync
     .order("submitted_at", { ascending: false })
     .limit(1000);
   if (error) return { ok: false, message: error.message };
