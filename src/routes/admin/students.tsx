@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { friendlyError } from "@/lib/friendly-error";
 import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
 import { createPortal } from "react-dom";
-import { Camera, ChevronDown, FileUp, IdCard, Images, ScanFace, ToggleLeft, ToggleRight, UserPlus, Loader2, Pencil, RefreshCw, Search, Trash2, Upload, Users, X } from "lucide-react";
+import { Bell, Camera, ChevronDown, CheckCircle2, AlertTriangle, FileUp, IdCard, Images, ScanFace, ToggleLeft, ToggleRight, UserPlus, Loader2, Pencil, RefreshCw, Search, Trash2, Upload, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -239,135 +239,168 @@ function StudentsPage() {
     }
   }
 
+  const tabs = ([["all", "All", students.length], ["no_matric", "No matric yet", noMatric.length], ["by_student", "Added by student", byStudent.length], ["no_face", "No face yet", noFace.length], ...(mismatch.length ? [["mismatch", "Face didn't match", mismatch.length]] : []), ...(photoKeys ? [["no_photo", "No profile picture", noPhoto.length]] : []), ...(reverify.length ? [["reverify", "Asked to re-verify", reverify.length]] : [])] as [Filter, string, number][]);
+  const rowProps = (st: StudentProfile) => ({ st, onReset: reset, onChanged: load, asked: !!photoLists && hasProfilePhoto(photoLists.flagged, st.matricNumber, st.utmeRegNo), hasPic: !!photoKeys && hasProfilePhoto(photoKeys, st.matricNumber, st.utmeRegNo), onPhotoAsked: () => setPhotoReload((n) => n + 1) });
+  const pill = "inline-flex h-10 items-center gap-2 rounded-full px-4 text-[15px] font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50";
+  const smallPill = "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-secondary px-4 text-sm font-semibold text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-60";
+  const hasTodo = (photoKeys && students.length > 0) || toRemind.length > 0 || jambAsMatric.length > 0;
+
   return (
-    <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold">Students</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {students.length} on your list
-            {students.some((s) => s.utmeRegNo) && <> · {students.length - noMatric.length} have a matric number · {noMatric.length} still on UTME only</>}
-          </p>
+    <main className="mx-auto flex max-w-[1180px] flex-col gap-5 px-4 pb-10 pt-4 sm:px-6 lg:px-8 lg:pt-[18px]">
+      <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-[13px] font-semibold uppercase tracking-[0.02em] text-muted-foreground">Your class list</p>
+          <h1 className="mt-0.5 text-[34px] font-bold leading-tight tracking-[-0.025em]">Students</h1>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" className="h-10 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-            onClick={clearList} disabled={clearing || toClear.length === 0} data-tour="students-clear">
-            {clearing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
-            {scoped ? `Clear ${toClear.length} shown` : "Clear list"}
-          </Button>
-          <Button variant="outline" className="h-10" onClick={() => setPanel("import")}><Upload className="mr-2 h-4 w-4" /> Upload student list</Button>
-          <Button variant="outline" className="h-10" onClick={() => setPanel("photos")} data-tour="students-photos"><Images className="mr-2 h-4 w-4" /> Upload photos</Button>
-          <Button variant="outline" className="h-10" onClick={() => setPanel("faces")} disabled={toCheck.length === 0} data-tour="students-check-faces"><ScanFace className="mr-2 h-4 w-4" /> Check faces</Button>
-          <Button className="h-10" onClick={() => setPanel("matric")}><FileUp className="mr-2 h-4 w-4" /> Upload matric numbers</Button>
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:justify-end">
+          <button type="button" className={`${pill} justify-center bg-card text-foreground hover:bg-secondary`} onClick={() => setPanel("photos")} data-tour="students-photos"><Images className="h-[17px] w-[17px]" /> Upload photos</button>
+          <button type="button" className={`${pill} justify-center bg-card text-foreground hover:bg-secondary`} onClick={() => setPanel("matric")}><FileUp className="h-[17px] w-[17px]" /> Matric numbers</button>
+          <button type="button" className={`${pill} justify-center bg-card text-foreground hover:bg-secondary`} onClick={() => setPanel("faces")} disabled={toCheck.length === 0} data-tour="students-check-faces"><ScanFace className="h-[17px] w-[17px]" /> Check faces</button>
+          <button type="button" className={`${pill} order-first col-span-2 justify-center whitespace-nowrap bg-foreground text-background hover:opacity-90 sm:order-none`} onClick={() => setPanel("import")}><Upload className="h-[17px] w-[17px]" /> Upload student list</button>
         </div>
       </div>
 
-      {photoKeys && students.length > 0 && (
-        <p className="mt-4 text-sm text-muted-foreground">
-          <Camera className="mr-1.5 inline h-4 w-4 align-[-3px] text-primary" />
-          <strong className="text-foreground">Profile pictures: {students.length - noPhoto.length} of {students.length}</strong> students, each proven with a live face scan.
-          {reverify.length > 0 && <> <strong className="text-amber-700 dark:text-amber-400">{reverify.length} asked to re-verify.</strong></>}
-          <Button type="button" variant="outline" size="sm" className="ml-3 h-8 rounded-full align-middle" onClick={checkPictures} disabled={!!audit}>
-            {audit ? <><Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Checking {audit.done} of {audit.total}…</> : <><ScanFace className="mr-1.5 h-3.5 w-3.5" /> Check profile pictures</>}
-          </Button>
-        </p>
+      {students.length > 0 && (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <Tile label="On your list" n={students.length} />
+          <Tile label="Have a matric number" n={students.length - noMatric.length} />
+          <Tile label="Face saved" n={students.length - noFace.length} />
+          {photoKeys ? <Tile label="Profile picture" n={students.length - noPhoto.length} /> : <Tile label="Need to verify" n={toRemind.length} alert={toRemind.length > 0} />}
+        </div>
       )}
-      {toRemind.length > 0 && (
-        <p className="mt-3 text-sm text-muted-foreground" data-testid="remind-row">
-          <strong className="text-foreground">{toRemind.length} {toRemind.length === 1 ? "student needs" : "students need"} to verify their face or fix their picture.</strong>
-          <Button type="button" variant="outline" size="sm" className="ml-3 h-8 rounded-full align-middle" onClick={remind} disabled={!!reminding}>
-            {reminding ? <><Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Sending {reminding.done} of {reminding.total}…</> : "Send them a reminder"}
-          </Button>
-        </p>
+
+      {hasTodo && (
+        <section aria-label="To do" className="overflow-hidden rounded-[20px] bg-card">
+          {photoKeys && students.length > 0 && (
+            <TodoRow icon={Camera} tone="plain"
+              title={<>Profile pictures: {students.length - noPhoto.length} of {students.length}</>}
+              text={<>Each one proven with a live face scan.{reverify.length > 0 && <> <strong className="text-[#b25000] dark:text-[#ffb340]">{reverify.length} asked to re-verify.</strong></>}</>}>
+              <button type="button" className={smallPill} onClick={checkPictures} disabled={!!audit}>
+                {audit ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking {audit.done} of {audit.total}…</> : <><ScanFace className="h-3.5 w-3.5" /> Check profile pictures</>}
+              </button>
+            </TodoRow>
+          )}
+          {toRemind.length > 0 && (
+            <TodoRow icon={Bell} tone="warn" testId="remind-row"
+              title={<>{toRemind.length} {toRemind.length === 1 ? "student needs" : "students need"} to verify their face or fix their picture.</>}
+              text="They get a notice on their phone if they turned on notifications.">
+              <button type="button" className={smallPill} onClick={remind} disabled={!!reminding}>
+                {reminding ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Sending {reminding.done} of {reminding.total}…</> : "Send them a reminder"}
+              </button>
+            </TodoRow>
+          )}
+          {jambAsMatric.length > 0 && (
+            <TodoRow icon={IdCard} tone="warn" testId="jamb-row"
+              title={<>{jambAsMatric.length} {jambAsMatric.length === 1 ? "student has" : "students have"} a JAMB number saved as their matric number.</>}
+              text="Fixing it keeps their check-ins.">
+              <button type="button" className={smallPill} onClick={fixJamb} disabled={!!fixingJamb}>
+                {fixingJamb ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Fixing {fixingJamb.done} of {fixingJamb.total}…</> : jambAsMatric.length === 1 ? "Fix it" : "Fix all"}
+              </button>
+            </TodoRow>
+          )}
+        </section>
       )}
-      {jambAsMatric.length > 0 && (
-        <p className="mt-3 text-sm text-muted-foreground" data-testid="jamb-row">
-          <strong className="text-foreground">{jambAsMatric.length} {jambAsMatric.length === 1 ? "student has" : "students have"} a JAMB number saved as their matric number.</strong>
-          <Button type="button" variant="outline" size="sm" className="ml-3 h-8 rounded-full align-middle" onClick={fixJamb} disabled={!!fixingJamb}>
-            {fixingJamb ? <><Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> Fixing {fixingJamb.done} of {fixingJamb.total}…</> : jambAsMatric.length === 1 ? "Fix it" : "Fix all"}
-          </Button>
-        </p>
-      )}
-      <div className="mt-5 grid gap-3 lg:grid-cols-2">
+
+      <section aria-label="Student settings" className="overflow-hidden rounded-[20px] bg-card">
         <SettingSwitch setting="registrationEnabled" />
         <SettingSwitch setting="profilePhotoRequired" />
-      </div>
+      </section>
 
-      <div className="mt-5 flex flex-wrap items-center gap-2">
-        {([["all", `All (${students.length})`], ["no_matric", `No matric yet (${noMatric.length})`], ["by_student", `Added by student (${byStudent.length})`], ["no_face", `No face yet (${noFace.length})`], ...(mismatch.length ? [["mismatch", `Face didn't match (${mismatch.length})`]] : []), ...(photoKeys ? [["no_photo", `No profile picture (${noPhoto.length})`]] : []), ...(reverify.length ? [["reverify", `Asked to re-verify (${reverify.length})`]] : [])] as [Filter, string][]).map(([k, label]) => (
-          <button key={k} type="button" onClick={() => setFilter(k)} aria-pressed={filter === k}
-            className={`h-9 rounded-full px-3.5 text-sm ${filter === k ? "bg-foreground font-semibold text-background" : "border bg-card"}`}>{label}</button>
-        ))}
-        <div className="ml-auto flex w-full gap-2 sm:w-auto">
-          <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, UTME or matric" className="h-10 w-full pl-9 sm:w-64" />
-          </div>
-          <Button variant="outline" size="sm" className="h-10 shrink-0" onClick={load} disabled={loading} aria-label="Refresh">
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <label className="flex h-10 min-w-0 flex-[1_1_260px] items-center gap-2 rounded-[12px] bg-[#e3e3e8] px-3.5 text-muted-foreground dark:bg-[#1c1c1e]">
+            <Search className="h-4 w-4 shrink-0" />
+            <span className="sr-only">Search students</span>
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, UTME or matric"
+              className="h-full min-w-0 flex-1 border-0 bg-transparent text-[15px] text-foreground outline-none placeholder:text-muted-foreground" />
+          </label>
+          <label className="relative min-w-0 flex-[1_1_150px] sm:flex-none">
+            <span className="sr-only">Department</span>
+            <select value={dept} onChange={(e) => setDept(e.target.value)}
+              className={`h-10 w-full appearance-none truncate rounded-full bg-card pl-4 pr-9 text-sm sm:w-56 ${dept ? "font-semibold ring-2 ring-foreground" : ""}`}>
+              <option value="">All depts</option>
+              {departments.map((d) => <option key={d.key} value={d.key}>{d.label} ({d.n})</option>)}
+              {noDept > 0 && <option value={NO_DEPT}>No department ({noDept})</option>}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          </label>
+          <label className="relative min-w-0 flex-[1_1_120px] sm:flex-none">
+            <span className="sr-only">Gender</span>
+            <select value={gender} onChange={(e) => setGender(e.target.value)}
+              className={`h-10 w-full appearance-none rounded-full bg-card pl-4 pr-9 text-sm sm:w-40 ${gender ? "font-semibold ring-2 ring-foreground" : ""}`}>
+              <option value="">All genders</option>
+              <option value="male">Male ({genderCount("male")})</option>
+              <option value="female">Female ({genderCount("female")})</option>
+              {genderCount("other") > 0 && <option value="other">Other ({genderCount("other")})</option>}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          </label>
+          <button type="button" onClick={load} disabled={loading} aria-label="Refresh"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-card text-foreground hover:bg-secondary disabled:opacity-60">
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-          </Button>
+          </button>
         </div>
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <label className="relative w-[calc(50%-0.25rem)] min-w-0 sm:w-auto">
-          <span className="sr-only">Department</span>
-          <select value={dept} onChange={(e) => setDept(e.target.value)}
-            className={`h-10 w-full appearance-none truncate rounded-full border bg-card pl-3.5 pr-9 text-sm sm:w-60 ${dept ? "border-foreground font-semibold" : ""}`}>
-            <option value="">All depts</option>
-            {departments.map((d) => <option key={d.key} value={d.key}>{d.label} ({d.n})</option>)}
-            {noDept > 0 && <option value={NO_DEPT}>No department ({noDept})</option>}
-          </select>
-          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        </label>
-        <label className="relative w-[calc(50%-0.25rem)] min-w-0 sm:w-auto">
-          <span className="sr-only">Gender</span>
-          <select value={gender} onChange={(e) => setGender(e.target.value)}
-            className={`h-10 w-full appearance-none rounded-full border bg-card pl-3.5 pr-9 text-sm sm:w-44 ${gender ? "border-foreground font-semibold" : ""}`}>
-            <option value="">All genders</option>
-            <option value="male">Male ({genderCount("male")})</option>
-            <option value="female">Female ({genderCount("female")})</option>
-            {genderCount("other") > 0 && <option value="other">Other ({genderCount("other")})</option>}
-          </select>
-          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        </label>
-        {narrowed && (
-          <div className="flex w-full items-center gap-1 sm:w-auto">
-            <span className="text-sm text-muted-foreground">
-              {filtered.filter((s) => s.status !== "reset_requested").length} of {students.length} shown
-            </span>
-            <button type="button" onClick={() => { setDept(""); setGender(""); }}
-              className="inline-flex h-9 items-center gap-1 rounded-full px-3 text-sm font-medium text-primary hover:bg-secondary">
-              <X className="h-3.5 w-3.5" /> Clear filters
+        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+          <div role="group" aria-label="Show" className="inline-flex gap-0.5 rounded-[10px] bg-[#e3e3e8] p-0.5 dark:bg-[#1c1c1e]">
+            {tabs.map(([k, label, n]) => (
+              <button key={k} type="button" onClick={() => setFilter(k)} aria-pressed={filter === k}
+                className={`h-9 shrink-0 whitespace-nowrap rounded-[8px] px-3.5 text-sm font-semibold transition-colors ${filter === k ? "bg-card shadow-[0_1px_3px_rgba(0,0,0,0.12)] dark:bg-[#636366]" : "text-foreground/80 hover:text-foreground"}`}>
+                {label} <span className="font-normal tabular-nums opacity-60">{n}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        {(narrowed || students.length > 0) && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1">
+              {narrowed && (
+                <>
+                  <span className="text-sm text-muted-foreground">
+                    {filtered.filter((s) => s.status !== "reset_requested").length} of {students.length} shown
+                  </span>
+                  <button type="button" onClick={() => { setDept(""); setGender(""); }}
+                    className="inline-flex h-10 items-center gap-1 rounded-full px-3 text-sm font-semibold text-foreground hover:bg-card">
+                    <X className="h-3.5 w-3.5" /> Clear filters
+                  </button>
+                </>
+              )}
+            </div>
+            <button type="button" onClick={clearList} disabled={clearing || toClear.length === 0} data-tour="students-clear"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold text-[#d70015] hover:bg-[#ff3b30]/10 disabled:pointer-events-none disabled:opacity-50 dark:text-[#ff6961]">
+              {clearing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+              {scoped ? `Clear ${toClear.length} shown` : "Clear list"}
             </button>
           </div>
         )}
       </div>
 
       {resets.length > 0 && (
-        <section className="mt-6">
-          <p className="text-sm font-semibold text-amber-700 dark:text-amber-400">Reset requested ({resets.length})</p>
-          <div className="mt-2 divide-y rounded-xl border bg-card">
-            {resets.map((st) => <Row key={st.matricNumber} st={st} onReset={reset} onChanged={load} asked={!!photoLists && hasProfilePhoto(photoLists.flagged, st.matricNumber, st.utmeRegNo)} hasPic={!!photoKeys && hasProfilePhoto(photoKeys, st.matricNumber, st.utmeRegNo)} onPhotoAsked={() => setPhotoReload((n) => n + 1)} label="Approve reset" />)}
-          </div>
+        <section>
+          <p className="mb-2 px-1 text-[13px] font-semibold uppercase tracking-[0.02em] text-[#b25000] dark:text-[#ffb340]">Reset requested ({resets.length})</p>
+          <StudentList>
+            {resets.map((st) => <Row key={st.matricNumber} {...rowProps(st)} label="Approve reset" />)}
+          </StudentList>
         </section>
       )}
 
-      <section className="mt-4">
+      <section>
         {error ? (
-          <p className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">{error}</p>
+          <p className="rounded-[20px] bg-amber-50 p-4 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">{error}</p>
         ) : loading && students.length === 0 ? (
-          <div className="flex items-center justify-center py-16 text-muted-foreground"><Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading…</div>
+          <div className="flex items-center justify-center rounded-[20px] bg-card py-16 text-muted-foreground"><Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading…</div>
         ) : filtered.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 py-16 text-center text-muted-foreground">
-            <Users className="h-10 w-10 opacity-20" />
-            <p className="font-medium">{students.length === 0 ? "No students yet" : "No matches"}</p>
+          <div className="flex flex-col items-center gap-2 rounded-[20px] bg-card px-6 py-16 text-center text-muted-foreground">
+            <span className="mb-1 flex h-14 w-14 items-center justify-center rounded-full bg-secondary"><Users className="h-7 w-7 text-foreground/60" /></span>
+            <p className="text-[17px] font-semibold text-foreground">{students.length === 0 ? "No students yet" : "No matches"}</p>
             {students.length === 0 && <p className="max-w-md text-sm">Upload the list you collected (Google Form → Sheet → Download as CSV), or share <code className="rounded bg-secondary px-1">/register</code> with your class.</p>}
+            {students.length === 0 && (
+              <button type="button" className={`${pill} mt-3 bg-foreground text-background hover:opacity-90`} onClick={() => setPanel("import")}><Upload className="h-[17px] w-[17px]" /> Upload student list</button>
+            )}
           </div>
         ) : (
-          <div className="divide-y rounded-xl border bg-card">
-            {filtered.filter((s) => s.status !== "reset_requested").map((st) => <Row key={st.matricNumber} st={st} onReset={reset} onChanged={load} asked={!!photoLists && hasProfilePhoto(photoLists.flagged, st.matricNumber, st.utmeRegNo)} hasPic={!!photoKeys && hasProfilePhoto(photoKeys, st.matricNumber, st.utmeRegNo)} onPhotoAsked={() => setPhotoReload((n) => n + 1)} label="Remove" />)}
-          </div>
+          <StudentList>
+            {filtered.filter((s) => s.status !== "reset_requested").map((st) => <Row key={st.matricNumber} {...rowProps(st)} label="Remove" />)}
+          </StudentList>
         )}
       </section>
 
@@ -378,6 +411,41 @@ function StudentsPage() {
     </main>
   );
 }
+
+function Tile({ label, n, alert }: { label: string; n: number; alert?: boolean }) {
+  return (
+    <div className="rounded-[18px] bg-card px-[18px] py-3.5">
+      <p className={`text-[13px] font-semibold ${alert ? "text-[#d70015] dark:text-[#ff6961]" : "text-muted-foreground"}`}>{label}</p>
+      <p className="mt-1.5 text-[28px] font-bold leading-none tabular-nums">{n}</p>
+    </div>
+  );
+}
+
+function TodoRow({ icon: Icon, tone, title, text, testId, children }: { icon: typeof Camera; tone: "plain" | "warn"; title: React.ReactNode; text: React.ReactNode; testId?: string; children: React.ReactNode }) {
+  return (
+    <div data-testid={testId} className="flex flex-wrap items-center gap-3 px-4 py-3 [&+&]:border-t [&+&]:border-border sm:flex-nowrap">
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] ${tone === "warn" ? "bg-[#ff9500] text-white" : "bg-[#1c1c1e] text-white dark:bg-[#3a3a3c]"}`}><Icon className="h-[18px] w-[18px]" /></span>
+      <div className="min-w-0 flex-1 text-sm">
+        <p className="font-semibold text-foreground">{title}</p>
+        <p className="text-[13px] text-muted-foreground">{text}</p>
+      </div>
+      <div className="w-full pl-12 sm:w-auto sm:pl-0">{children}</div>
+    </div>
+  );
+}
+
+/** The student table: column names on wide screens, stacked rows on phones. */
+function StudentList({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="overflow-hidden rounded-[20px] bg-card">
+      <div aria-hidden className={`hidden border-b border-border px-4 pb-2.5 pt-3.5 text-[12px] font-semibold uppercase tracking-[0.03em] text-muted-foreground md:grid ${ROW_COLS}`}>
+        <span>Student</span><span>Department</span><span>Face</span><span>Matric</span><span />
+      </div>
+      <div className="divide-y divide-border">{children}</div>
+    </div>
+  );
+}
+const ROW_COLS = "md:grid-cols-[minmax(0,2.3fr)_minmax(0,1.6fr)_minmax(0,0.9fr)_minmax(0,1.3fr)_88px] md:gap-4 md:items-center";
 
 type SwitchKey = "profileCheckEnabled" | "registrationEnabled" | "profilePhotoRequired";
 /** Missing setting: Check my profile starts off; registration and the profile picture start on. */
@@ -466,14 +534,14 @@ function SettingSwitch({ setting }: { setting: SwitchKey }) {
 
   const Icon = t.icon;
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3">
-      <Icon className="h-5 w-5 shrink-0 text-primary" />
+    <div className="flex items-center gap-3 px-4 py-3 [&+&]:border-t [&+&]:border-border">
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-white ${on ? "bg-[#34c759]" : "bg-[#8e8e93] dark:bg-[#3a3a3c]"}`}><Icon className="h-[18px] w-[18px]" /></span>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold">{t.title}</p>
-        <p className="text-xs text-muted-foreground">{on === null ? "Checking…" : on ? t.on : t.off}</p>
+        <p className="text-[15px] font-semibold">{t.title}</p>
+        <p className="text-[13px] text-muted-foreground">{on === null ? "Checking…" : on ? t.on : t.off}</p>
       </div>
       <button type="button" onClick={flip} disabled={on === null || busy} aria-pressed={Boolean(on)} data-tour={t.tour}
-        className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition disabled:opacity-60 ${on ? "bg-[#e7f8f1] text-[#0b6b4f] dark:bg-emerald-900/30 dark:text-emerald-300" : "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300"}`}>
+        className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition disabled:opacity-60 ${on ? "bg-[#34c759]/15 text-[#248a3d] dark:bg-[#30d158]/20 dark:text-[#30d158]" : "bg-[#ff3b30]/10 text-[#d70015] dark:bg-[#ff453a]/20 dark:text-[#ff6961]"}`}>
         {on === null || busy ? <Loader2 className="h-4 w-4 animate-spin" /> : on ? <ToggleRight className="h-5 w-5" /> : <ToggleLeft className="h-5 w-5" />}
         {on === null ? "Checking…" : on ? "Active" : "Inactive"}
       </button>
@@ -484,12 +552,12 @@ function SettingSwitch({ setting }: { setting: SwitchKey }) {
 function Tag({ st }: { st: StudentProfile }) {
   const [text, cls] = st.needsMatric
     ? ["UTME only", "bg-secondary text-muted-foreground"]
-    : st.matricSource === "student" ? ["Matric added by student", "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"]
+    : st.matricSource === "student" ? ["Matric added by student", "bg-[#ff9500]/15 text-[#b25000] dark:bg-[#ff9f0a]/20 dark:text-[#ffb340]"]
     : st.matricSource === "csv" ? ["Matric from department list", "bg-accent text-primary"]
     : st.matricSource === "lecturer" ? ["Matric added by you", "bg-accent text-primary"]
     : st.source === "imported" ? ["Imported", "bg-secondary text-muted-foreground"]
     : ["Registered in app", "bg-accent text-primary"];
-  return <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${cls}`}>{text}</span>;
+  return <span className={`inline-block max-w-full truncate whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${cls}`}>{text}</span>;
 }
 
 function Row({ st, onReset, onChanged, label, asked, hasPic, onPhotoAsked }: { st: StudentProfile; onReset: (s: StudentProfile) => void; onChanged: () => void; label: string; asked: boolean; hasPic: boolean; onPhotoAsked: () => void }) {
@@ -572,33 +640,38 @@ function Row({ st, onReset, onChanged, label, asked, hasPic, onPhotoAsked }: { s
 
   const matricShown = st.needsMatric ? "—" : st.matricNumber;
   return (
-    <div className="px-4 py-3">
-      <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
-        <Avatar st={st} hasPic={hasPic} />
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-medium">{st.fullName}</p>
-          <p className={`truncate font-mono text-[13px] ${st.needsMatric ? "text-amber-700 dark:text-amber-400" : "text-foreground/80"}`}>
-            {st.needsMatric ? "No matric number yet" : st.matricNumber}
-          </p>
-          <p className="truncate text-xs text-muted-foreground">{st.department}{st.level ? ` · ${st.level} L` : ""}</p>
-        </div>
-        {st.utmeRegNo && (
-          <div className="hidden min-w-[150px] text-xs md:block">
-            <p className="font-mono text-muted-foreground">UTME {st.utmeRegNo}</p>
+    <div className="px-4 py-2.5">
+      <div className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 ${ROW_COLS}`}>
+        <div className="flex min-w-0 items-center gap-3">
+          <Avatar st={st} hasPic={hasPic} />
+          <div className="min-w-0">
+            <p className="truncate text-[15px] font-medium">{st.fullName}</p>
+            <p className={`truncate text-[13px] ${st.needsMatric ? "text-[#b25000] dark:text-[#ffb340]" : "text-muted-foreground"}`}>
+              {st.needsMatric ? "No matric number yet" : st.matricNumber}
+            </p>
           </div>
-        )}
-        <div className="hidden lg:block"><Tag st={st} /></div>
-        <div className="ml-auto flex items-center gap-1">
-          <Button variant="ghost" size="sm" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label="Details">
+        </div>
+        <div className="col-span-2 row-start-2 min-w-0 pl-[52px] text-[13px] md:col-span-1 md:row-start-auto md:pl-0 md:text-sm">
+          <p className="truncate">{st.department || <span className="text-muted-foreground">No department</span>}{st.level ? <span className="text-muted-foreground"> · {st.level} L</span> : ""}</p>
+          {st.utmeRegNo && <p className="truncate text-[13px] text-muted-foreground">UTME {st.utmeRegNo}</p>}
+        </div>
+        <div className="col-span-2 row-start-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-[52px] md:contents">
+          <FaceState st={st} />
+          <div className="min-w-0"><Tag st={st} /></div>
+        </div>
+        <div className="col-start-2 row-start-1 flex items-center justify-end gap-0.5 md:col-start-auto md:row-start-auto">
+          <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label="Details"
+            className="flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground">
             <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
-          </Button>
-          <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => onReset(st)}>
-            <Trash2 className="h-3.5 w-3.5 sm:mr-1.5" /> <span className="hidden sm:inline">{label}</span>
-          </Button>
+          </button>
+          <button type="button" onClick={() => onReset(st)} aria-label={`${label}: ${st.fullName}`} title={label}
+            className={`flex h-10 w-10 items-center justify-center rounded-full ${label === "Remove" ? "text-[#d70015] hover:bg-[#ff3b30]/10 dark:text-[#ff6961]" : "text-[#248a3d] hover:bg-[#34c759]/10 dark:text-[#30d158]"}`}>
+            {label === "Remove" ? <Trash2 className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
+          </button>
         </div>
       </div>
       {open && (
-        <div className="mt-3 grid gap-3 rounded-lg bg-secondary/50 p-3 text-sm sm:grid-cols-2">
+        <div className="mb-1.5 mt-3 grid gap-3 rounded-[14px] bg-secondary/70 p-3.5 text-sm sm:grid-cols-2">
           <div className="flex items-center gap-3 sm:col-span-2">
             {profilePhoto ? <img src={profilePhoto} alt={`${st.fullName}'s profile picture`} className="h-20 w-20 shrink-0 rounded-2xl object-cover" />
               : <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border-2 border-dashed text-muted-foreground">{profilePhoto === undefined ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-5 w-5" />}</div>}
@@ -608,7 +681,7 @@ function Row({ st, onReset, onChanged, label, asked, hasPic, onPhotoAsked }: { s
               {asked && <p className="text-xs text-amber-700 dark:text-amber-400">Their page shows "Re-verify your profile picture" until they add a good one.</p>}
               {!asked && profilePhoto === null && <p className="text-xs text-muted-foreground">Their page already asks them to add it.</p>}
               {(asked || profilePhoto) && (
-                <Button type="button" variant="outline" size="sm" className="mt-2 h-8 rounded-full" disabled={asking} onClick={() => askPhoto(!asked)}>
+                <Button type="button" variant="outline" size="sm" className="mt-2 h-10 rounded-full px-4" disabled={asking} onClick={() => askPhoto(!asked)}>
                   {asking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : asked ? "Take the request back" : "Ask for a new photo"}
                 </Button>
               )}
@@ -635,14 +708,14 @@ function Row({ st, onReset, onChanged, label, asked, hasPic, onPhotoAsked }: { s
                   <Button variant="ghost" className="h-10" onClick={() => setEditing(false)}>Cancel</Button>
                 </div>
               ) : (
-                <Button variant="outline" size="sm" onClick={() => setEditing(true)}><Pencil className="mr-1.5 h-3.5 w-3.5" /> Add matric number</Button>
+                <Button variant="outline" size="sm" className="h-10 rounded-full px-4" onClick={() => setEditing(true)}><Pencil className="mr-1.5 h-3.5 w-3.5" /> Add matric number</Button>
               )}
             </div>
           )}
           {jambAsMatric && (
             <div className="sm:col-span-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100" data-testid="jamb-as-matric">
               <strong>This matric number looks like a JAMB number.</strong> Save it as their JAMB number, then add the real matric number.
-              <Button type="button" size="sm" className="mt-2 block" disabled={savingUtme} onClick={() => void saveUtme(st.matricNumber)}>{savingUtme ? "Saving…" : "Save as JAMB number"}</Button>
+              <Button type="button" size="sm" className="mt-2 flex h-10 rounded-full px-4" disabled={savingUtme} onClick={() => void saveUtme(st.matricNumber)}>{savingUtme ? "Saving…" : "Save as JAMB number"}</Button>
             </div>
           )}
           <NumberFixNote matric={st.matricNumber} />
@@ -657,7 +730,7 @@ function Row({ st, onReset, onChanged, label, asked, hasPic, onPhotoAsked }: { s
                 <Button type="button" variant="ghost" className="h-10" onClick={() => setUtme(null)} disabled={savingUtme}>Cancel</Button>
               </form>
             ) : (
-              <Button type="button" variant="outline" size="sm" onClick={() => setUtme(st.utmeRegNo || "")}><Pencil className="mr-1.5 h-3.5 w-3.5" /> {st.utmeRegNo ? "Correct JAMB number" : "Add JAMB number"}</Button>
+              <Button type="button" variant="outline" size="sm" className="h-10 rounded-full px-4" onClick={() => setUtme(st.utmeRegNo || "")}><Pencil className="mr-1.5 h-3.5 w-3.5" /> {st.utmeRegNo ? "Correct JAMB number" : "Add JAMB number"}</Button>
             )}
           </div>
           <div className="sm:col-span-2" data-testid="edit-details">
@@ -687,7 +760,7 @@ function Row({ st, onReset, onChanged, label, asked, hasPic, onPhotoAsked }: { s
                 </div>
               </form>
             ) : (
-              <Button type="button" variant="outline" size="sm" onClick={() => setForm(blank())}><Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit details</Button>
+              <Button type="button" variant="outline" size="sm" className="h-10 rounded-full px-4" onClick={() => setForm(blank())}><Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit details</Button>
             )}
           </div>
           <p className="sm:col-span-2 text-xs text-muted-foreground">Only lecturers can see these details.</p>
@@ -695,6 +768,13 @@ function Row({ st, onReset, onChanged, label, asked, hasPic, onPhotoAsked }: { s
       )}
     </div>
   );
+}
+
+/** Face column: saved, didn't match, or still needed. */
+function FaceState({ st }: { st: StudentProfile }) {
+  if (!st.hasFace) return <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm text-[#b25000] dark:text-[#ffb340]"><AlertTriangle className="h-4 w-4 text-[#ff9500]" />Needed</span>;
+  if (st.faceSource === "mismatch") return <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm text-[#d70015] dark:text-[#ff6961]"><AlertTriangle className="h-4 w-4" />Didn't match</span>;
+  return <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm"><CheckCircle2 className="h-4 w-4 text-[#34c759]" />Saved</span>;
 }
 
 function EditField({ id, label, className = "", children }: { id: string; label: string; className?: string; children: React.ReactNode }) {
@@ -731,11 +811,11 @@ function Avatar({ st, hasPic }: { st: StudentProfile; hasPic: boolean }) {
     } catch { /* leave the picture as it is */ }
   };
   const initials = st.fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
-  if (photo) return <span ref={ref} className="shrink-0"><img src={photo} alt={`${st.fullName}'s picture`} onLoad={onLoad} onError={() => { if (photo === pic) setPicBroken(true); }} className="h-12 w-12 rounded-full object-cover ring-2 ring-primary/30" /></span>;
-  if (photo === undefined) return <span ref={ref} aria-hidden className="block h-12 w-12 shrink-0 animate-pulse rounded-full bg-secondary" />;
-  if (blank) return <div title="Their scan picture came out blank. Their face is still on file." className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-secondary text-sm font-semibold text-muted-foreground">{initials || "?"}</div>;
+  if (photo) return <span ref={ref} className="shrink-0"><img src={photo} alt={`${st.fullName}'s picture`} onLoad={onLoad} onError={() => { if (photo === pic) setPicBroken(true); }} className="h-10 w-10 rounded-full object-cover" /></span>;
+  if (photo === undefined) return <span ref={ref} aria-hidden className="block h-10 w-10 shrink-0 animate-pulse rounded-full bg-secondary" />;
+  if (blank) return <div title="Their scan picture came out blank. Their face is still on file." className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#e5e5ea] text-[13px] font-semibold text-[#3a3a3c] dark:bg-[#3a3a3c] dark:text-[#d1d1d6]">{initials || "?"}</div>;
   return (
-    <div title="No face yet" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-amber-400 bg-amber-50 text-sm font-semibold text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+    <div title="No face yet" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-[#ff9500] bg-[#ff9500]/10 text-[13px] font-semibold text-[#b25000] dark:text-[#ffb340]">
       {initials || "?"}
     </div>
   );
@@ -749,10 +829,10 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
   if (typeof document === "undefined") return null;
   return createPortal(
     <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/55 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="max-h-[92svh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border bg-card p-5 shadow-2xl sm:rounded-2xl">
+      <div className="max-h-[92svh] w-full max-w-2xl overflow-y-auto rounded-t-[20px] bg-card p-5 shadow-2xl sm:rounded-[20px] sm:p-6">
         <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-secondary"><X className="h-4 w-4" /></button>
+          <h2 className="text-[22px] font-bold tracking-[-0.02em]">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="flex h-10 w-10 items-center justify-center rounded-full bg-secondary hover:bg-muted"><X className="h-4 w-4" /></button>
         </div>
         {children}
       </div>
@@ -867,7 +947,7 @@ function ImportPanel({ onClose, onDone, onPhotos }: { onClose: () => void; onDon
             <li className="flex gap-3"><Num n={3} /> <span>Choose the CSV below. When the import is done, set the folder back to <strong>Restricted</strong>.</span></li>
           </ol>
           <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
-          <Button className="h-12 w-full" onClick={() => fileRef.current?.click()}><Upload className="mr-2 h-4 w-4" /> Choose CSV file</Button>
+          <Button className="h-12 rounded-full w-full" onClick={() => fileRef.current?.click()}><Upload className="mr-2 h-4 w-4" /> Choose CSV file</Button>
           <p className="text-xs text-muted-foreground">Photos can be JPG, PNG or PDF. Students already on your list are updated, not added twice (matched by UTME number).</p>
         </div>
       )}
@@ -901,7 +981,7 @@ function ImportPanel({ onClose, onDone, onPhotos }: { onClose: () => void; onDon
           )}
           <div className="flex gap-2">
             <Button variant="ghost" className="h-11" onClick={() => setPhase("pick")}>Back</Button>
-            <Button className="h-11 flex-1" disabled={missing.length > 0 || usable.length === 0} onClick={run}>Import {usable.length} students</Button>
+            <Button className="h-11 rounded-full flex-1" disabled={missing.length > 0 || usable.length === 0} onClick={run}>Import {usable.length} students</Button>
           </div>
         </div>
       )}
@@ -926,7 +1006,7 @@ function ImportPanel({ onClose, onDone, onPhotos }: { onClose: () => void; onDon
               <p className="text-xs text-muted-foreground">They're on your list and can check in; their check-ins just can't be face-matched until this is fixed. Fix the photo and upload the list again, or ask them to register in the app.</p>
               <div className="mt-2 space-y-2">
                 {groupProblems(problems).map(([reason, list]) => (
-                  <details key={reason} className="rounded-lg border" open={list.length <= 5}>
+                  <details key={reason} className="rounded-[12px] border" open={list.length <= 5}>
                     <summary className="cursor-pointer list-none px-3 py-2.5">
                       <span className="flex items-start gap-2">
                         <span className="mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-amber-100 px-1.5 text-[11px] font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">{list.length}</span>
@@ -948,11 +1028,11 @@ function ImportPanel({ onClose, onDone, onPhotos }: { onClose: () => void; onDon
             <div className="rounded-lg border border-primary/30 bg-accent p-3 text-xs">
               <p className="font-semibold text-primary">Can't share the Drive folder?</p>
               <p className="mt-1 text-muted-foreground">Download the photo folder from Drive as a zip and upload it here instead. Nothing has to be shared.</p>
-              <Button size="sm" className="mt-2 h-9" onClick={onPhotos}><Images className="mr-2 h-4 w-4" /> Upload photos as a zip</Button>
+              <Button size="sm" className="mt-2 h-10 rounded-full px-4" onClick={onPhotos}><Images className="mr-2 h-4 w-4" /> Upload photos as a zip</Button>
             </div>
           )}
           <p className="text-xs text-muted-foreground">Remember to set the Drive photo folder back to <strong>Restricted</strong>.</p>
-          <Button className="h-11 w-full" onClick={onClose}>Done</Button>
+          <Button className="h-11 rounded-full w-full" onClick={onClose}>Done</Button>
         </div>
       )}
     </Sheet>
@@ -1112,7 +1192,7 @@ function PhotosPanel({ students, onClose, onDone }: { students: StudentProfile[]
           </ol>
           <input ref={zipRef} type="file" multiple accept=".zip,application/zip,image/*,.heic,.pdf" className="hidden" onChange={(e) => pick(e.target.files)} />
           <input ref={dirRef} type="file" multiple className="hidden" onChange={(e) => pick(e.target.files)} />
-          <Button className="h-12 w-full" disabled={students.length === 0} onClick={() => zipRef.current?.click()}><Upload className="mr-2 h-4 w-4" /> Choose zip or photos</Button>
+          <Button className="h-12 rounded-full w-full" disabled={students.length === 0} onClick={() => zipRef.current?.click()}><Upload className="mr-2 h-4 w-4" /> Choose zip or photos</Button>
           <button type="button" disabled={students.length === 0} onClick={() => dirRef.current?.click()}
             className="w-full text-center text-sm font-medium text-primary underline-offset-2 hover:underline disabled:opacity-50">Or choose an unzipped folder</button>
           <p className="text-xs text-muted-foreground">Google Forms puts the student's name in each file name (“IMG_2041 - Adewale Ojo.jpg”), so each photo is matched by name. A UTME or matric number in the file name works too. Photos can be JPG, PNG or PDF.</p>
@@ -1143,7 +1223,7 @@ function PhotosPanel({ students, onClose, onDone }: { students: StudentProfile[]
             </PhotoGroup>
           )}
           {matched.length > 0 && (
-            <div className="rounded-xl border">
+            <div className="rounded-[14px] border">
               <button type="button" onClick={() => setShowMatched((v) => !v)} aria-expanded={showMatched}
                 className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left font-semibold">
                 Matched ({matched.length}) <ChevronDown className={`h-4 w-4 transition-transform ${showMatched ? "rotate-180" : ""}`} />
@@ -1164,7 +1244,7 @@ function PhotosPanel({ students, onClose, onDone }: { students: StudentProfile[]
           )}
           <div className="flex gap-2">
             <Button variant="ghost" className="h-11" onClick={() => setPhase("pick")}>Back</Button>
-            <Button className="h-11 flex-1" disabled={toSave === 0} onClick={run}>{toSave === 0 ? "Nothing to save" : `Save ${toSave} photo${toSave === 1 ? "" : "s"}`}</Button>
+            <Button className="h-11 rounded-full flex-1" disabled={toSave === 0} onClick={run}>{toSave === 0 ? "Nothing to save" : `Save ${toSave} photo${toSave === 1 ? "" : "s"}`}</Button>
           </div>
         </div>
       )}
@@ -1186,7 +1266,7 @@ function PhotosPanel({ students, onClose, onDone }: { students: StudentProfile[]
           {problems.length > 0 && (
             <div className="space-y-2">
               {groupProblems(problems).map(([reason, list]) => (
-                <details key={reason} className="rounded-lg border" open={list.length <= 5}>
+                <details key={reason} className="rounded-[12px] border" open={list.length <= 5}>
                   <summary className="cursor-pointer list-none px-3 py-2.5">
                     <span className="flex items-start gap-2">
                       <span className="mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-amber-100 px-1.5 text-[11px] font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">{list.length}</span>
@@ -1203,7 +1283,7 @@ function PhotosPanel({ students, onClose, onDone }: { students: StudentProfile[]
               ))}
             </div>
           )}
-          <Button className="h-11 w-full" onClick={onClose}>Done</Button>
+          <Button className="h-11 rounded-full w-full" onClick={onClose}>Done</Button>
         </div>
       )}
     </Sheet>
@@ -1330,7 +1410,7 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
             <li><strong className="text-foreground">Unclear picture you uploaded</strong> (dark, blurry, no clear face): the face read from it is removed and the student must verify their face.</li>
             <li><strong className="text-foreground">Unclear scan the student did themselves:</strong> listed for you at the end. Nothing is changed unless you choose to clear them.</li>
           </ul>
-          <Button className="h-12 w-full" onClick={run}><ScanFace className="mr-2 h-4 w-4" /> Check {students.length} student{students.length === 1 ? "" : "s"}</Button>
+          <Button className="h-12 rounded-full w-full" onClick={run}><ScanFace className="mr-2 h-4 w-4" /> Check {students.length} student{students.length === 1 ? "" : "s"}</Button>
           <p className="text-xs text-muted-foreground">Keep this page open. Pictures found clear are remembered, so the next check only looks at new or changed students. Photos are never deleted.</p>
         </div>
       )}
@@ -1362,7 +1442,7 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
             <>
               <p className="text-xs text-muted-foreground">These students are asked to verify their face when they open Check my profile (switch it on at the top of the Students page) and when they check in. You can also send them the <strong>/face</strong> link.</p>
               {groupProblems(needy).map(([reason, list]) => (
-                <details key={reason} className="rounded-lg border" open={list.length <= 5}>
+                <details key={reason} className="rounded-[12px] border" open={list.length <= 5}>
                   <summary className="cursor-pointer list-none px-3 py-2.5">
                     <span className="flex items-start gap-2">
                       <span className="mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-amber-100 px-1.5 text-[11px] font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">{list.length}</span>
@@ -1374,7 +1454,7 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
                   </ul>
                 </details>
               ))}
-              <Button variant="outline" className="h-11 w-full" onClick={onShowNeedy}>Show them on the list</Button>
+              <Button variant="outline" className="h-11 rounded-full w-full" onClick={onShowNeedy}>Show them on the list</Button>
             </>
           )}
           {ownBad.length > 0 && (
@@ -1391,10 +1471,10 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
                   </details>
                 ))}
               </div>
-              <Button variant="destructive" className="mt-3 h-11 w-full" disabled={clearing || cleared} onClick={clearOwn}>{clearing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}{cleared ? "Cleared" : `Clear ${ownBad.length === 1 ? "this face" : `these ${ownBad.length} faces`} so they scan again`}</Button>
+              <Button variant="destructive" className="mt-3 h-11 rounded-full w-full" disabled={clearing || cleared} onClick={clearOwn}>{clearing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}{cleared ? "Cleared" : `Clear ${ownBad.length === 1 ? "this face" : `these ${ownBad.length} faces`} so they scan again`}</Button>
             </div>
           )}
-          <Button className="h-11 w-full" onClick={onClose}>Done</Button>
+          <Button className="h-11 rounded-full w-full" onClick={onClose}>Done</Button>
         </div>
       )}
     </Sheet>
@@ -1403,12 +1483,12 @@ function FaceCheckPanel({ students, onClose, onDone, onShowNeedy }: { students: 
 
 function Stat({ n, label, tone }: { n: number; label: string; tone: "ok" | "warn" | "plain" }) {
   const c = tone === "ok" ? "bg-accent text-primary" : tone === "warn" ? "bg-amber-50 text-amber-800 dark:bg-amber-900/20 dark:text-amber-300" : "bg-secondary/60";
-  return <div className={`rounded-lg p-2.5 ${c}`}><p className="text-xl font-bold">{n}</p><p className="text-xs">{label}</p></div>;
+  return <div className={`rounded-[14px] p-3 ${c}`}><p className="text-[22px] font-bold tabular-nums">{n}</p><p className="text-xs">{label}</p></div>;
 }
 
 function PhotoGroup({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border">
+    <div className="rounded-[14px] border">
       <div className="px-3 py-2.5"><p className="font-semibold">{title}</p><p className="text-xs text-muted-foreground">{hint}</p></div>
       <div className="max-h-[50svh] divide-y overflow-y-auto border-t">{children}</div>
     </div>
@@ -1535,7 +1615,7 @@ function MatricPanel({ onClose, onDone }: { onClose: () => void; onDone: () => v
           <p>Got the matric list from the department? Upload it as a CSV with each student's <strong>UTME (JAMB) reg number</strong> and <strong>matric number</strong>. Any headings work: you pick the columns next. Each student gets their matric number at once; their past attendance moves with them.</p>
           <pre className="overflow-x-auto rounded-lg bg-secondary p-3 text-xs">UTME reg number,Matric number{"\n"}202412345678AB,CSC/2024/031</pre>
           <input ref={fileRef} type="file" accept=".csv,text/csv,.txt" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
-          <Button className="h-12 w-full" onClick={() => fileRef.current?.click()}><Upload className="mr-2 h-4 w-4" /> Choose CSV file</Button>
+          <Button className="h-12 rounded-full w-full" onClick={() => fileRef.current?.click()}><Upload className="mr-2 h-4 w-4" /> Choose CSV file</Button>
           <p className="text-xs text-muted-foreground">Have an Excel file? In Excel: File → Save As → CSV. In Google Sheets: File → Download → Comma-separated values.</p>
         </div>
       )}
@@ -1557,7 +1637,7 @@ function MatricPanel({ onClose, onDone }: { onClose: () => void; onDone: () => v
           )}
           <div className="flex gap-2">
             <Button variant="ghost" className="h-11" onClick={() => setTable(null)}>Back</Button>
-            <Button className="h-11 flex-1" onClick={save} disabled={busy || pairs.length === 0}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : `Save ${pairs.length} matric numbers`}</Button>
+            <Button className="h-11 rounded-full flex-1" onClick={save} disabled={busy || pairs.length === 0}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : `Save ${pairs.length} matric numbers`}</Button>
           </div>
         </div>
       )}
@@ -1569,7 +1649,7 @@ function MatricPanel({ onClose, onDone }: { onClose: () => void; onDone: () => v
               {result.problems.map((p, i) => <li key={i} className="px-3 py-2"><span className="font-mono text-xs">{p.utme} → {p.matric}</span><br /><span className="text-xs text-amber-700 dark:text-amber-300">{matricErrorText(p.error)}</span></li>)}
             </ul>
           )}
-          <Button className="h-11 w-full" onClick={onClose}>Done</Button>
+          <Button className="h-11 rounded-full w-full" onClick={onClose}>Done</Button>
         </div>
       )}
     </Sheet>
@@ -1577,5 +1657,5 @@ function MatricPanel({ onClose, onDone }: { onClose: () => void; onDone: () => v
 }
 
 function Num({ n }: { n: number }) {
-  return <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">{n}</span>;
+  return <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">{n}</span>;
 }
