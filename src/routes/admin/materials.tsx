@@ -2,19 +2,20 @@ import { createFileRoute } from "@tanstack/react-router";
 import { friendlyError } from "@/lib/friendly-error";
 import { useEffect, useState, useMemo } from "react";
 import {
-  Upload, BookOpen, Globe, Lock, FileText, Video, File,
-  Plus, Pencil, Trash2, ExternalLink, Sparkles, CheckCircle2,
-  X, ChevronDown, ChevronUp, Info,
+  Upload, BookOpen, Globe, Lock, FileText, Video, Plus, Pencil, Trash2, ExternalLink,
+  CheckCircle2, X, ChevronDown, ChevronUp, Info, MoreHorizontal, MonitorPlay,
 } from "lucide-react";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   loadMaterials, addMaterial, updateMaterial, deleteMaterial, syncMaterialsFromSupabase,
   uploadMaterialFile, deleteMaterialFile, type Material, type MaterialFileType, type MaterialAccessType,
@@ -36,13 +37,20 @@ export const Route = createFileRoute("/admin/materials")({
   component: MaterialsAdmin,
 });
 
-const FILE_TYPE_CONFIG: Record<MaterialFileType, { label: string; icon: React.ElementType; color: string; bg: string }> = {
-  pdf:   { label: "PDF",    icon: FileText, color: "text-red-600",    bg: "bg-red-50 border-red-200"      },
-  video: { label: "Video",  icon: Video,    color: "text-purple-600",  bg: "bg-purple-50 border-purple-200" },
-  doc:   { label: "Doc",    icon: FileText, color: "text-blue-600",   bg: "bg-blue-50 border-blue-200"    },
-  ppt:   { label: "Slides", icon: File,     color: "text-orange-600",  bg: "bg-orange-50 border-orange-200" },
-  link:  { label: "Link",   icon: Globe,    color: "text-green-600",   bg: "bg-green-50 border-green-200"  },
+// Badge shown on each file's preview tile
+const FILE_TYPE_CONFIG: Record<MaterialFileType, { label: string; icon: React.ElementType }> = {
+  pdf:   { label: "PDF",   icon: FileText },
+  video: { label: "VIDEO", icon: Video },
+  doc:   { label: "DOC",   icon: FileText },
+  ppt:   { label: "SLIDES", icon: MonitorPlay },
+  link:  { label: "LINK",  icon: Globe },
 };
+
+// Shared looks (Apple-style)
+const pillDark = "inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[#1c1c1e] px-[17px] text-[15px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50 dark:bg-white dark:text-black";
+const pillGrey = "inline-flex h-10 items-center justify-center gap-2 rounded-full bg-secondary px-[17px] text-[15px] font-semibold text-foreground transition-colors hover:bg-[#e5e5ea] dark:hover:bg-[#3a3a3c]";
+const fieldCls = "mt-1.5 h-11 rounded-xl border-0 bg-secondary text-[15px] shadow-none focus-visible:ring-2";
+const labelCls = "text-[13px] font-semibold text-muted-foreground";
 
 type Draft = {
   title: string;
@@ -65,6 +73,7 @@ const emptyDraft: Draft = {
   price: "", currency: "NGN", url: "", courseCode: "", topic: "", file: null,
   lecturerAccountNumber: "", lecturerBankCode: "", lecturerAccountName: "",
 };
+
 
 function useMaterials() {
   const [materials, setMaterials] = useState<Material[]>(() => loadMaterials());
@@ -276,110 +285,137 @@ function MaterialsAdmin() {
     return calcFees(p);
   }, [draft.price]);
 
+  // Group the files by class (course code), keeping the store's order inside each group
+  const groups = useMemo(() => {
+    const map = new Map<string, Material[]>();
+    for (const m of materials) {
+      const key = m.courseCode.trim();
+      map.set(key, [...(map.get(key) ?? []), m]);
+    }
+    return [...map.entries()].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : 0));
+  }, [materials]);
+  const classCount = groups.filter(([k]) => k !== "").length;
+
   return (
-    <main className="mx-auto max-w-4xl px-4 pb-16 pt-6 sm:px-6 sm:pt-8">
+    <main className="mx-auto flex max-w-[1140px] flex-col gap-5 px-4 pb-16 pt-4 sm:px-6 lg:px-8 lg:pt-[18px]">
       {/* Page header */}
       <motion.div
         initial={{ opacity: 0, y: -8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35 }}
-        className="flex flex-wrap items-start justify-between gap-4"
+        className="flex flex-wrap items-end justify-between gap-3.5"
       >
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Study Materials</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 text-[13px] font-semibold uppercase tracking-[0.4px] text-muted-foreground">
+            {hasExisting ? (
+              <>
+                <span>
+                  {materials.length} file{materials.length !== 1 ? "s" : ""}
+                  {classCount > 0 && ` · ${classCount} class${classCount !== 1 ? "es" : ""}`}
+                </span>
+                <span className="inline-flex items-center gap-1 normal-case tracking-normal text-[#248a3d] dark:text-[#30d158]">
+                  <BookOpen className="h-3.5 w-3.5" /> Visible to students
+                </span>
+              </>
+            ) : (
+              <span>Study materials</span>
+            )}
+          </div>
+          <h1 className="mt-1 text-[34px] font-bold leading-tight tracking-[-0.6px]">Materials</h1>
+          <p className="mt-0.5 text-[15px] text-muted-foreground">
             Share resources for students to read ahead of exams or tests.
           </p>
         </div>
         {hasExisting && (
-          <Button onClick={openAddForm} className="shrink-0">
-            <Plus className="mr-1.5 h-4 w-4" /> Add Material
-          </Button>
+          <button type="button" onClick={openAddForm} className={pillDark}>
+            <Plus className="h-4 w-4" /> Upload
+          </button>
         )}
       </motion.div>
 
       {/* ── PROMPT CARD (shown when no materials yet and not dismissed) ── */}
       <AnimatePresence>
         {!hasExisting && promptAnswer !== false && (
-          <motion.div
+          <motion.section
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97 }}
             transition={{ delay: 0.1, duration: 0.4 }}
-            className="relative mt-6 overflow-hidden rounded-2xl border-2 border-dashed border-primary/40 bg-gradient-to-br from-primary/5 via-card to-transparent p-6 shadow-soft sm:p-8"
+            className="relative rounded-[22px] border-[1.5px] border-dashed border-[#c7c7cc] bg-card p-5 sm:p-[26px] dark:border-[#48484a]"
           >
-            {/* Decorative glow blob */}
-            <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-primary/10 blur-2xl" />
-            <div className="pointer-events-none absolute -bottom-8 -left-8 h-32 w-32 rounded-full bg-primary/8 blur-2xl" />
-
             {/* Dismiss */}
             <button
+              type="button"
               onClick={() => setPromptAnswer(false)}
-              className="absolute right-4 top-4 rounded-full p-1 text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
+              className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
               aria-label="Dismiss"
             >
               <X className="h-4 w-4" />
             </button>
 
-            <div className="relative">
-              {/* Icon badge */}
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-primary text-primary-foreground shadow-glow">
-                <Sparkles className="h-6 w-6" />
-              </div>
-
-              <h2 className="mt-4 text-lg font-bold sm:text-xl">
-                Would you like to share study materials with your students?
-              </h2>
-              <p className="mt-1.5 text-sm text-muted-foreground">
-                Upload PDFs, videos, slides, or links for students to prepare ahead of their exams or tests.
-              </p>
-
-              {/* Access type teaser */}
-              <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                {/* Open / Free */}
-                <div className="flex items-start gap-3 rounded-xl border border-green-200 bg-green-50/60 p-3.5">
-                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-green-100">
-                    <Globe className="h-4 w-4 text-green-600" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-green-800">Open Access (Free)</p>
-                    <p className="mt-0.5 text-xs text-green-700">
-                      Any student can view or download with a direct link. No payment required.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Paid */}
-                <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
-                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100">
-                    <Lock className="h-4 w-4 text-amber-600" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-amber-800">Paid Access</p>
-                    <p className="mt-0.5 text-xs text-amber-700">
-                      Set a price per material. Students see the cost before clicking through.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* CTA row */}
-              <div className="mt-6 flex flex-wrap gap-3">
-                <Button onClick={openAddForm} className="gap-2">
-                  <Upload className="h-4 w-4" />
-                  Yes, upload materials
-                </Button>
-                <Button data-tour="add-material"
-                  variant="outline"
-                  onClick={() => setPromptAnswer(false)}
-                >
-                  Maybe later
-                </Button>
+            <div className="flex flex-wrap items-start gap-4 pr-8">
+              <span className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-[14px] bg-secondary text-[#3a3a3c] dark:text-[#d1d1d6]">
+                <Upload className="h-[26px] w-[26px]" />
+              </span>
+              <div className="min-w-0 flex-[1_1_260px]">
+                <h2 className="text-[17px] font-semibold leading-snug">
+                  Would you like to share study materials with your students?
+                </h2>
+                <p className="mt-0.5 text-[14px] text-muted-foreground">
+                  Upload PDFs, videos, slides, or links for students to prepare ahead of their exams or tests.
+                </p>
               </div>
             </div>
-          </motion.div>
+
+            {/* Access type teaser */}
+            <div className="mt-5 overflow-hidden rounded-[14px] bg-secondary">
+              <div className="flex items-start gap-3 p-3.5">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[#34c759] text-white">
+                  <Globe className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[15px] font-semibold">Open Access (Free)</p>
+                  <p className="text-[13px] text-muted-foreground">Any student can view or download with a direct link. No payment required.</p>
+                </div>
+              </div>
+              <div className="ml-[58px] h-px bg-border" />
+              <div className="flex items-start gap-3 p-3.5">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[#ff9500] text-white">
+                  <Lock className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[15px] font-semibold">Paid Access</p>
+                  <p className="text-[13px] text-muted-foreground">Set a price per material. Students see the cost before clicking through.</p>
+                </div>
+              </div>
+            </div>
+
+            {/* CTA row */}
+            <div className="mt-5 flex flex-wrap gap-2">
+              <button type="button" onClick={openAddForm} className={pillDark}>
+                <Upload className="h-4 w-4" /> Yes, upload materials
+              </button>
+              <button type="button" data-tour="add-material" onClick={() => setPromptAnswer(false)} className={pillGrey}>
+                Maybe later
+              </button>
+            </div>
+          </motion.section>
         )}
       </AnimatePresence>
+
+      {/* ── Upload strip (when files exist and the form is closed) ── */}
+      {hasExisting && !formOpen && (
+        <section className="flex flex-wrap items-center gap-4 rounded-[22px] border-[1.5px] border-dashed border-[#c7c7cc] bg-card p-5 sm:p-[26px] dark:border-[#48484a]">
+          <span className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-[14px] bg-secondary text-[#3a3a3c] dark:text-[#d1d1d6]">
+            <Upload className="h-[26px] w-[26px]" />
+          </span>
+          <div className="min-w-0 flex-[1_1_220px]">
+            <div className="text-[17px] font-semibold">Share another file with a class</div>
+            <div className="text-[14px] text-muted-foreground">PDF, Word, slides, a video or a link. Free or paid. Students see it in their study materials.</div>
+          </div>
+          <button type="button" onClick={openAddForm} className={pillGrey}>Choose file</button>
+        </section>
+      )}
 
       {/* ── ADD MATERIAL FORM ── */}
       <AnimatePresence>
@@ -390,14 +426,15 @@ function MaterialsAdmin() {
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.3 }}
             onSubmit={handleSave}
-            className="mt-6 rounded-2xl border bg-card p-5 shadow-soft sm:p-6"
+            className="rounded-[20px] bg-card p-5 sm:p-6"
           >
-            <div className="flex items-center justify-between">
-              <h2 className="font-semibold">{editing ? `Edit: ${editing.title}` : "Add New Material"}</h2>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="min-w-0 truncate text-[22px] font-bold tracking-[-0.3px]">{editing ? `Edit: ${editing.title}` : "Add new material"}</h2>
               <button
                 type="button"
                 onClick={() => setFormOpen(false)}
-                className="rounded-full p-1 text-muted-foreground hover:bg-secondary transition-colors"
+                aria-label="Close form"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground transition-colors hover:bg-[#e5e5ea] dark:hover:bg-[#3a3a3c]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -406,63 +443,75 @@ function MaterialsAdmin() {
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               {/* Title */}
               <div className="sm:col-span-2">
-                <Label htmlFor="mat-title">Title <span className="text-destructive">*</span></Label>
+                <Label htmlFor="mat-title" className={labelCls}>Title <span className="text-destructive">*</span></Label>
                 <Input
                   id="mat-title"
                   value={draft.title}
                   onChange={(e) => upd("title", e.target.value)}
                   placeholder="e.g. PSY101 Chapter 3 Notes"
-                  className="mt-1.5"
+                  className={fieldCls}
                 />
               </div>
 
               {/* Description */}
               <div className="sm:col-span-2">
-                <Label htmlFor="mat-desc">Description</Label>
+                <Label htmlFor="mat-desc" className={labelCls}>Description</Label>
                 <Textarea
                   id="mat-desc"
                   value={draft.description}
                   onChange={(e) => upd("description", e.target.value)}
                   placeholder="What does this material cover? Any instructions for students?"
                   rows={2}
-                  className="mt-1.5 resize-none"
+                  className="mt-1.5 resize-none rounded-xl border-0 bg-secondary text-[15px] shadow-none focus-visible:ring-2"
                 />
               </div>
 
               {/* File Upload */}
               <div className="sm:col-span-2">
-                <Label htmlFor="mat-file">Upload File (PDF, DOC, PPT)</Label>
-                <Input
+                <Label htmlFor="mat-file" className={labelCls}>Upload file (PDF, DOC, PPT)</Label>
+                <label
+                  htmlFor="mat-file"
+                  className="mt-1.5 flex cursor-pointer flex-wrap items-center gap-3 rounded-[14px] border-[1.5px] border-dashed border-[#c7c7cc] p-3.5 transition-colors hover:bg-secondary/60 dark:border-[#48484a]"
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-secondary text-[#3a3a3c] dark:text-[#d1d1d6]">
+                    <Upload className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0 flex-1 break-words text-[15px] font-semibold">
+                    {draft.file ? draft.file.name : keepsFile ? "Current file kept" : "Choose a file"}
+                  </span>
+                  <span className={pillGrey + " pointer-events-none h-9 bg-card text-[14px] dark:bg-[#3a3a3c]"}>{draft.file ? "Change" : "Browse"}</span>
+                </label>
+                <input
                   id="mat-file"
                   type="file"
                   accept=".pdf,.doc,.docx,.ppt,.pptx"
                   onChange={(e) => upd("file", e.target.files?.[0] || null)}
-                  className="mt-1.5"
+                  className="sr-only"
                 />
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mt-1 text-[13px] text-muted-foreground">
                   {keepsFile ? "Your current file is kept. Choose a file only if you want to replace it." : "Upload a file directly. Stored in Supabase Storage. Recommended max: 50MB."}
                 </p>
               </div>
 
               {/* URL */}
               <div className={keepsFile ? "hidden" : "sm:col-span-2"}>
-                <Label htmlFor="mat-url">Or paste URL / Link</Label>
+                <Label htmlFor="mat-url" className={labelCls}>Or paste a link</Label>
                 <Input
                   id="mat-url"
                   type="url"
                   value={draft.url}
                   onChange={(e) => upd("url", e.target.value)}
                   placeholder="https://drive.google.com/… or YouTube link"
-                  className="mt-1.5"
+                  className={fieldCls}
                 />
-                <p className="mt-1 text-xs text-muted-foreground">Paste a Google Drive, YouTube, Dropbox, or any public link.</p>
+                <p className="mt-1 text-[13px] text-muted-foreground">Paste a Google Drive, YouTube, Dropbox, or any public link.</p>
               </div>
 
               {/* File type */}
               <div>
-                <Label>File Type</Label>
+                <Label className={labelCls}>File type</Label>
                 <Select value={draft.fileType} onValueChange={(v) => upd("fileType", v as MaterialFileType)}>
-                  <SelectTrigger className="mt-1.5">
+                  <SelectTrigger className={fieldCls}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -477,44 +526,51 @@ function MaterialsAdmin() {
 
               {/* Course code */}
               <div>
-                <Label htmlFor="mat-course">Course Code</Label>
+                <Label htmlFor="mat-course" className={labelCls}>Course code</Label>
                 <Input
                   id="mat-course"
                   value={draft.courseCode}
                   onChange={(e) => upd("courseCode", e.target.value)}
                   placeholder="e.g. PSY101"
-                  className="mt-1.5"
+                  className={fieldCls}
                 />
               </div>
 
               {/* Topic */}
               <div>
-                <Label htmlFor="mat-topic">Topic / Tag</Label>
+                <Label htmlFor="mat-topic" className={labelCls}>Topic / tag</Label>
                 <Input
                   id="mat-topic"
                   value={draft.topic}
                   onChange={(e) => upd("topic", e.target.value)}
                   placeholder="e.g. Cognition"
-                  className="mt-1.5"
+                  className={fieldCls}
                 />
               </div>
 
-              {/* Access type */}
+              {/* Access type: iOS segmented control */}
               <div>
-                <Label>Access Type</Label>
-                <Select value={draft.accessType} onValueChange={(v) => upd("accessType", v as MaterialAccessType)}>
-                  <SelectTrigger className="mt-1.5">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="free">
-                      <span className="flex items-center gap-1.5"><Globe className="h-3.5 w-3.5 text-green-600" /> Open Access (Free)</span>
-                    </SelectItem>
-                    <SelectItem value="paid">
-                      <span className="flex items-center gap-1.5"><Lock className="h-3.5 w-3.5 text-amber-600" /> Paid</span>
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+                <Label id="mat-access-label" className={labelCls}>Who can open it</Label>
+                <div role="radiogroup" aria-labelledby="mat-access-label" className="mt-1.5 grid h-11 grid-cols-2 gap-0.5 rounded-xl bg-secondary p-[3px]">
+                  {([
+                    { v: "free", label: "Free", icon: Globe },
+                    { v: "paid", label: "Paid", icon: Lock },
+                  ] as const).map(({ v, label, icon: I }) => {
+                    const on = draft.accessType === v;
+                    return (
+                      <button
+                        key={v}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        onClick={() => upd("accessType", v)}
+                        className={`flex items-center justify-center gap-1.5 rounded-[9px] text-[14px] font-semibold transition-all ${on ? "bg-card text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.12)] dark:bg-[#636366]" : "text-muted-foreground hover:text-foreground"}`}
+                      >
+                        <I className={`h-3.5 w-3.5 ${on ? (v === "free" ? "text-[#248a3d] dark:text-[#30d158]" : "text-[#c93400] dark:text-[#ff9f0a]") : ""}`} /> {label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* Price + bank details (conditional on paid) */}
@@ -529,7 +585,7 @@ function MaterialsAdmin() {
                     {/* ── Price row ── */}
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
-                        <Label htmlFor="mat-price">Your Price (what you receive) <span className="text-destructive">*</span></Label>
+                        <Label htmlFor="mat-price" className={labelCls}>Your price (what you receive) <span className="text-destructive">*</span></Label>
                         <Input
                           id="mat-price"
                           type="number"
@@ -538,13 +594,13 @@ function MaterialsAdmin() {
                           value={draft.price}
                           onChange={(e) => upd("price", e.target.value)}
                           placeholder="e.g. 2000"
-                          className="mt-1.5"
+                          className={fieldCls}
                         />
                       </div>
                       <div>
-                        <Label>Currency</Label>
+                        <Label className={labelCls}>Currency</Label>
                         <Select value={draft.currency} onValueChange={(v) => upd("currency", v)}>
-                          <SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger>
+                          <SelectTrigger className={fieldCls}><SelectValue /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="NGN">NGN (₦)</SelectItem>
                           </SelectContent>
@@ -552,39 +608,32 @@ function MaterialsAdmin() {
                       </div>
                     </div>
 
-                    {/* ── Live fee breakdown ── */}
+                    {/* ── Live fee breakdown (grouped list) ── */}
                     <AnimatePresence>
                       {fees && (
                         <motion.div
                           initial={{ opacity: 0, y: -4 }}
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: -4 }}
-                          className="rounded-xl border border-blue-200 bg-blue-50 dark:border-blue-800/40 dark:bg-blue-900/20 p-4 space-y-2 text-sm"
                         >
-                          <div className="flex items-center gap-2 font-semibold text-blue-800 dark:text-blue-300">
-                            <Info className="h-4 w-4 shrink-0" />
-                            What the student will be charged
+                          <div className="mb-1.5 flex items-center gap-1.5 px-1 text-[13px] font-semibold uppercase tracking-[0.4px] text-muted-foreground">
+                            <Info className="h-3.5 w-3.5 shrink-0" /> What the student will be charged
                           </div>
-                          <div className="space-y-1 text-blue-700 dark:text-blue-400 text-xs">
-                            <div className="flex justify-between">
-                              <span>Your price (you receive this)</span>
-                              <span>₦{fees.lecturerPrice.toLocaleString()}</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>Processing fee (payment gateway)</span>
-                              <span>₦{fees.platformFee.toLocaleString()}</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>Transfer fee (bank payout)</span>
-                              <span>₦{fees.transferFee.toLocaleString()}</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>Flutterwave fee (1.4%, max ₦2,000)</span>
-                              <span>₦{fees.gatewayFee.toLocaleString()}</span>
-                            </div>
-                            <div className="flex justify-between font-bold text-blue-900 dark:text-blue-200 border-t border-blue-200 dark:border-blue-700 pt-1.5 mt-1">
+                          <div className="overflow-hidden rounded-[14px] bg-secondary text-[15px]">
+                            {[
+                              ["Your price (you receive this)", fees.lecturerPrice],
+                              ["Processing fee (payment gateway)", fees.platformFee],
+                              ["Transfer fee (bank payout)", fees.transferFee],
+                              ["Flutterwave fee (1.4%, max ₦2,000)", fees.gatewayFee],
+                            ].map(([label, amt]) => (
+                              <div key={label as string} className="flex justify-between gap-3 border-b border-border px-4 py-2.5">
+                                <span className="min-w-0 text-muted-foreground">{label}</span>
+                                <span className="shrink-0 tabular-nums">₦{(amt as number).toLocaleString()}</span>
+                              </div>
+                            ))}
+                            <div className="flex justify-between gap-3 px-4 py-3 font-bold">
                               <span>Total student pays</span>
-                              <span>₦{fees.totalCharge.toLocaleString()}</span>
+                              <span className="tabular-nums">₦{fees.totalCharge.toLocaleString()}</span>
                             </div>
                           </div>
                         </motion.div>
@@ -592,20 +641,25 @@ function MaterialsAdmin() {
                     </AnimatePresence>
 
                     {/* ── Lecturer bank details ── */}
-                    <div className="rounded-xl border border-amber-200 bg-amber-50 dark:border-amber-800/40 dark:bg-amber-900/20 p-4 space-y-3">
-                      <p className="text-sm font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
-                        <Lock className="h-4 w-4" /> Your payout bank details
-                      </p>
-                      <p className="text-xs text-amber-700 dark:text-amber-400">
-                        Payments go directly to your bank account after each purchase. A ₦50 processing fee covers payment gateway charges.
-                      </p>
+                    <div className="space-y-3 rounded-[14px] bg-secondary p-4">
+                      <div className="flex items-start gap-3">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[#ff9500] text-white">
+                          <Lock className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[15px] font-semibold">Your payout bank details</p>
+                          <p className="text-[13px] text-muted-foreground">
+                            Payments go directly to your bank account after each purchase. A ₦50 processing fee covers payment gateway charges.
+                          </p>
+                        </div>
+                      </div>
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div>
-                          <Label htmlFor="mat-bank">Your Bank <span className="text-destructive">*</span></Label>
+                          <Label htmlFor="mat-bank" className={labelCls}>Your bank <span className="text-destructive">*</span></Label>
                           <Select
                             value={draft.lecturerBankCode === "" ? "" : NG_BANKS.some((b) => b.code === draft.lecturerBankCode) ? draft.lecturerBankCode : OTHER_BANK}
                             onValueChange={(v) => { upd("lecturerBankCode", v === OTHER_BANK ? " " : v); }}>
-                            <SelectTrigger id="mat-bank" className="mt-1.5 bg-white dark:bg-background">
+                            <SelectTrigger id="mat-bank" className={fieldCls + " bg-card"}>
                               <SelectValue placeholder="Select bank" />
                             </SelectTrigger>
                             <SelectContent className="max-h-60">
@@ -616,7 +670,7 @@ function MaterialsAdmin() {
                             </SelectContent>
                           </Select>
                           {/^\d{6}$/.test(draft.lecturerBankCode.trim()) && !NG_BANKS.some((b) => b.code === draft.lecturerBankCode.trim()) && (
-                            <p className="mt-1.5 text-[11px] font-medium text-red-600">This is an old 6-digit bank code. Payouts now go through Flutterwave: pick your bank from the list again.</p>
+                            <p className="mt-1.5 text-[12px] font-medium text-[#d70015] dark:text-[#ff453a]">This is an old 6-digit bank code. Payouts now go through Flutterwave: pick your bank from the list again.</p>
                           )}
                           {draft.lecturerBankCode !== "" && !NG_BANKS.some((b) => b.code === draft.lecturerBankCode) && (
                             <div className="mt-2">
@@ -626,41 +680,41 @@ function MaterialsAdmin() {
                                 onChange={(e) => upd("lecturerBankCode", e.target.value.replace(/\D/g, "").slice(0, 6) || " ")}
                                 placeholder="Bank code, e.g. 058"
                                 inputMode="numeric"
-                                className="bg-white dark:bg-background font-mono tracking-wider"
+                                className={fieldCls + " mt-0 bg-card font-mono tracking-wider"}
                               />
-                              <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">Use the code from Flutterwave's bank list (usually 3 digits). A wrong code makes the payout fail.</p>
+                              <p className="mt-1 text-[12px] text-muted-foreground">Use the code from Flutterwave's bank list (usually 3 digits). A wrong code makes the payout fail.</p>
                             </div>
                           )}
                         </div>
                         <div>
-                          <Label htmlFor="mat-acct">Account Number <span className="text-destructive">*</span></Label>
+                          <Label htmlFor="mat-acct" className={labelCls}>Account number <span className="text-destructive">*</span></Label>
                           <Input
                             id="mat-acct"
                             value={draft.lecturerAccountNumber}
                             onChange={(e) => upd("lecturerAccountNumber", e.target.value.replace(/\D/g, "").slice(0, 10))}
                             placeholder="0123456789"
                             maxLength={10}
-                            className="mt-1.5 bg-white dark:bg-background font-mono tracking-wider"
+                            className={fieldCls + " bg-card font-mono tracking-wider"}
                           />
                         </div>
                         <div className="sm:col-span-2">
-                          <Label htmlFor="mat-acct-name">Account Name <span className="text-destructive">*</span></Label>
+                          <Label htmlFor="mat-acct-name" className={labelCls}>Account name <span className="text-destructive">*</span></Label>
                           <Input
                             id="mat-acct-name"
                             value={draft.lecturerAccountName}
                             onChange={(e) => upd("lecturerAccountName", e.target.value)}
                             readOnly={lookup.state === "ok" || lookup.state === "checking"}
                             placeholder={lookup.state === "unavailable" ? "Type the name exactly as on the account" : "Filled in from your bank"}
-                            className={`mt-1.5 bg-white dark:bg-background ${lookup.state === "ok" ? "font-semibold" : ""}`}
+                            className={`${fieldCls} bg-card ${lookup.state === "ok" ? "font-semibold" : ""}`}
                           />
-                          <p className={`mt-1.5 flex items-center gap-1.5 text-xs ${lookup.state === "ok" ? "text-green-700 dark:text-green-400" : lookup.state === "fail" ? "text-red-600" : "text-amber-700 dark:text-amber-400"}`} aria-live="polite">
+                          <p className={`mt-1.5 flex items-center gap-1.5 text-[13px] ${lookup.state === "ok" ? "text-[#248a3d] dark:text-[#30d158]" : lookup.state === "fail" ? "text-[#d70015] dark:text-[#ff453a]" : "text-muted-foreground"}`} aria-live="polite">
                             {lookup.state === "idle" && "Choose your bank and enter the 10-digit account number. We'll fetch the name from the bank."}
                             {lookup.state === "checking" && <><AcctSpin className="h-3.5 w-3.5 animate-spin" /> Checking with the bank…</>}
                             {lookup.state === "ok" && <><AcctOk className="h-3.5 w-3.5" /> Verified with the bank. Make sure this is your name.</>}
                             {lookup.state === "fail" && <><AcctBad className="h-3.5 w-3.5" /> {lookup.message}</>}
                           </p>
                           {lookup.state === "fail" && (
-                            <button type="button" className="mt-1.5 text-xs font-semibold text-primary underline underline-offset-2"
+                            <button type="button" className="mt-1.5 min-h-10 text-left text-[13px] font-semibold text-foreground underline underline-offset-2"
                               onClick={() => setLookup({ state: "unavailable", message: "Type the name exactly as it appears on the account. Payouts go to this account, so double-check the number." })}>
                               These details are correct. Let me type the name myself
                             </button>
@@ -676,127 +730,139 @@ function MaterialsAdmin() {
               </AnimatePresence>
             </div>
 
-            <div className="mt-5 flex gap-2">
-              <Button type="submit" disabled={saving} className="gap-2">
+            <div className="mt-5 flex flex-wrap gap-2">
+              <button type="submit" disabled={saving} className={pillDark}>
                 {saving
                   ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> Saving…</>
-                  : <><CheckCircle2 className="h-4 w-4" /> {editing ? "Save changes" : "Save Material"}</>
+                  : <><CheckCircle2 className="h-4 w-4" /> {editing ? "Save changes" : "Save material"}</>
                 }
-              </Button>
-              <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>Cancel</Button>
+              </button>
+              <button type="button" onClick={() => setFormOpen(false)} className={pillGrey}>Cancel</button>
             </div>
           </motion.form>
         )}
       </AnimatePresence>
 
-      {/* ── EXISTING MATERIALS LIST ── */}
-      {materials.length > 0 && (
-        <motion.div
+      {/* ── EXISTING MATERIALS, grouped by class ── */}
+      {groups.map(([code, items], gi) => (
+        <motion.section
+          key={code || "__none"}
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15, duration: 0.35 }}
-          className="mt-6"
+          transition={{ delay: 0.1 + gi * 0.05, duration: 0.35 }}
         >
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
-              {materials.length} Material{materials.length !== 1 ? "s" : ""} Published
-            </h2>
-            <span className="flex items-center gap-1 text-xs text-green-600">
-              <BookOpen className="h-3.5 w-3.5" /> Visible to students
-            </span>
-          </div>
-
-          <div className="flex flex-col gap-3">
+          <h2 className="mb-2.5 text-[22px] font-bold tracking-[-0.3px]">
+            {code || (classCount > 0 ? "Other materials" : "All materials")}
+            <span className="ml-2 text-[15px] font-semibold text-muted-foreground">{items.length}</span>
+          </h2>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3.5">
             <AnimatePresence>
-              {materials.map((mat) => {
+              {items.map((mat) => {
                 const ft = FILE_TYPE_CONFIG[mat.fileType] || FILE_TYPE_CONFIG.link;
                 const Icon = ft.icon;
                 const isPaid = mat.accessType === "paid";
                 const isExpanded = expandedId === mat.id;
 
                 return (
-                  <motion.div
+                  <motion.article
                     key={mat.id}
                     layout
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, x: -20, height: 0 }}
+                    exit={{ opacity: 0, scale: 0.96 }}
                     transition={{ duration: 0.25 }}
-                    className="overflow-hidden rounded-xl border bg-card shadow-soft"
+                    className="flex min-w-0 flex-col gap-3.5 rounded-[20px] bg-card p-4"
                   >
-                    {/* Top strip */}
-                    <div className={`h-0.5 w-full ${isPaid ? "bg-gradient-to-r from-amber-400 to-orange-500" : "bg-gradient-to-r from-primary to-primary/50"}`} />
+                    {/* Preview tile */}
+                    <a
+                      href={mat.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Open ${mat.title}`}
+                      className="relative flex aspect-[16/7] items-center sm:aspect-[16/10] justify-center rounded-[14px] bg-background transition-opacity hover:opacity-80 dark:bg-[#2c2c2e]"
+                    >
+                      <Icon className="h-10 w-10 text-[#c7c7cc] dark:text-[#636366]" />
+                      <span className="absolute left-2.5 top-2.5 flex h-[22px] items-center rounded-md bg-[#1c1c1e] px-2 text-[11px] font-bold tracking-[0.5px] text-white dark:bg-white dark:text-black">
+                        {ft.label}
+                      </span>
+                      {isPaid ? (
+                        <span className="absolute right-2.5 top-2.5 inline-flex h-[22px] items-center gap-1 rounded-full bg-[#ff9500] px-2 text-[11px] font-bold text-white">
+                          <Lock className="h-2.5 w-2.5" /> {mat.currency} {mat.price.toLocaleString()}
+                        </span>
+                      ) : (
+                        <span className="absolute right-2.5 top-2.5 inline-flex h-[22px] items-center rounded-full bg-[#34c759] px-2 text-[11px] font-bold text-white">
+                          Free
+                        </span>
+                      )}
+                    </a>
 
-                    <div className="flex flex-wrap items-start gap-3 px-4 py-3 sm:flex-nowrap sm:py-4">
-                      {/* File type icon */}
-                      <div className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${ft.bg}`}>
-                        <Icon className={`h-4 w-4 ${ft.color}`} />
+                    <div className="min-w-0">
+                      <div className="break-words text-[15px] font-semibold leading-snug">{mat.title}</div>
+                      <div className="text-[13px] text-muted-foreground">
+                        {mat.topic && <>{mat.topic} · </>}Added {new Date(mat.uploadedAt).toLocaleDateString()}
                       </div>
-
-                      {/* Content */}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="min-w-0 break-words text-sm font-medium leading-snug">{mat.title}</span>
-                          {isPaid ? (
-                            <span className="shrink-0 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
-                              <Lock className="h-2.5 w-2.5" /> {mat.currency} {mat.price.toLocaleString()}
-                            </span>
-                          ) : (
-                            <span className="shrink-0 inline-flex items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2 py-0.5 text-[11px] font-medium text-green-700">
-                              Free
-                            </span>
-                          )}
-                          {mat.courseCode && (
-                            <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[11px] text-muted-foreground">{mat.courseCode}</span>
-                          )}
-                        </div>
-
-                        {mat.description && (
-                          <p className={`mt-0.5 text-xs text-muted-foreground ${isExpanded ? "" : "line-clamp-1"}`}>
-                            {mat.description}
-                          </p>
-                        )}
-
-                        <p className="mt-1 text-[10px] text-muted-foreground/60">
-                          Added {new Date(mat.uploadedAt).toLocaleDateString()}
+                      {mat.description && (
+                        <p className={`mt-1 break-words text-[13px] text-muted-foreground ${isExpanded ? "" : "line-clamp-2"}`}>
+                          {mat.description}
                         </p>
-                      </div>
+                      )}
+                    </div>
 
-                      {/* Actions */}
-                      <div className="ml-auto flex w-full shrink-0 items-center justify-end gap-1 border-t pt-2 sm:w-auto sm:border-0 sm:pt-0">
-                        <a href={mat.url} target="_blank" rel="noopener noreferrer">
-                          <Button size="icon" variant="ghost" className="h-8 w-8" title="Open link">
-                            <ExternalLink className="h-3.5 w-3.5" />
-                          </Button>
-                        </a>
-                        {mat.description && (
-                          <Button
-                            size="icon" variant="ghost" className="h-8 w-8"
-                            onClick={() => setExpandedId(isExpanded ? null : mat.id)}
-                          >
-                            {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                          </Button>
-                        )}
-                        <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Edit ${mat.title}`} onClick={() => openEditForm(mat)}>
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          size="icon" variant="ghost"
-                          className="h-8 w-8 text-destructive hover:bg-destructive/10"
-                          disabled={deletingId === mat.id}
-                          onClick={() => handleDelete(mat.id)}
+                    <div className="mt-auto flex items-center justify-between gap-2">
+                      <span className={`flex min-w-0 items-center gap-1.5 text-[13px] ${isPaid ? "text-[#c93400] dark:text-[#ff9f0a]" : "text-[#248a3d] dark:text-[#30d158]"}`}>
+                        {isPaid ? <Lock className="h-3.5 w-3.5 shrink-0" /> : <Globe className="h-3.5 w-3.5 shrink-0" />}
+                        <span className="truncate">{isPaid ? "Paid" : "Free for all"}</span>
+                      </span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <a
+                          href={mat.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Open link"
+                          aria-label={`Open link for ${mat.title}`}
+                          className="flex h-10 w-10 items-center justify-center rounded-full bg-secondary text-foreground transition-colors hover:bg-[#e5e5ea] dark:hover:bg-[#3a3a3c]"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                          <ExternalLink className="h-4 w-4" />
+                        </a>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              type="button"
+                              aria-label={`More for ${mat.title}`}
+                              disabled={deletingId === mat.id}
+                              className="flex h-10 w-10 items-center justify-center rounded-full bg-secondary text-foreground transition-colors hover:bg-[#e5e5ea] disabled:opacity-50 dark:hover:bg-[#3a3a3c]"
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="min-w-[180px] rounded-[14px]">
+                            <DropdownMenuItem onClick={() => openEditForm(mat)} className="min-h-10 gap-2">
+                              <Pencil className="h-4 w-4" /> Edit
+                            </DropdownMenuItem>
+                            {mat.description && (
+                              <DropdownMenuItem onClick={() => setExpandedId(isExpanded ? null : mat.id)} className="min-h-10 gap-2">
+                                {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                                {isExpanded ? "Show less" : "Show full description"}
+                              </DropdownMenuItem>
+                            )}
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              onClick={() => handleDelete(mat.id)}
+                              className="min-h-10 gap-2 text-[#d70015] focus:text-[#d70015] dark:text-[#ff453a] dark:focus:text-[#ff453a]"
+                            >
+                              <Trash2 className="h-4 w-4" /> Delete
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </div>
                     </div>
-                  </motion.div>
+                  </motion.article>
                 );
               })}
             </AnimatePresence>
           </div>
-        </motion.div>
-      )}
+        </motion.section>
+      ))}
 
       {/* Empty after dismissing prompt */}
       {!hasExisting && promptAnswer === false && (
@@ -804,13 +870,16 @@ function MaterialsAdmin() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.3 }}
-          className="mt-8 flex flex-col items-center rounded-2xl border border-dashed bg-card/50 px-6 py-12 text-center"
+          className="flex flex-col items-center rounded-[20px] bg-card px-6 py-12 text-center"
         >
-          <BookOpen className="h-8 w-8 text-muted-foreground/50" />
-          <p className="mt-3 text-sm text-muted-foreground">No materials uploaded yet.</p>
-          <Button onClick={openAddForm} variant="outline" size="sm" className="mt-4 gap-2">
+          <span className="flex h-[52px] w-[52px] items-center justify-center rounded-[14px] bg-secondary text-muted-foreground">
+            <BookOpen className="h-[26px] w-[26px]" />
+          </span>
+          <p className="mt-3 text-[17px] font-semibold">No materials uploaded yet.</p>
+          <p className="mt-0.5 text-[14px] text-muted-foreground">Share a PDF, slides, a video or a link with your class.</p>
+          <button type="button" onClick={openAddForm} className={pillDark + " mt-4"}>
             <Plus className="h-4 w-4" /> Upload your first material
-          </Button>
+          </button>
         </motion.div>
       )}
     </main>
