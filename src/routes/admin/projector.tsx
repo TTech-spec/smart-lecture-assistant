@@ -99,7 +99,7 @@ function ProjectorPage() {
     <div className="fixed inset-0 z-50 flex flex-col bg-[#121a2b] text-[#f1f5f4]" style={{ fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif" }}>
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4 sm:px-16 sm:py-6">
         <p className="flex min-w-0 items-center gap-3 truncate text-sm text-[#9aa6b8] sm:text-base">
-          <span className={`inline-block h-2 w-2 rounded-full ${open ? "bg-[#4fd8a8]" : "bg-red-400"}`} />
+          <span className={`inline-block h-2 w-2 rounded-full ${open ? "bg-[#4ade80]" : "bg-red-400"}`} />
           {link.courseCode} · {link.title}
         </p>
         <div className="flex shrink-0 items-center gap-5 whitespace-nowrap text-sm font-medium sm:text-base">
@@ -131,7 +131,7 @@ function ProjectorPage() {
             <Loader2 className="h-16 w-16 animate-spin text-[#9aa6b8]" />
           )}
           <div className="h-[3px] w-full max-w-md rounded bg-[#283349]">
-            <div className="h-full rounded bg-[#4fd8a8] transition-[width] duration-1000 ease-linear" style={{ width: `${(secondsLeft / 30) * 100}%` }} />
+            <div className="h-full rounded bg-[#4ade80] transition-[width] duration-1000 ease-linear" style={{ width: `${(secondsLeft / 30) * 100}%` }} />
           </div>
           <p className="text-sm text-[#9aa6b8] sm:text-base">New code in {secondsLeft}s</p>
         </div>

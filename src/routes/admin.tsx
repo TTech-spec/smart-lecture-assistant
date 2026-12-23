@@ -305,7 +305,7 @@ function AdminShell({ onLogout }: { onLogout: () => void }) {
 
   return (
     // A colour theme from the setup wizard applies in light mode; dark mode uses the dashboard's own dark colours
-    <div className="admin-soft min-h-screen bg-background pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-0 lg:pl-[104px]" style={dark ? undefined : getThemeVars(themeId)}>
+    <div className="admin-soft min-h-screen bg-background pb-[calc(96px+env(safe-area-inset-bottom))] lg:pb-0 lg:pl-[248px]" style={dark ? undefined : getThemeVars(themeId)}>
       <AdminSidebar
         links={links}
         records={records}

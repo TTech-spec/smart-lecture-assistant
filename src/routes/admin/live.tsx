@@ -68,7 +68,7 @@ function LivePage() {
   return (
     <main className="mx-auto flex max-w-[1240px] flex-col gap-5 px-4 py-6 sm:px-8 lg:py-7">
       <PageHeader
-        eyebrow={<span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-[#12b886]" />Live · started {start.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · closes {end.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>}
+        eyebrow={<span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-[#34c759]" />Live · started {start.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · closes {end.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>}
         title={`${live.courseCode} · ${live.title}`}
         actions={<>
           <Button data-tour="extend" variant="outline" className="h-10 rounded-xl" onClick={() => extend(5)}>+5 minutes</Button>
@@ -82,10 +82,10 @@ function LivePage() {
       <PinBanners records={mine} attempts={attempts} />
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 [&>*]:min-w-0">
-        <div className="rounded-2xl bg-[#121a2b] px-5 py-4 text-white">
-          <p className="text-[13px] text-[#9aa6b8]">Class code</p>
+        <div className="rounded-2xl bg-[var(--panel)] px-5 py-4 text-white">
+          <p className="text-[13px] text-white/60">Class code</p>
           <p className="mt-1.5 font-display text-[28px] font-semibold leading-none tracking-[0.08em] sm:text-[34px]">{code ?? "····"}</p>
-          <div className="mt-3 h-[3px] rounded bg-[#283349]"><div className="h-full rounded bg-[#4fd8a8] transition-[width] duration-1000 ease-linear" style={{ width: `${(secondsLeft / 30) * 100}%` }} /></div>
+          <div className="mt-3 h-[3px] rounded bg-white/15"><div className="h-full rounded bg-[#4ade80] transition-[width] duration-1000 ease-linear" style={{ width: `${(secondsLeft / 30) * 100}%` }} /></div>
         </div>
         <Stat label="Checked in" value={mine.length} hint={`Closes in ${Math.max(0, Math.ceil((end.getTime() - now) / 60000))} min`} />
         <Stat label="Flagged" value={flagged} tone={flagged ? "amber" : undefined} hint={flagged ? <Link to="/admin/review" className="text-[#0f8a66] hover:underline">Review now</Link> : "All clear"} />
@@ -100,7 +100,7 @@ function LivePage() {
           <CheckInMap link={live} records={mine} attempts={attempts} />
         </Panel>
         <Panel className="flex flex-col xl:col-span-2">
-          <PanelTitle action={<span className="flex items-center gap-1.5 text-xs text-muted-foreground"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#12b886]" />Updating</span>}>
+          <PanelTitle action={<span className="flex items-center gap-1.5 text-xs text-muted-foreground"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#34c759]" />Updating</span>}>
             Live feed
           </PanelTitle>
           <Feed records={mine} attempts={attempts} onBlock={(m) => blockRef.current?.(m)} />
@@ -177,7 +177,7 @@ function CheckInMap({ link, records, attempts }: { link: AttendanceLink; records
   const points: MapPoint[] = [
     ...records.filter((r) => r.lat && r.lng).map((r) => ({
       id: `r${r.id}`, lat: r.lat, lng: r.lng,
-      color: needsReview(r) ? "#f59e0b" : "#12b886",
+      color: needsReview(r) ? "#f59e0b" : "#34c759",
       label: `${r.fullName}${r.distanceMeters && !anywhere ? ` · ${r.distanceMeters} m` : ""}`,
     })),
     ...attempts.filter((a) => a.lat != null && a.lng != null).map((a) => ({
@@ -197,7 +197,7 @@ function CheckInMap({ link, records, attempts }: { link: AttendanceLink; records
       />
       <div className="absolute bottom-3 left-3 z-[1000] flex flex-wrap gap-3 rounded-lg border border-[rgba(27,36,57,0.08)] bg-white/90 px-3 py-1.5 text-xs dark:bg-black/60">
         {!anywhere && <Legend color="#121a2b" label="You" />}
-        <Legend color="#12b886" label="Accepted" />
+        <Legend color="#34c759" label="Accepted" />
         <Legend color="#f59e0b" label="Flagged" />
         <Legend color="#ef4444" label="Blocked" />
       </div>

@@ -51,8 +51,8 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  --font-sans: "Poppins", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Poppins", "Inter", ui-sans-serif, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Helvetica Neue", Arial, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Helvetica Neue", Arial, sans-serif;
 
   --shadow-soft: 0 1px 2px oklch(0.15 0.04 240 / 0.06), 0 8px 24px -8px oklch(0.15 0.04 240 / 0.10);
   --shadow-glow: 0 10px 40px -10px oklch(0.72 0.17 162 / 0.45);
@@ -155,48 +155,58 @@
 /* Lecturer dashboard look (html.admin-ui is set while the dashboard is open).
    Tailwind reads the --color-* names, so those are set directly. */
 html.admin-ui {
-  --color-background: #eef0ed;
-  --color-foreground: #15161c;
+  /* Apple's system colours (iOS / macOS), calm: black, white and grey,
+     green only for what is live, red only for alerts. */
+  --color-background: #f2f2f7;
+  --color-foreground: #1c1c1e;
   --color-card: #ffffff;
-  --color-card-foreground: #15161c;
+  --color-card-foreground: #1c1c1e;
   --color-popover: #ffffff;
-  --color-popover-foreground: #15161c;
-  --color-primary: #12b886;
+  --color-popover-foreground: #1c1c1e;
+  --color-primary: #1c1c1e;
   --color-primary-foreground: #ffffff;
-  --color-primary-glow: #4fd8a8;
-  --color-secondary: #f5f6f3;
-  --color-secondary-foreground: #15161c;
-  --color-muted: #f5f6f3;
-  --color-muted-foreground: #6f727b;
-  --color-accent: #e3f6ef;
-  --color-accent-foreground: #0b5e46;
-  --color-success: #12b886;
-  --color-border: #e6e8e3;
-  --color-input: #e6e8e3;
-  --color-ring: #12b886;
-  --run-acc: #12b886;
+  --color-primary-glow: #3a3a3c;
+  --color-secondary: #efeff4;
+  --color-secondary-foreground: #1c1c1e;
+  --color-muted: #e5e5ea;
+  --color-muted-foreground: #8a8a8e;
+  --color-accent: #efeff4;
+  --color-accent-foreground: #1c1c1e;
+  --color-success: #34c759;
+  --color-destructive: #ff3b30;
+  --color-border: #e5e5ea;
+  --color-input: #e5e5ea;
+  --color-ring: #8a8a8e;
+  --run-acc: #34c759;
+  /* the menu panel */
+  --panel: #0f3d2e;
+  --panel-ink: #0f3d2e;
+  letter-spacing: -0.01em;
 }
 html.admin-ui.dark {
-  --color-background: #0c0d12;
-  --color-foreground: #f1f2f6;
-  --color-card: #16171e;
-  --color-card-foreground: #f1f2f6;
-  --color-popover: #16171e;
-  --color-popover-foreground: #f1f2f6;
-  --color-primary: #34d399;
-  --color-primary-foreground: #06201a;
-  --color-primary-glow: #6ee7b7;
-  --color-secondary: #1d1e27;
-  --color-secondary-foreground: #f1f2f6;
-  --color-muted: #1d1e27;
-  --color-muted-foreground: #8c8e9c;
-  --color-accent: #173a2f;
-  --color-accent-foreground: #b6f5dc;
-  --color-success: #34d399;
-  --color-border: #262734;
-  --color-input: #262734;
-  --color-ring: #34d399;
-  --run-acc: #34d399;
+  --color-background: #000000;
+  --color-foreground: #f5f5f7;
+  --color-card: #1c1c1e;
+  --color-card-foreground: #f5f5f7;
+  --color-popover: #1c1c1e;
+  --color-popover-foreground: #f5f5f7;
+  --color-primary: #f5f5f7;
+  --color-primary-foreground: #000000;
+  --color-primary-glow: #d1d1d6;
+  --color-secondary: #2c2c2e;
+  --color-secondary-foreground: #f5f5f7;
+  --color-muted: #3a3a3c;
+  --color-muted-foreground: #8d8d93;
+  --color-accent: #2c2c2e;
+  --color-accent-foreground: #f5f5f7;
+  --color-success: #30d158;
+  --color-destructive: #ff453a;
+  --color-border: #38383a;
+  --color-input: #38383a;
+  --color-ring: #8d8d93;
+  --run-acc: #30d158;
+  --panel: #0f2e23;
+  --panel-ink: #4ade80;
   color-scheme: dark;
 }
 html.admin-ui body { background-color: var(--color-background); transition: background-color .4s, color .4s; }
@@ -313,3 +323,18 @@ html.admin-ui.dark .border-red-200:not([class*="dark:border-"]) { border-color: 
   :where(div, section, li)[class~="border"][class*="rounded"] {
   background-color: var(--color-secondary);
 }
+
+/* Menu: the page you're on is a tab that flows out of the green panel into
+   the page, with inward curves above and below it. */
+.side-panel .side-tab::before,
+.side-panel .side-tab::after { content: ""; position: absolute; right: 0; width: 22px; height: 22px; pointer-events: none; }
+.side-panel .side-tab::before { top: -22px; background: radial-gradient(circle at 0 0, transparent 21.5px, var(--color-background) 22px); }
+.side-panel .side-tab::after { bottom: -22px; background: radial-gradient(circle at 0 100%, transparent 21.5px, var(--color-background) 22px); }
+.side-panel nav { padding-block: 24px; margin-block: -24px; } /* room for the curves when scrolling */
+
+/* Summary page: bars grow in, Nova's orb turns slowly */
+@keyframes bar-grow { from { transform: scaleY(0); } }
+.bar-grow { transform-origin: bottom; animation: bar-grow .7s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes nova-orb { to { rotate: 360deg; } }
+.nova-orb { animation: nova-orb 30s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .bar-grow, .nova-orb { animation: none; } }

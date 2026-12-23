@@ -89,7 +89,7 @@ function ReviewPage() {
                   key={r.id}
                   to="/admin/review"
                   search={{ id: r.id }}
-                  className={`flex min-w-0 items-center gap-3 rounded-2xl border bg-card p-3.5 transition-colors ${active ? "border-[#12b886] ring-[3px] ring-[#12b886]/10" : "border-[rgba(27,36,57,0.08)] hover:border-[rgba(27,36,57,0.2)]"}`}
+                  className={`flex min-w-0 items-center gap-3 rounded-2xl border bg-card p-3.5 transition-colors ${active ? "border-[#34c759] ring-[3px] ring-[#34c759]/10" : "border-[rgba(27,36,57,0.08)] hover:border-[rgba(27,36,57,0.2)]"}`}
                 >
                   <Avatar src={r.customFields?.photoThumb || r.customFields?.photo} name={r.fullName} size={40} />
                   <div className="min-w-0 flex-grow">
@@ -272,8 +272,8 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
 function Photo({ src, caption, empty }: { src?: string | null; caption: string; empty: string }) {
   return (
     <figure className="min-w-0">
-      <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl bg-[#283349] sm:aspect-[4/3]">
-        {src ? <img src={src} alt={caption} className="h-full w-full object-cover" /> : <span className="px-2 text-center text-sm text-[#9aa6b8]">{empty}</span>}
+      <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl bg-secondary sm:aspect-[4/3]">
+        {src ? <img src={src} alt={caption} className="h-full w-full object-cover" /> : <span className="px-2 text-center text-sm text-muted-foreground">{empty}</span>}
       </div>
       <figcaption className="mt-2 text-xs text-muted-foreground sm:text-[13px]">{caption}</figcaption>
     </figure>

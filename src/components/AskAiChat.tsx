@@ -4,6 +4,7 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { ArrowRight, ArrowUp, Loader2, Mic, MicOff, PlayCircle, Sparkles, Volume2, VolumeX } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { askAttendanceAi } from "@/lib/ai-server";
+import { speakNova, stopNova } from "@/lib/nova-voice";
 
 export type AiRow = {
   name: string; matric: string; dept?: string; level?: string; gender?: string; course?: string;
@@ -32,12 +33,9 @@ function makeRecognition(): Recognition | null {
   r.lang = "en-NG"; r.interimResults = true; r.continuous = false;
   return r;
 }
+/** Nova's voice: Fish Audio when it is set up, else the device's own voice. */
 function speak(text: string) {
-  if (typeof window === "undefined" || !window.speechSynthesis) return;
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text.replace(/[*_#`]/g, ""));
-  u.lang = "en-GB"; u.rate = 1;
-  window.speechSynthesis.speak(u);
+  void speakNova(text);
 }
 
 /** Chat with the attendance records (OpenRouter, via the server). */
@@ -51,13 +49,13 @@ export function AskAiChat({ rows, onNavigate, queued }: { rows: AiRow[]; onNavig
   const navigate = useNavigate();
   const page = useRouterState({ select: (st) => st.location.pathname });
   const canListen = typeof window !== "undefined" && Boolean((window as unknown as Record<string, unknown>).SpeechRecognition || (window as unknown as Record<string, unknown>).webkitSpeechRecognition);
-  useEffect(() => () => { recRef.current?.stop(); if (typeof window !== "undefined") window.speechSynthesis?.cancel(); }, []);
+  useEffect(() => () => { recRef.current?.stop(); if (typeof window !== "undefined") stopNova(); }, []);
 
   function toggleVoice() {
     const next = !voiceOn;
     setVoiceOn(next);
     try { localStorage.setItem("att.ai.voice", next ? "1" : "0"); } catch { /* ignore */ }
-    if (!next) window.speechSynthesis?.cancel();
+    if (!next) stopNova();
   }
 
   function listen() {

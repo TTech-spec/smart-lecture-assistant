@@ -6,8 +6,16 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import { VitePWA } from "vite-plugin-pwa";
+import { fileURLToPath } from "node:url";
+
+// Apple-style icons everywhere: imports of "lucide-react" load our own icon
+// file instead (src/components/icons/apple-icons.tsx, same names).
+const appleIcons = fileURLToPath(new URL("./src/components/icons/apple-icons.tsx", import.meta.url));
 
 export default defineConfig({
+  vite: {
+    resolve: { alias: [{ find: /^lucide-react$/, replacement: appleIcons }] },
+  },
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this

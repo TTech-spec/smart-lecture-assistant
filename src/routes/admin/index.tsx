@@ -2,7 +2,8 @@ import { askConfirm } from "@/components/ConfirmHost";
 import { NotifyStudents } from "@/components/admin/NotifyStudents";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowRight, CheckCircle2, ChevronRight, Flag, Moon, Plus, Search, Sun, XCircle } from "lucide-react";
+import { ChevronRight, Plus, QrCode, Search } from "lucide-react";
+import { CheckFill, FlagFill, MoonFill, PeopleFill, SunFill, WarnFill, XFill } from "@/components/icons/apple-icons";
 import { toast } from "sonner";
 import { useStore } from "@/hooks/use-store";
 import {
@@ -11,11 +12,10 @@ import {
 } from "@/lib/attendance-store";
 import { needsReview } from "@/components/admin/AdminSidebar";
 import { PinBanners } from "@/components/admin/ui";
-import { askNova, useAdminDark } from "@/lib/admin-theme";
-import { supabase } from "@/lib/supabase";
+import { useAdminDark } from "@/lib/admin-theme";
 
 export const Route = createFileRoute("/admin/")({
-  head: () => ({ meta: [{ title: "Overview — Attendly" }] }),
+  head: () => ({ meta: [{ title: "Summary — Attendly" }] }),
   component: OverviewPage,
 });
 
@@ -93,58 +93,63 @@ function OverviewPage() {
   const liveClass = classes.find((c) => c.live) ?? null;
   // Out of: the students on the list, or else everyone who has ever checked in to this course
   const outOf = registered || liveClass?.students || 0;
+  const missing = useRegularsMissing(links, records, live);
 
   return (
-    <main className="mx-auto flex max-w-[1320px] flex-col gap-[18px] px-4 py-5 sm:px-6 lg:py-[18px] lg:pr-[18px]">
+    <main className="mx-auto flex max-w-[1240px] flex-col px-4 pb-8 pt-4 sm:px-6 lg:px-8 lg:pt-[18px]">
       <TopBar />
+      <p className="mt-5 text-[13px] font-semibold uppercase tracking-[0.02em] text-muted-foreground">
+        {new Date(now).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}
+      </p>
+      <h1 className="mb-[18px] mt-0.5 text-[34px] font-bold leading-tight tracking-[-0.025em]">Summary</h1>
 
-      {live && <PinBanners records={liveRecords} attempts={liveAttempts} />}
+      {live && <div className="mb-4"><PinBanners records={liveRecords} attempts={liveAttempts} /></div>}
 
-      <div className="grid items-start gap-[18px] xl:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="flex min-w-0 flex-col gap-[18px]">
-          <NovaHero live={live} liveCount={liveRecords.length} liveFlagged={liveFlagged} reviewCount={reviewCount} classes={classes} />
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        <NovaCard live={live} liveCount={liveRecords.length} liveFlagged={liveFlagged} reviewCount={reviewCount} classes={classes} missing={missing} />
+        <CheckInCard live={live} now={now} count={liveRecords.length} outOf={outOf} code={code} />
+      </div>
 
-          <section className="rounded-[26px] bg-card p-[22px]">
-            <div className="mb-3.5 flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Your classes</h2>
-              <Link to="/admin/links" className="text-[13px] text-muted-foreground hover:text-foreground">View all</Link>
-            </div>
-            {classes.length === 0 ? (
-              <p className="rounded-[20px] bg-secondary px-4 py-8 text-center text-sm text-muted-foreground">
-                No classes yet. Your courses appear here after your first check-in.
-              </p>
-            ) : (
-              <div className="grid gap-3.5 md:grid-cols-3">
-                {classes.slice(0, 3).map((c) => <ClassCard key={c.course} c={c} code={c.live ? code : null} />)}
-              </div>
-            )}
-          </section>
+      <h2 className="mb-2.5 mt-7 text-[22px] font-bold tracking-[-0.02em]">Highlights</h2>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Tile to={live ? "/admin/live" : "/admin/records"} Icon={CheckFill} label="Present" when={live ? "Now" : "Today"} value={live ? liveRecords.length : todayCount} unit="students" />
+        <Tile to="/admin/review" Icon={FlagFill} label="To review" when="All" value={reviewCount} unit="check-ins" />
+        <Tile to="/admin/live" Icon={XFill} label="Turned away" when="Today" value={turnedAway} unit="phones" />
+        <Tile to="/admin/students" Icon={PeopleFill} label="Registered" when="List" value={registered} unit="students" />
+      </div>
 
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        <div className="min-w-0">
+          <SectionTitle title="Attendance" />
           <AttendanceChart links={links} records={records} />
         </div>
-
-        <aside className="flex flex-col gap-3 rounded-[26px] bg-secondary p-3.5" aria-label="Today">
-          <StatRow to={live ? "/admin/live" : "/admin/records"} tone="g" icon={<CheckCircle2 className="h-5 w-5" />}
-            label={live ? "Present right now" : "Checked in today"} value={live ? liveRecords.length : todayCount} />
-          <StatRow to="/admin/review" tone="y" icon={<Flag className="h-5 w-5" />} label="Need your review" value={reviewCount} />
-          <StatRow to="/admin/live" tone="r" icon={<XCircle className="h-5 w-5" />} label="Turned away today" value={turnedAway} />
-
-          <div className="rounded-[20px] bg-card p-3.5">
-            <div className="mb-2.5 flex items-center justify-between">
-              <h2 className="text-[15px] font-semibold">Just checked in</h2>
-              <Link to="/admin/records" className="text-[13px] text-muted-foreground hover:text-foreground">See all</Link>
+        <div className="min-w-0">
+          <SectionTitle title="Your classes" to="/admin/links" />
+          {classes.length === 0 ? (
+            <p className="rounded-2xl bg-card px-4 py-8 text-center text-[15px] text-muted-foreground">No classes yet. Your courses appear here after your first check-in.</p>
+          ) : (
+            <div className="overflow-hidden rounded-2xl bg-card">
+              {classes.slice(0, 3).map((c) => <ClassRow key={c.course} c={c} />)}
             </div>
-            {latest.length === 0 ? (
-              <p className="py-4 text-center text-sm text-muted-foreground">No check-ins yet.</p>
-            ) : (
-              <div className="grid grid-cols-4 gap-2">{latest.map((r) => <FaceTile key={r.id} r={r} />)}</div>
-            )}
-          </div>
-
-          <CheckInCard live={live} now={now} count={liveRecords.length} outOf={outOf} code={code} />
-        </aside>
+          )}
+          <SectionTitle title="Just checked in" to="/admin/records" />
+          {latest.length === 0 ? (
+            <p className="rounded-2xl bg-card px-4 py-8 text-center text-[15px] text-muted-foreground">No check-ins yet.</p>
+          ) : (
+            <div className="overflow-hidden rounded-2xl bg-card">{latest.map((r) => <PersonRow key={r.id} r={r} />)}</div>
+          )}
+        </div>
       </div>
     </main>
+  );
+}
+
+function SectionTitle({ title, to }: { title: string; to?: string }) {
+  return (
+    <div className="mb-2.5 mt-7 flex items-center justify-between">
+      <h2 className="text-[22px] font-bold tracking-[-0.02em]">{title}</h2>
+      {to && <Link to={to} className="text-[15px] text-muted-foreground hover:text-foreground">See all</Link>}
+    </div>
   );
 }
 
@@ -154,111 +159,84 @@ function TopBar() {
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [dark, toggleDark] = useAdminDark();
-  const [email, setEmail] = useState<string | null>(null);
-  useEffect(() => { supabase?.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? null)); }, []);
-  const round = "grid h-[46px] w-[46px] shrink-0 place-items-center rounded-full bg-card text-foreground transition-colors hover:bg-secondary";
+  const round = "grid h-9 w-9 shrink-0 place-items-center rounded-full bg-secondary text-foreground transition-colors hover:bg-muted";
   return (
-    <div className="flex items-center gap-3">
-      <form role="search" className="hidden h-[46px] max-w-[340px] flex-1 items-center gap-2.5 rounded-full bg-card px-4 text-muted-foreground focus-within:ring-2 focus-within:ring-primary/40 sm:flex"
+    <div className="flex min-h-11 items-center gap-2.5">
+      <form role="search" className="hidden h-9 w-[280px] items-center gap-1.5 rounded-[10px] bg-secondary px-2.5 text-muted-foreground focus-within:ring-2 focus-within:ring-ring/30 sm:flex"
         onSubmit={(e) => { e.preventDefault(); const t = q.trim(); navigate({ to: "/admin/records", search: t ? { q: t } : {} }); }}>
-        <Search className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search students or records" aria-label="Search students or records"
+        <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search students or records"
           className="min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground" />
       </form>
       <div className="flex-1" />
       <button type="button" onClick={toggleDark} className={round} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}>
-        {dark ? <Sun className="h-[19px] w-[19px]" /> : <Moon className="h-[19px] w-[19px]" />}
+        {dark ? <SunFill className="h-[17px] w-[17px]" /> : <MoonFill className="h-[17px] w-[17px]" />}
       </button>
-      <div className="[&_button]:h-[46px] [&_button]:rounded-full [&_button]:border-0 [&_button]:bg-card [&_button]:px-4 [&_button]:shadow-none">
+      <div className="[&_button]:h-9 [&_button]:rounded-full [&_button]:border-0 [&_button]:bg-secondary [&_button]:px-3.5 [&_button]:shadow-none">
         <NotifyStudents defaultTitle="Notice from your lecturer" defaultBody="" defaultUrl="/" label="Notify" />
       </div>
-      <div className="hidden items-center gap-2.5 rounded-full bg-card py-[5px] pl-4 pr-1.5 md:flex">
-        <div className="min-w-0 text-right">
-          <b className="block text-sm font-semibold leading-tight">Lecturer</b>
-          <small className="block max-w-[180px] truncate text-[13px] text-muted-foreground">{email ?? "Signed in"}</small>
-        </div>
-        <span className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-[#f59e0b] to-[#ef4444] text-[13px] font-semibold text-white">
-          {(email ?? "L").slice(0, 2).toUpperCase()}
-        </span>
-      </div>
+      <Link to="/admin/links" className="hidden h-9 items-center gap-1.5 rounded-full bg-foreground px-4 text-[15px] font-semibold text-background sm:inline-flex">
+        <Plus className="h-4 w-4" /> Start check-in
+      </Link>
     </div>
   );
 }
 
 /* ───────────────────────── Nova ───────────────────────── */
 
-function greetingLine() {
-  const h = new Date().getHours();
-  return h < 12 ? "Good morning." : h < 17 ? "Good afternoon." : "Good evening.";
+/** Regular students of the live course (at half or more of its earlier classes) who haven't checked in yet. */
+function useRegularsMissing(links: AttendanceLink[], records: AttendanceRecord[], live: AttendanceLink | null): number | null {
+  return useMemo(() => {
+    if (!live) return null;
+    const course = (live.courseCode || "").trim().toUpperCase();
+    const earlier = links.filter((l) => l.id !== live.id && (l.linkType ?? "attendance") === "attendance" && (l.courseCode || "").trim().toUpperCase() === course);
+    if (earlier.length < 2) return null;
+    const ids = new Set(earlier.map((l) => l.id));
+    const seen = new Map<string, number>();
+    for (const r of records) if (r.linkId && ids.has(r.linkId)) {
+      const k = (r.matricNumber || r.fullName).toUpperCase();
+      seen.set(k, (seen.get(k) ?? 0) + 1);
+    }
+    const here = new Set(records.filter((r) => r.linkId === live.id).map((r) => (r.matricNumber || r.fullName).toUpperCase()));
+    let n = 0;
+    for (const [k, c] of seen) if (c >= earlier.length / 2 && !here.has(k)) n++;
+    return n;
+  }, [links, records, live]);
 }
 
-function NovaHero({ live, liveCount, liveFlagged, reviewCount, classes }: {
-  live: AttendanceLink | null; liveCount: number; liveFlagged: number; reviewCount: number; classes: ClassSummary[];
+/** Nova's notes, worked out here from your data (no AI call, no chat). */
+function NovaCard({ live, liveCount, liveFlagged, reviewCount, classes, missing }: {
+  live: AttendanceLink | null; liveCount: number; liveFlagged: number; reviewCount: number; classes: ClassSummary[]; missing: number | null;
 }) {
-  const [q, setQ] = useState("");
-  const navigate = useNavigate();
   const last = classes.find((c) => !c.live) ?? null;
-
-  // Nova's note: worked out here from your data, no AI call
+  const liveClass = classes.find((c) => c.live) ?? null;
+  const s = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   let note: ReactNode;
+  const extra: string[] = [];
   if (live) {
     note = (
-      <>
-        {live.courseCode} is checking in: <b>{liveCount} {liveCount === 1 ? "student is" : "students are"} here</b>.{" "}
-        {liveFlagged > 0 ? <><b>{liveFlagged} {liveFlagged === 1 ? "check-in needs" : "check-ins need"}</b> you.</> : "Nothing needs you yet."}
-      </>
+      <>{live.courseCode} is checking in: <b>{s(liveCount, "student is", "students are")} here</b>
+        {liveFlagged > 0 ? <> and <b>{s(liveFlagged, "check-in needs", "check-ins need")}</b> your review.</> : ". Nothing needs you yet."}</>
     );
+    if (missing) extra.push(`${s(missing, "regular student hasn't", "regular students haven't")} arrived yet.`);
+    if (liveClass?.avg != null) extra.push(`This class usually has ${liveClass.avg}% of its students.`);
   } else if (reviewCount > 0) {
-    note = <>No check-in is running. <b>{reviewCount} {reviewCount === 1 ? "check-in" : "check-ins"}</b> from earlier {reviewCount === 1 ? "needs" : "need"} your review.</>;
+    note = <>No check-in is running. <b>{s(reviewCount, "check-in", "check-ins")}</b> from earlier {reviewCount === 1 ? "needs" : "need"} your review.</>;
+    if (last) extra.push(`Last class: ${last.course} on ${last.when}, with ${s(last.lastCount, "student", "students")}.`);
   } else if (last) {
-    note = <>No check-in is running. Last class: {last.course} on {last.when}, with <b>{last.lastCount} {last.lastCount === 1 ? "student" : "students"}</b>.</>;
+    note = <>No check-in is running. Last class: <b>{last.course}</b> on {last.when}, with <b>{s(last.lastCount, "student", "students")}</b>.</>;
+    if (last.avg != null) extra.push(`It usually has ${last.avg}% of its students.`);
   } else {
     note = <>Welcome. Start a check-in from the lecture hall and I'll keep an eye on it for you.</>;
   }
-
-  const chips: { label: string; run: () => void }[] = [];
-  if (live) chips.push({ label: "Who is missing?", run: () => askNova(`Who is missing from ${live.courseCode} today?`) });
-  if (reviewCount > 0) chips.push({ label: `Show the ${reviewCount} to review`, run: () => navigate({ to: "/admin/review" }) });
-  chips.push({ label: "How was last week?", run: () => askNova("How was attendance last week?") });
-  if (!live) chips.push({ label: "How do I start a check-in?", run: () => askNova("How do I start a check-in?") });
-
   return (
-    <section aria-label="Nova, your AI assistant"
-      className="relative grid min-h-[270px] gap-2.5 overflow-hidden rounded-[26px] bg-[#0f0c1d] px-[22px] pb-[22px] pt-6 text-[#eef0ff] shadow-[inset_0_0_0_1px_#262340] sm:px-[26px] sm:pt-[26px] md:grid-cols-[minmax(0,1fr)_230px]">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(50%_70%_at_85%_40%,rgba(45,212,191,.2),transparent_70%)]" />
-      <div aria-hidden="true" className="pointer-events-none relative order-1 justify-self-center md:order-2 md:self-center">
-        <div className="relative aspect-square w-[150px] md:w-[230px]">
-          <div className="nova-float absolute inset-[-16%_-36%]">
-            <img src="/nova-orb.webp" alt="" className="block w-full [mask:radial-gradient(closest-side,#000_68%,transparent_100%)]" />
-            <i className="nova-scan absolute left-1/2 top-[41.4%] -ml-[4.5%] h-[3%] w-[9%] rounded-full bg-[radial-gradient(ellipse,#c3fff9,#2ee6d6_45%,transparent_72%)]" />
-          </div>
-        </div>
-      </div>
-      <div className="relative order-2 min-w-0 md:order-1">
-        <h1 className="text-center text-[28px] font-semibold leading-[1.1] tracking-[-0.01em] text-white sm:text-[34px] md:text-left">{greetingLine()}</h1>
-        <p className="mb-3.5 mt-1.5 flex items-center justify-center gap-2 text-sm text-[#a5a4c2] md:justify-start">
-          <i className="h-[7px] w-[7px] rounded-full bg-[#2dd4bf] shadow-[0_0_8px_#2dd4bf]" />
-          {live ? "Nova is watching your class" : "Nova is here to help"}
-        </p>
-        <p aria-live="polite" className="max-w-[520px] rounded-[6px_18px_18px_18px] border border-[#2d2a4b] bg-[#1b1830] px-[15px] py-3 text-[15px] leading-relaxed [&_b]:font-semibold [&_b]:text-[#7ff3e6]">
-          {note}
-        </p>
-        <div className="my-3 flex flex-wrap gap-2">
-          {chips.map((c) => (
-            <button key={c.label} type="button" onClick={c.run}
-              className="min-h-9 rounded-full border border-[#34305a] bg-[rgba(22,20,42,.8)] px-[13px] py-1.5 text-[13.5px] text-[#d9d8f0] transition-colors hover:border-[#2dd4bf]">
-              {c.label}
-            </button>
-          ))}
-        </div>
-        <form className="flex max-w-[520px] gap-2 rounded-full bg-[#16142a] py-[5px] pl-4 pr-[5px] ring-1 ring-[#34305a] transition-shadow focus-within:shadow-[0_0_0_4px_rgba(45,212,191,.15)] focus-within:ring-[#2dd4bf]"
-          onSubmit={(e) => { e.preventDefault(); if (!q.trim()) return; askNova(q.trim()); setQ(""); }}>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask Nova anything" aria-label="Ask Nova anything" autoComplete="off"
-            className="min-w-0 flex-1 bg-transparent text-base text-[#eef0ff] outline-none placeholder:text-[#7f7d9c]" />
-          <button type="submit" aria-label="Send" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#2dd4bf] text-[#04211c]">
-            <ArrowRight className="h-[18px] w-[18px]" />
-          </button>
-        </form>
+    <section aria-label="Nova" className="flex items-center gap-5 rounded-[20px] bg-card p-[22px] max-sm:gap-3.5 max-sm:p-[18px]">
+      <img src="/nova-orb-green.webp" alt="" width={96} height={96}
+        className="nova-orb h-24 w-24 shrink-0 rounded-full shadow-[0_0_30px_rgba(110,231,120,.35)] max-sm:h-[68px] max-sm:w-[68px]" />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2 text-[15px] font-semibold text-muted-foreground">Nova<small className="ml-auto text-[13px] font-normal">Updated just now</small></div>
+        <p aria-live="polite" className="mb-2 mt-1.5 text-[17px] leading-[1.4] [&_b]:font-semibold">{note}</p>
+        {extra.length > 0 && <p className="text-[15px] text-muted-foreground">{extra.join(" ")}</p>}
       </div>
     </section>
   );
@@ -303,50 +281,62 @@ function useClasses(links: AttendanceLink[], records: AttendanceRecord[], liveId
   }, [links, records, liveId]);
 }
 
-const FACE_COLOURS = ["#0f766e", "#7c3aed", "#c2410c", "#be123c", "#1d4ed8", "#4d7c0f", "#a21caf", "#0e7490"];
-function colourFor(name: string) {
-  let h = 0;
-  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return FACE_COLOURS[h % FACE_COLOURS.length];
+
+function initials(name: string) {
+  return name.trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("") || "?";
 }
 
-function Stack({ faces, more, ring }: { faces: ClassSummary["faces"]; more: number; ring: string }) {
+const row = "relative flex min-h-14 items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-secondary [&+&]:before:absolute [&+&]:before:left-[62px] [&+&]:before:right-0 [&+&]:before:top-0 [&+&]:before:border-t [&+&]:before:border-border";
+
+function ClassRow({ c }: { c: ClassSummary }) {
+  const num = c.course.match(/\d+/)?.[0] ?? c.course.slice(0, 3);
   return (
-    <div className="flex">
-      {faces.map((f, i) => (
-        <span key={i} title={f.name} className={`-ml-2 grid h-[26px] w-[26px] place-items-center overflow-hidden rounded-full border-2 text-[10.5px] font-semibold text-white first:ml-0 ${ring}`}
-          style={{ background: colourFor(f.name) }}>
-          {f.photo ? <img src={f.photo} alt="" className="h-full w-full object-cover" /> : f.name.trim().charAt(0).toUpperCase()}
-        </span>
-      ))}
-      {more > 0 && <span className={`-ml-2 grid h-[26px] min-w-[26px] place-items-center rounded-full border-2 px-1 text-[10px] font-semibold ${ring} bg-foreground text-background`}>+{more}</span>}
-    </div>
+    <Link to={c.live ? "/admin/live" : "/admin/records"} search={c.live ? undefined : { q: c.course }} className={row}>
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[9px] bg-secondary text-[13px] font-bold">{num}</span>
+      <span className="min-w-0 flex-1">
+        <b className="block truncate text-[17px] font-normal">
+          {c.course}{c.title ? ` · ${c.title}` : ""}
+          {c.live && <span className="ml-2 text-[12px] font-semibold text-[#34c759]">● Live</span>}
+        </b>
+        <small className="block truncate text-[14px] text-muted-foreground">
+          {c.live ? `Checking in now · ${c.lastCount} here` : `Last class ${c.when} · ${c.students} ${c.students === 1 ? "student" : "students"}`}
+        </small>
+      </span>
+      {!c.live && c.avg != null && <span className="text-[15px] tabular-nums text-muted-foreground" title="Average share of this course's students at each class">{c.avg}%</span>}
+      <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/60" />
+    </Link>
   );
 }
 
-function ClassCard({ c, code }: { c: ClassSummary; code: string | null }) {
-  const more = Math.max(0, (c.live ? c.lastCount : c.students) - c.faces.length);
-  if (c.live) {
-    return (
-      <Link to="/admin/live" className="flex flex-col gap-1.5 rounded-[20px] bg-foreground p-4 text-background transition-transform hover:-translate-y-[3px]">
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary"><i className="h-[7px] w-[7px] animate-pulse rounded-full bg-primary" /> Live now</span>
-        <b className="truncate text-[15px] font-semibold">{c.course}{c.title ? ` · ${c.title}` : ""}</b>
-        <p className="text-[13.5px] leading-snug opacity-65">Checking in now{code ? ` · Class code ${code}` : ""}</p>
-        <div className="mt-2 flex items-center justify-between text-[13px]">
-          <Stack faces={c.faces} more={more} ring="border-foreground" />
-          <span><b className="font-semibold">{c.lastCount}</b> here</span>
-        </div>
-      </Link>
-    );
-  }
+function PersonRow({ r }: { r: AttendanceRecord }) {
+  const photo = (r.customFields?.photoThumb || r.customFields?.photo) as string | undefined;
+  const flagged = needsReview(r);
   return (
-    <Link to="/admin/records" search={{ q: c.course }} className="flex flex-col gap-1.5 rounded-[20px] bg-secondary p-4 transition-transform hover:-translate-y-[3px]">
-      <b className="truncate text-[15px] font-semibold">{c.course}{c.title ? ` · ${c.title}` : ""}</b>
-      <p className="text-[13.5px] leading-snug text-muted-foreground">Last class {c.when} · {c.students} {c.students === 1 ? "student" : "students"}</p>
-      <div className="mt-2 flex items-center justify-between text-[13px]">
-        <Stack faces={c.faces} more={more} ring="border-secondary" />
-        {c.avg != null && <span title="Average share of this course's students at each class">Avg {c.avg}%</span>}
-      </div>
+    <Link to="/admin/records" search={{ q: r.matricNumber || r.fullName }} className={row}>
+      <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full bg-secondary text-[14px] font-semibold text-muted-foreground">
+        {photo ? <img src={photo} alt="" className="h-full w-full object-cover" /> : initials(r.fullName)}
+      </span>
+      <span className="min-w-0 flex-1">
+        <b className="block truncate text-[17px] font-normal">{r.fullName}</b>
+        <small className="block truncate text-[14px] text-muted-foreground">
+          {r.matricNumber} · {new Date(r.submittedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
+        </small>
+      </span>
+      {flagged ? <WarnFill className="h-[18px] w-[18px] text-[#ff9500]" aria-label="Needs review" />
+        : <CheckFill className="h-[18px] w-[18px] text-muted-foreground/50" aria-label="Checked" />}
+    </Link>
+  );
+}
+
+function Tile({ to, Icon, label, when, value, unit }: { to: string; Icon: typeof CheckFill; label: string; when: string; value: number | null; unit: string }) {
+  return (
+    <Link to={to} className="rounded-2xl bg-card px-3.5 pb-3.5 pt-3 transition-transform active:scale-[.98]">
+      <span className="flex items-center gap-1.5 text-[15px] font-medium text-muted-foreground">
+        <Icon className="h-4 w-4" />{label}<small className="ml-auto text-[13px] font-normal">{when}</small>
+      </span>
+      <b className="mt-4 block text-[30px] font-bold tabular-nums leading-none tracking-[-0.02em]">
+        {value ?? "–"}<small className="ml-1 text-[15px] font-medium tracking-normal text-muted-foreground">{unit}</small>
+      </b>
     </Link>
   );
 }
@@ -359,7 +349,7 @@ function startOfWeek(d: Date) {
   return x;
 }
 
-/** Each point: the average share of a course's students present at its classes in that week or month. */
+/** Each bar: the average share of a course's students present at its classes in that week or month. */
 function AttendanceChart({ links, records }: { links: AttendanceLink[]; records: AttendanceRecord[] }) {
   const [range, setRange] = useState<"w" | "m">("w");
   const points = useMemo(() => {
@@ -380,7 +370,7 @@ function AttendanceChart({ links, records }: { links: AttendanceLink[]; records:
       if (range === "w") {
         const s = startOfWeek(now); s.setDate(s.getDate() - 7 * (n - 1 - i));
         const e = new Date(s); e.setDate(e.getDate() + 7);
-        return { s, e, label: s.toLocaleDateString(undefined, { day: "numeric", month: "short" }) };
+        return { s, e, label: i === n - 1 ? "Now" : s.toLocaleDateString(undefined, { day: "numeric", month: "short" }) };
       }
       const s = new Date(now.getFullYear(), now.getMonth() - (n - 1 - i), 1);
       return { s, e: new Date(s.getFullYear(), s.getMonth() + 1, 1), label: s.toLocaleDateString(undefined, { month: "short" }) };
@@ -393,120 +383,60 @@ function AttendanceChart({ links, records }: { links: AttendanceLink[]; records:
       return { label: b.label, v: shares.length ? Math.round((shares.reduce((a, c) => a + c, 0) / shares.length) * 100) : null };
     });
   }, [links, records, range]);
-
-  // Drawn at the box's real width so text and dots keep their size on phones
-  const [W, setW] = useState(760);
-  const [box, setBox] = useState<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!box) return;
-    const ro = new ResizeObserver(([e]) => setW(Math.max(260, Math.round(e.contentRect.width))));
-    ro.observe(box);
-    return () => ro.disconnect();
-  }, [box]);
-  const has = points.filter((p) => p.v != null);
-  const H = W < 500 ? 170 : 190, padX = 8, top = 34, bottom = 12;
-  const x = (i: number) => padX + (i * (W - padX * 2)) / (points.length - 1);
-  const lo = Math.max(0, Math.min(...has.map((p) => p.v!)) - 15), hi = Math.min(100, Math.max(...has.map((p) => p.v!)) + 5);
-  const y = (v: number) => top + (1 - (v - lo) / Math.max(1, hi - lo)) * (H - top - bottom);
-  const pts = points.map((p, i) => (p.v == null ? null : { x: x(i), y: y(p.v), v: p.v }));
-  const line = pts.filter(Boolean) as { x: number; y: number; v: number }[];
-  const path = line.map((p, i) => {
-    if (i === 0) return `M${p.x},${p.y}`;
-    const q = line[i - 1], mx = (q.x + p.x) / 2;
-    return `C${mx},${q.y} ${mx},${p.y} ${p.x},${p.y}`;
-  }).join(" ");
-  const lastPt = line[line.length - 1];
+  const has = points.filter((p) => p.v != null) as { label: string; v: number }[];
+  const avg = has.length ? Math.round(has.reduce((a, p) => a + p.v, 0) / has.length) : null;
+  const lastWith = points.map((p) => p.v != null).lastIndexOf(true);
 
   return (
-    <section className="rounded-[26px] bg-card p-[22px]">
-      <div className="mb-3.5 flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">Attendance</h2>
-        <div className="flex rounded-full bg-secondary p-[3px]" role="group" aria-label="Chart range">
-          {(["w", "m"] as const).map((r) => (
-            <button key={r} type="button" onClick={() => setRange(r)} aria-pressed={range === r}
-              className={`min-h-[34px] rounded-full px-3.5 text-[13px] transition-colors ${range === r ? "bg-foreground text-background" : "text-muted-foreground"}`}>
-              {r === "w" ? "Weekly" : "Monthly"}
-            </button>
-          ))}
-        </div>
+    <section className="rounded-2xl bg-card px-4 pb-3 pt-3.5">
+      <div className="mb-3.5 flex rounded-[9px] bg-secondary p-0.5" role="group" aria-label="Chart range">
+        {(["w", "m"] as const).map((r) => (
+          <button key={r} type="button" onClick={() => setRange(r)} aria-pressed={range === r}
+            className={`h-7 flex-1 rounded-[7px] text-[13px] font-medium transition-colors ${range === r ? "bg-card font-semibold shadow-[0_3px_8px_rgba(0,0,0,.12),0_3px_1px_rgba(0,0,0,.04)] dark:bg-[#636366]" : "text-foreground"}`}>
+            {r === "w" ? "Week" : "Month"}
+          </button>
+        ))}
       </div>
-      {line.length === 0 ? (
-        <p className="py-14 text-center text-sm text-muted-foreground">The chart fills in after your first classes.</p>
+      <div>
+        <small className="block text-[13px] font-semibold uppercase tracking-[0.02em] text-muted-foreground">Average</small>
+        <b className="text-[30px] font-bold tracking-[-0.02em]">{avg ?? "–"}<span className="ml-0.5 text-[17px] font-medium text-muted-foreground">%</span></b>
+        <span className="block text-[15px] text-muted-foreground">{range === "w" ? "Last 8 weeks" : "Last 6 months"}</span>
+      </div>
+      {has.length === 0 ? (
+        <p className="py-12 text-center text-[15px] text-muted-foreground">The chart fills in after your first classes.</p>
       ) : (
-        <div ref={setBox}>
-          <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block h-auto w-full overflow-visible" role="img"
+        <>
+          <div className="relative mt-3 flex h-[170px] items-end gap-2.5 border-b border-border" role="img"
             aria-label={`Average attendance ${range === "w" ? "per week" : "per month"}: ${points.map((p) => `${p.label} ${p.v == null ? "no class" : p.v + "%"}`).join(", ")}`}>
-            <defs>
-              <linearGradient id="att-fill" x1="0" x2="0" y1="0" y2="1">
-                <stop offset="0" stopColor="var(--color-primary)" stopOpacity=".28" />
-                <stop offset="1" stopColor="var(--color-primary)" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            {line.length > 1 && <path d={`${path} L${lastPt.x},${H} L${line[0].x},${H} Z`} fill="url(#att-fill)" />}
-            {line.length > 1 && <path d={path} fill="none" stroke="var(--color-foreground)" strokeWidth="2.2" strokeLinecap="round" />}
-            {line.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="4.5" fill="var(--color-card)" stroke="var(--color-foreground)" strokeWidth="2" />)}
-            <g transform={`translate(${Math.min(W - 26, Math.max(26, lastPt.x))},${lastPt.y - 20})`}>
-              <rect x="-24" y="-13" width="48" height="24" rx="8" fill="var(--color-foreground)" />
-              <text textAnchor="middle" y="4" fontSize="12.5" fontWeight="600" fill="var(--color-background)">{lastPt.v}%</text>
-            </g>
-          </svg>
-          <div className="relative mt-1.5 h-4 text-xs text-muted-foreground" aria-hidden="true">
-            {points.map((p, i) => (W >= 500 || range === "m" || i % 2 === 1) && (
-              <span key={i} className={`absolute whitespace-nowrap ${i === 0 ? "" : i === points.length - 1 ? "-translate-x-full" : "-translate-x-1/2"}`}
-                style={{ left: `${(x(i) / W) * 100}%` }}>{p.label}</span>
+            {points.map((p, i) => (
+              <div key={i} className="flex h-full flex-1 items-end justify-center" title={p.v == null ? "No class" : `${p.v}%`}>
+                <i className={`bar-grow block w-full max-w-7 rounded-[5px_5px_2px_2px] ${i === lastWith ? "bg-[#34c759]" : "bg-secondary"}`}
+                  style={{ height: `${p.v ?? 2}%`, animationDelay: `${i * 50}ms` }} />
+              </div>
             ))}
+            {avg != null && <div className="pointer-events-none absolute inset-x-0 border-t-[1.5px] border-dashed border-muted-foreground/40" style={{ bottom: `${avg}%` }} />}
           </div>
-        </div>
+          <div className="mt-1.5 flex gap-2.5" aria-hidden="true">
+            {points.map((p, i) => <span key={i} className="flex-1 truncate text-center text-[12px] text-muted-foreground">{p.label}</span>)}
+          </div>
+        </>
       )}
     </section>
   );
 }
 
-/* ───────────────────────── Side column ───────────────────────── */
-
-const TONES = {
-  g: "bg-[#e3f6ef] text-[#0b8a63] dark:bg-emerald-400/15 dark:text-emerald-300",
-  y: "bg-[#fdf3dd] text-[#b7791f] dark:bg-amber-400/15 dark:text-amber-300",
-  r: "bg-[#fde8e8] text-[#d64545] dark:bg-red-400/15 dark:text-red-300",
-};
-
-function StatRow({ to, tone, icon, label, value }: { to: string; tone: keyof typeof TONES; icon: ReactNode; label: string; value: number }) {
-  return (
-    <Link to={to} className="flex items-center gap-3 rounded-[18px] bg-card px-3.5 py-3 transition-transform hover:translate-x-[3px]">
-      <span className={`grid h-[42px] w-[42px] shrink-0 place-items-center rounded-[13px] ${TONES[tone]}`}>{icon}</span>
-      <span className="min-w-0">
-        <small className="block text-[12.5px] text-muted-foreground">{label}</small>
-        <b className="text-xl font-semibold tabular-nums leading-tight">{value}</b>
-      </span>
-      <ChevronRight className="ml-auto h-[18px] w-[18px] text-muted-foreground" />
-    </Link>
-  );
-}
-
-function FaceTile({ r }: { r: AttendanceRecord }) {
-  const photo = (r.customFields?.photoThumb || r.customFields?.photo) as string | undefined;
-  const first = r.fullName.trim().split(/\s+/)[0] || r.fullName;
-  return (
-    <Link to="/admin/records" search={{ q: r.matricNumber || r.fullName }} title={r.fullName}
-      className="relative flex aspect-[3/3.6] flex-col items-center justify-end overflow-hidden rounded-[14px] px-1 py-1.5 text-[11.5px] text-white"
-      style={{ background: photo ? undefined : `linear-gradient(160deg, ${colourFor(r.fullName)}, #15161c)` }}>
-      {photo ? <img src={photo} alt="" className="absolute inset-0 h-full w-full object-cover" />
-        : <em className="absolute top-[28%] text-[22px] font-semibold not-italic">{first.charAt(0).toUpperCase()}</em>}
-      <span className="relative max-w-full truncate rounded-lg bg-black/40 px-1.5">{first}</span>
-    </Link>
-  );
-}
+/* ───────────────────────── Check-in card ───────────────────────── */
 
 function CheckInCard({ live, now, count, outOf, code }: { live: AttendanceLink | null; now: number; count: number; outOf: number; code: string | null }) {
   if (!live) {
     return (
-      <div className="rounded-[20px] bg-card p-3.5">
-        <h2 className="text-[15px] font-semibold">No check-in running</h2>
-        <p className="mb-3 mt-1 text-[13.5px] text-muted-foreground">Start one from the lecture hall, then put the class code on the projector.</p>
-        <Link to="/admin/links" className="flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-foreground text-sm font-semibold text-background active:scale-[.97]">
+      <section className="flex flex-col justify-center rounded-[20px] bg-card p-[22px]">
+        <h2 className="text-[20px] font-semibold tracking-[-0.02em]">No check-in running</h2>
+        <p className="mb-4 mt-1 text-[15px] text-muted-foreground">Start one from the lecture hall, then put the class code on the projector.</p>
+        <Link to="/admin/links" className="inline-flex h-11 items-center justify-center gap-1.5 self-start rounded-full bg-foreground px-5 text-[15px] font-semibold text-background active:scale-[.97]">
           <Plus className="h-4 w-4" /> Start check-in
         </Link>
-      </div>
+      </section>
     );
   }
   const msLeft = Math.max(0, new Date(live.expiresAt).getTime() - now);
@@ -520,34 +450,33 @@ function CheckInCard({ live, now, count, outOf, code }: { live: AttendanceLink |
   function close() {
     askConfirm("End check-in now?", { okText: "End check-in" }).then((ok) => { if (ok) { disableLink(live!.id); toast.success("Check-in ended."); } });
   }
+  const pill = "inline-flex h-[34px] items-center gap-1.5 whitespace-nowrap rounded-full bg-secondary px-3.5 text-[15px] font-semibold active:scale-[.97]";
   return (
-    <div className="run-border rounded-[20px] p-3.5">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="truncate text-[15px] font-semibold">{live.courseCode} check-in</h2>
-        <span className="text-[13px] font-semibold text-primary">Open</span>
-      </div>
-      <div className="relative mx-auto mb-1 mt-1.5 h-[120px] w-[120px]">
+    <section aria-label="Live check-in" className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 rounded-[20px] bg-card p-[18px]">
+      <div className="relative h-[108px] w-[108px] max-sm:h-[92px] max-sm:w-[92px]">
         <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90" aria-hidden="true">
-          <circle cx="60" cy="60" r="50" fill="none" strokeWidth="10" className="stroke-secondary" />
-          <circle cx="60" cy="60" r="50" fill="none" strokeWidth="10" strokeLinecap="round" stroke="var(--color-primary)"
-            strokeDasharray={C} strokeDashoffset={C * (1 - (pct ?? 0) / 100)} className="transition-[stroke-dashoffset] duration-700" />
+          <circle cx="60" cy="60" r="50" fill="none" strokeWidth="13" className="stroke-secondary" />
+          <circle cx="60" cy="60" r="50" fill="none" strokeWidth="13" strokeLinecap="round" stroke="#34c759"
+            strokeDasharray={C} strokeDashoffset={C * (1 - (pct ?? 0) / 100)} className="transition-[stroke-dashoffset] duration-1000" />
         </svg>
         <div className="absolute inset-0 grid place-content-center text-center">
-          <b className="text-[28px] font-bold leading-none">{pct != null ? `${pct}%` : count}</b>
-          <small className="text-xs text-muted-foreground">{pct != null ? `${count} here` : "here"}</small>
+          <b className="text-[26px] font-bold leading-none tracking-[-0.02em]">{pct != null ? `${pct}%` : count}</b>
+          <small className="mt-0.5 text-[12px] text-muted-foreground">here</small>
         </div>
       </div>
-      <p className="text-center text-sm text-muted-foreground">Closes in <b className="font-semibold tabular-nums text-foreground">{left}</b></p>
-      <p className="mb-3 text-center text-[13px] text-muted-foreground">
-        Class code <b className="font-semibold tracking-[0.08em] text-foreground">{code ?? "····"}</b> ·{" "}
-        <Link to="/admin/projector" search={{ link: live.id }} className="font-medium text-primary hover:underline">Projector</Link>
-      </p>
-      <div className="grid grid-cols-2 gap-2">
-        <button type="button" onClick={extend} className="flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-foreground text-sm font-semibold text-background active:scale-[.97]">
-          <Plus className="h-4 w-4" /> 5 min
-        </button>
-        <button type="button" onClick={close} className="min-h-11 rounded-full bg-secondary text-sm font-semibold active:scale-[.97]">End</button>
+      <div className="min-w-0">
+        <span className="flex items-center gap-1.5 text-[13px] font-semibold text-muted-foreground"><i className="h-[7px] w-[7px] animate-pulse rounded-full bg-[#34c759]" />LIVE</span>
+        <h2 className="mb-0.5 mt-1 truncate text-[20px] font-semibold tracking-[-0.02em]">{live.courseCode}{live.title ? ` · ${live.title}` : ""}</h2>
+        <p className="text-[15px] text-muted-foreground">
+          <b className="font-semibold tabular-nums text-foreground">{count}</b>{outOf ? ` of ${outOf}` : " here"} · closes in <b className="font-semibold tabular-nums text-foreground">{left}</b>
+        </p>
+        <p className="text-[15px] text-muted-foreground">Class code <b className="font-semibold tracking-[0.06em] text-foreground">{code ?? "····"}</b></p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" onClick={extend} className={pill}><Plus className="h-4 w-4" />5 min</button>
+          <Link to="/admin/projector" search={{ link: live.id }} className={pill}><QrCode className="h-4 w-4" />Projector</Link>
+          <button type="button" onClick={close} className="h-[34px] rounded-full px-3 text-[15px] font-semibold text-[#ff3b30] active:scale-[.97]">End</button>
+        </div>
       </div>
-    </div>
+    </section>
   );
 }

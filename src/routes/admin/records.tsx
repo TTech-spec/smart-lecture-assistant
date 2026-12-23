@@ -391,7 +391,7 @@ function TheoryMarker({ index, question, guide, max, answer, onChange }: {
   const cps = secs > 0 ? a.text.length / secs : a.text.length > 0 ? Infinity : 0;
   // Typed by hand on a phone: ~1–4 characters a second, roughly one key per character
   const suspicious = a.text.length > 0 && (a.bigInserts > 0 || a.pasteAttempts > 0 || cps > 6 || a.keystrokes < a.text.length * 0.5);
-  const tone = { low: "bg-[#12b886]/12 text-[#0b7a59] dark:text-[#5fe3b0]", medium: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300", high: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300" };
+  const tone = { low: "bg-[#34c759]/12 text-[#0b7a59] dark:text-[#5fe3b0]", medium: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300", high: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300" };
 
   async function askAi() {
     setBusy(true);
@@ -718,7 +718,7 @@ function RecordsPage() {
   const selected = selectedId ? records.find((r) => r.id === selectedId) ?? null : null;
   const initials = (n: string) => n.split(" ").filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   const pillClass = (s: "ok" | "review" | "other") =>
-    s === "ok" ? "bg-[#12b886]/12 text-[#0b7a59] dark:text-[#5fe3b0]" : s === "review" ? "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300" : "bg-secondary text-muted-foreground";
+    s === "ok" ? "bg-[#34c759]/12 text-[#0b7a59] dark:text-[#5fe3b0]" : s === "review" ? "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300" : "bg-secondary text-muted-foreground";
 
   return (
     <main className="mx-auto max-w-6xl px-4 pb-32 pt-6 sm:px-6 sm:pt-8 lg:pb-16">
@@ -726,7 +726,7 @@ function RecordsPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
-            <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#12b886] opacity-60" /><span className="relative inline-flex h-2 w-2 rounded-full bg-[#12b886]" /></span>
+            <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#34c759] opacity-60" /><span className="relative inline-flex h-2 w-2 rounded-full bg-[#34c759]" /></span>
             Live · checked {lastSync.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           </p>
           <h1 className="mt-1.5 font-display text-[28px] font-bold leading-tight tracking-tight sm:text-[32px]">Records</h1>
@@ -856,7 +856,7 @@ function RecordsPage() {
               return (
                 <li key={r.id}>
                   <button type="button" onClick={() => setSelectedId(r.id)}
-                    className={`grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-3 text-left transition-colors duration-500 hover:bg-secondary/50 sm:px-5 md:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1fr)_auto] ${freshIds.has(r.id) ? "bg-[#12b886]/12" : ""}`}>
+                    className={`grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-3 text-left transition-colors duration-500 hover:bg-secondary/50 sm:px-5 md:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1fr)_auto] ${freshIds.has(r.id) ? "bg-[#34c759]/12" : ""}`}>
                     <span className="flex min-w-0 items-center gap-3">
                       {r.customFields?.photo
                         ? <img src={r.customFields.photoThumb || r.customFields.photo} alt="" loading="lazy" className="h-11 w-11 shrink-0 rounded-xl object-cover" />
@@ -866,7 +866,7 @@ function RecordsPage() {
                         <span className="block truncate font-mono text-[12px] text-muted-foreground">{r.matricNumber}</span>
                         <span className="mt-1 flex flex-wrap gap-1">
                           {r.assignedClassCode && (
-                            <span title="Class code" className="inline-flex items-center gap-1 rounded-full bg-[#121a2b] px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-[#4fd8a8]">
+                            <span title="Class code" className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-foreground">
                               <KeyRound className="h-3 w-3" />{r.assignedClassCode}
                             </span>
                           )}
@@ -889,7 +889,7 @@ function RecordsPage() {
                         const res = byType[t];
                         return (
                           <span key={t} title={res ? `${t}: ${res.cheated ? "cheated" : `${res.score}/${res.total}`}${unmarkedTheory(res) > 0 ? " (* theory answers to mark)" : ""}` : `${t}: not taken`}
-                            className={`inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 text-[11px] font-semibold tabular-nums ${!res ? "bg-secondary/60 text-muted-foreground/60" : res.cheated ? "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300" : res.score / res.total >= 0.5 ? "bg-[#12b886]/12 text-[#0b7a59] dark:text-[#5fe3b0]" : "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"}`}>
+                            className={`inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 text-[11px] font-semibold tabular-nums ${!res ? "bg-secondary/60 text-muted-foreground/60" : res.cheated ? "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300" : res.score / res.total >= 0.5 ? "bg-[#34c759]/12 text-[#0b7a59] dark:text-[#5fe3b0]" : "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"}`}>
                             {res ? (res.cheated ? "✕" : `${res.score}/${res.total}${unmarkedTheory(res) > 0 ? "*" : ""}`) : t}
                           </span>
                         );

@@ -14,6 +14,7 @@ import {
   type TestSubmission,
   type TestType,
 } from "@/lib/attendance-store";
+import { speakNova, stopNova } from "@/lib/nova-voice";
 
 type AiTable = { columns: string[]; rows: string[][] };
 type Msg = { role: "user" | "assistant"; content: string; table?: AiTable };
@@ -226,7 +227,7 @@ export function VoiceAssistant({ records }: { records: AttendanceRecord[] }) {
   useEffect(() => {
     return () => {
       try { recognitionRef.current?.stop(); } catch { /* ignore */ }
-      if (supportsTTS) window.speechSynthesis.cancel();
+      if (supportsTTS) stopNova();
     };
   }, [supportsTTS]);
 
@@ -274,20 +275,14 @@ export function VoiceAssistant({ records }: { records: AttendanceRecord[] }) {
       return;
     }
     try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.rate = 1;
-      u.pitch = 1;
-      u.onstart = () => setVoiceState("speaking");
-      u.onend = () => {
-        setVoiceState("idle");
-        if (conversationModeRef.current) startListening();
-      };
-      u.onerror = () => {
-        setVoiceState("idle");
-        if (conversationModeRef.current) startListening();
-      };
-      window.speechSynthesis.speak(u);
+      // Fish Audio voice when it is set up, else the device's own voice
+      void speakNova(text, {
+        onStart: () => setVoiceState("speaking"),
+        onEnd: () => {
+          setVoiceState("idle");
+          if (conversationModeRef.current) startListening();
+        },
+      });
     } catch {
       setVoiceState("idle");
       if (conversationModeRef.current) startListening();
@@ -435,7 +430,7 @@ export function VoiceAssistant({ records }: { records: AttendanceRecord[] }) {
           )}
           {supportsTTS && (
             <button
-              onClick={() => { setSpeakReplies((v) => !v); if (speakReplies) window.speechSynthesis.cancel(); }}
+              onClick={() => { setSpeakReplies((v) => !v); if (speakReplies) stopNova(); }}
               className="rounded-lg p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
               title={speakReplies ? "Mute voice replies" : "Unmute voice replies"}
             >
