@@ -338,3 +338,38 @@ html.admin-ui.dark .border-red-200:not([class*="dark:border-"]) { border-color: 
 @keyframes nova-orb { to { rotate: 360deg; } }
 .nova-orb { animation: nova-orb 30s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .bar-grow, .nova-orb { animation: none; } }
+
+/* ── Setup screen (onboarding) ─────────────────────────────────────────── */
+.onb{--o-bg:#1d1d1d;--o-card:#2a2a2a;--o-card2:#3a3a3a;--o-ink:#f2f2f2;--o-mute:#9a9a9a;--o-acc:#34d399;--o-on:#062018;background:var(--o-bg);color:var(--o-ink);transition:background .5s,color .5s}
+.onb.onb-light{--o-bg:#f4f4f2;--o-card:#fff;--o-card2:#e3e3df;--o-ink:#1d1d1d;--o-mute:#6e6e6e;--o-acc:#0f9f6e;--o-on:#fff}
+.onb.onb-ai{--o-bg:#0f0c1d;--o-ink:#f2f2f2;--o-mute:#a3a3b8;--o-card:#2a2a3c;--o-card2:#33334a}
+.onb-blob{position:fixed;border-radius:50%;pointer-events:none;background:var(--o-card);opacity:.35;transition:background .5s,opacity .8s}
+.onb-blob-a{width:70vmax;height:70vmax;right:-38vmax;top:-30vmax}
+.onb-blob-b{width:50vmax;height:50vmax;left:-30vmax;bottom:-30vmax;opacity:.25}
+.onb.onb-ai .onb-blob{opacity:0}
+.onb-aiglow{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .8s;background:radial-gradient(60% 45% at 50% 22%,rgba(45,212,191,.16),transparent 70%),radial-gradient(40% 30% at 50% 100%,rgba(99,102,241,.14),transparent 70%)}
+.onb.onb-ai .onb-aiglow{opacity:1}
+.onb-dot{background:var(--o-card2);color:var(--o-ink);transition:background .35s .2s,color .35s .2s,box-shadow .35s}
+.onb-dot.is-done{background:var(--o-acc);color:var(--o-on)}
+.onb-dot.is-now{background:var(--o-bg);box-shadow:inset 0 0 0 2px var(--o-acc);animation:onb-pulse 2s infinite}
+@keyframes onb-pulse{50%{box-shadow:inset 0 0 0 2px var(--o-acc),0 0 0 6px color-mix(in srgb,var(--o-acc) 18%,transparent)}}
+.onb-opt,.onb-chip{background:var(--o-card);color:var(--o-ink);transition:border-color .25s,background .5s}
+.onb-chip.is-on::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--o-acc);margin-right:8px;vertical-align:1px}
+.onb-field>span{position:absolute;left:17px;top:16px;color:var(--o-mute);font-size:16px;pointer-events:none;transition:all .2s}
+.onb-field input:focus+span,.onb-field input:not(:placeholder-shown)+span{top:6px;font-size:12px}
+.onb-back{background:var(--o-card);color:var(--o-mute);transition:background .5s}
+.onb-next{background:var(--o-acc);color:var(--o-on)}
+.onb.onb-ai .onb-back{background:rgba(42,42,60,.8)}
+.onb.onb-ai .onb-next{background:linear-gradient(90deg,#2dd4bf,#34d399);color:#062018;box-shadow:0 10px 30px -10px rgba(45,212,191,.8)}
+.onb-orb{-webkit-mask:radial-gradient(closest-side,#000 72%,transparent 100%);mask:radial-gradient(closest-side,#000 72%,transparent 100%)}
+.onb-spark{position:absolute;left:50%;top:46%;width:9%;height:3%;margin-left:-4.5%;border-radius:50%;background:radial-gradient(ellipse,#b6fff8,#2ee6d6 45%,transparent 72%)}
+.onb-ring2{position:absolute;left:50%;top:50%;width:62%;aspect-ratio:1;translate:-50% -50%;border-radius:50%;border:1.5px solid rgba(94,234,212,.7);opacity:0}
+.onb-glow{position:relative;border-radius:16px;padding:2px;background:rgba(255,255,255,.12)}
+.onb-glow-line{position:absolute;inset:0;border-radius:16px;padding:2px;background:conic-gradient(from var(--onb-a),#2dd4bf,#818cf8,#34d399,#22d3ee,#2dd4bf);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);animation:onb-turn 4s linear infinite;opacity:.75;transition:opacity .3s}
+.onb-glow:focus-within .onb-glow-line{opacity:1}
+.onb-glow:focus-within{box-shadow:0 0 0 6px rgba(45,212,191,.12),0 0 34px -4px rgba(45,212,191,.55)}
+@property --onb-a{syntax:'<angle>';initial-value:0deg;inherits:false}
+@keyframes onb-turn{to{--onb-a:360deg}}
+.onb-cur{display:inline-block;width:2px;height:1.05em;background:#2dd4bf;vertical-align:-3px;margin-left:2px;animation:onb-blink .9s steps(1) infinite}
+@keyframes onb-blink{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.onb *,.onb *::before{animation:none!important}}

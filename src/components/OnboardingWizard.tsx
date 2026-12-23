@@ -1,41 +1,26 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { friendlyError } from "@/lib/friendly-error";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { AnimatePresence, motion, type Variants } from "framer-motion";
 import gsap from "gsap";
 import {
-  Palette, UserCog, BookOpen, Check, X, Download, Monitor, ChevronLeft, KeyRound,
-  GraduationCap, Mail, Sparkles, ShieldCheck, Smartphone,
+  ArrowLeft, ArrowRight, BookOpen, Check, Download, Eye, EyeOff, GraduationCap, Monitor, Moon, Sun, UserCog, X,
 } from "lucide-react";
-import { Antenna, FaceScan, FlagFill, Seal } from "@/components/icons/apple-icons";
+import { PersonCircle, Seal } from "@/components/icons/apple-icons";
 import {
-  DASHBOARD_THEMES, saveDashboardTheme, saveDeveloperAccess, submitDeveloperAccessEmail,
-  markOnboardingDone, type ThemeId,
+  saveDeveloperAccess, submitDeveloperAccessEmail, markOnboardingDone, type ThemeId,
 } from "@/lib/dashboard-preferences";
 import { changeLecturerPassword } from "@/lib/lecturer-auth";
+import { friendlyError } from "@/lib/friendly-error";
+import { setAdminDark } from "@/lib/admin-theme";
+import { loadLecturerProfile, saveLecturerProfile, shortName, type LecturerProfile } from "@/lib/lecturer-profile";
 import { toast } from "sonner";
 import type { MaterialAccessType } from "@/lib/materials-store";
 import { useInstallPrompt } from "@/hooks/use-install-prompt";
 import { IOSInstallHelp } from "@/components/IOSInstallHelp";
 
-/** The steps, each with the big symbol and words shown on the green side. */
-const STEPS = [
-  { key: "welcome", label: "Welcome", icon: Seal, hero: "Welcome to Attendly", sub: "Attendance that checks itself, so you can teach." },
-  { key: "theme", label: "Look", icon: Palette, hero: "Make it yours", sub: "Pick the colours for your dashboard." },
-  { key: "access", label: "Access", icon: ShieldCheck, hero: "You stay in control", sub: "Decide who else can sign in." },
-  { key: "install", label: "Install", icon: Smartphone, hero: "One tap away", sub: "Open Attendly like an app on any device." },
-  { key: "materials", label: "Materials", icon: BookOpen, hero: "Help them prepare", sub: "Share notes and past questions with your class." },
-] as const;
-
-const FEATURES = [
-  { icon: Antenna, title: "Live check-in", text: "A class code that changes every 30 seconds and a QR for the projector." },
-  { icon: FaceScan, title: "Face and location checks", text: "Only students in the hall, with their own face, get marked." },
-  { icon: FlagFill, title: "Nothing slips through", text: "Anything unusual waits in To review for your decision." },
-  { icon: Sparkles, title: "Nova, your assistant", text: "Ask about absences, exports or reports and Nova builds the answer." },
-];
-
 interface OnboardingWizardProps {
-  initialTheme: ThemeId;
+  /** Kept for the caller; the colour choice is now light or dark. */
+  initialTheme?: ThemeId;
   initialDevAccess: boolean;
   initialDevAccessEmail: string | null;
   /** Developers see the access step read-only: only the lecturer can change who gets in. */
@@ -44,90 +29,74 @@ interface OnboardingWizardProps {
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const TITLES = [
+  { t: "Mr", icon: PersonCircle }, { t: "Mrs", icon: PersonCircle }, { t: "Dr", icon: GraduationCap }, { t: "Prof", icon: Seal },
+] as const;
+const STEPS = ["name", "ai", "password", "look", "developer", "install", "materials"] as const;
+type Mode = "light" | "dark" | "system";
 
-// Framer Motion: each step slides in from the side it came from; its rows follow one after another
-const page: Variants = {
-  enter: (dir: number) => ({ opacity: 0, x: dir * 40 }),
-  show: { opacity: 1, x: 0, transition: { type: "spring", stiffness: 260, damping: 28, staggerChildren: 0.06, delayChildren: 0.05 } },
-  leave: (dir: number) => ({ opacity: 0, x: dir * -40, transition: { duration: 0.18 } }),
+const rules = (p: string) => [
+  { ok: p.length >= 8, text: "8+ characters" },
+  { ok: /\d/.test(p), text: "A number" },
+  { ok: /[^A-Za-z0-9]/.test(p), text: "A symbol" },
+];
+
+// Framer Motion: each step slides in from the side it came from, its parts one after another
+const stepV: Variants = {
+  enter: (d: number) => ({ opacity: 0, x: d * 28 }),
+  show: { opacity: 1, x: 0, transition: { duration: 0.45, ease: [0.2, 0.8, 0.2, 1], staggerChildren: 0.07 } },
+  leave: (d: number) => ({ opacity: 0, x: d * -28, transition: { duration: 0.18 } }),
 };
-const item: Variants = {
-  enter: { opacity: 0, y: 14 },
-  show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 320, damping: 30 } },
+const itemV: Variants = {
+  enter: { opacity: 0, y: 10 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: [0.2, 0.8, 0.2, 1] } },
 };
 
-/** Apple-style on/off switch. */
-function Switch({ on, disabled, label, onToggle }: { on: boolean; disabled?: boolean; label: string; onToggle: () => void }) {
+/** Big square choice card with a dot and a tick when picked. */
+function Opt({ on, onClick, icon, label, sub }: { on: boolean; onClick: () => void; icon: ReactNode; label: string; sub?: string }) {
   return (
-    <button
-      type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={onToggle}
-      className={`flex h-[31px] w-[51px] shrink-0 items-center rounded-full p-[2px] transition-colors disabled:opacity-50 ${on ? "justify-end bg-[#34c759]" : "justify-start bg-[#e5e5ea] dark:bg-[#39393d]"}`}
+    <motion.button
+      variants={itemV} type="button" onClick={onClick} aria-pressed={on}
+      whileHover={{ y: -3 }} whileTap={{ scale: 0.96 }}
+      className={`onb-opt relative flex min-h-[112px] flex-col items-center justify-center gap-3 rounded-xl border-[1.5px] p-2.5 text-[14px] font-medium ${on ? "border-[var(--o-ink)]" : "border-transparent"}`}
     >
-      <motion.span layout transition={{ type: "spring", stiffness: 600, damping: 35 }} className="h-[27px] w-[27px] rounded-full bg-white shadow-[0_2px_4px_rgba(0,0,0,0.2)]" />
-    </button>
+      <span className={`absolute right-2.5 top-2.5 h-3.5 w-3.5 rounded-full transition-all ${on ? "scale-110 bg-[var(--o-acc)]" : "bg-[var(--o-mute)] opacity-60"}`} />
+      {on && <Check className="absolute left-2.5 top-2.5 h-3 w-3" />}
+      <motion.span animate={{ scale: on ? 1.1 : 1 }} transition={{ type: "spring", stiffness: 400, damping: 14 }}>{icon}</motion.span>
+      <span>{label}</span>
+      {sub && <small className="text-center text-[12px] font-normal leading-tight text-[var(--o-mute)]">{sub}</small>}
+    </motion.button>
   );
 }
 
-/** Green side: the step's symbol with GSAP motion (pop in, rings, drifting lights). */
-function Hero({ step }: { step: number }) {
-  const root = useRef<HTMLDivElement>(null);
-  const s = STEPS[step];
-  useLayoutEffect(() => {
-    const el = root.current;
-    if (!el) return;
-    const mm = gsap.matchMedia();
-    const ctx = gsap.context(() => {
-      mm.add("(prefers-reduced-motion: no-preference)", () => {
-        gsap.timeline()
-          .fromTo(".hero-tile", { scale: 0.4, rotate: -25, opacity: 0 }, { scale: 1, rotate: 0, opacity: 1, duration: 0.7, ease: "back.out(1.8)" })
-          .fromTo(".hero-word", { yPercent: 110, opacity: 0 }, { yPercent: 0, opacity: 1, duration: 0.55, ease: "power3.out", stagger: 0.05 }, "-=0.45")
-          .fromTo(".hero-sub", { y: 10, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: "power2.out" }, "-=0.3");
-        gsap.fromTo(".hero-ring", { scale: 0.7, opacity: 0.55 }, { scale: 1.6, opacity: 0, duration: 2.6, ease: "power1.out", repeat: -1, stagger: 0.85 });
-        gsap.utils.toArray<HTMLElement>(".hero-dot").forEach((d, i) => {
-          gsap.to(d, { x: gsap.utils.random(-28, 28), y: gsap.utils.random(-36, 36), opacity: gsap.utils.random(0.25, 0.8), duration: gsap.utils.random(3, 6), ease: "sine.inOut", repeat: -1, yoyo: true, delay: i * 0.15 });
-        });
-      });
-    }, el);
-    return () => { ctx.revert(); mm.revert(); };
-  }, [step]);
-  const Icon = s.icon;
+/** Text box whose label floats up when you type. */
+function Field({ label, value, onChange, type = "text", id, auto, right }: {
+  label: string; value: string; onChange: (v: string) => void; type?: string; id: string; auto?: string; right?: ReactNode;
+}) {
   return (
-    <div ref={root} className="relative flex h-full flex-col justify-between overflow-hidden p-7 text-white sm:p-9">
-      {Array.from({ length: 14 }).map((_, i) => (
-        <span key={i} aria-hidden className="hero-dot absolute h-1.5 w-1.5 rounded-full bg-[#4ade80]/60"
-          style={{ left: `${(i * 37) % 92 + 4}%`, top: `${(i * 53) % 88 + 6}%` }} />
-      ))}
-      <div className="relative flex items-center gap-2 text-[15px] font-semibold">
-        <Seal className="h-5 w-5" /> Attendly
-      </div>
-      <div className="relative my-8 flex justify-center sm:my-0">
-        <div className="relative flex h-32 w-32 items-center justify-center sm:h-40 sm:w-40">
-          <span aria-hidden className="hero-ring absolute inset-0 rounded-[36px] border border-white/40" />
-          <span aria-hidden className="hero-ring absolute inset-0 rounded-[36px] border border-white/40" />
-          <span aria-hidden className="hero-ring absolute inset-0 rounded-[36px] border border-white/40" />
-          <div className="hero-tile relative flex h-full w-full items-center justify-center rounded-[36px] bg-white/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] backdrop-blur">
-            <Icon className="h-14 w-14 sm:h-[72px] sm:w-[72px]" />
-          </div>
-        </div>
-      </div>
-      <div className="relative">
-        <h2 className="text-[28px] font-bold leading-tight tracking-[-0.02em] sm:text-[34px]">
-          {s.hero.split(" ").map((w, i) => (
-            <span key={i} className="mr-[0.25em] inline-block overflow-hidden align-bottom"><span className="hero-word inline-block">{w}</span></span>
-          ))}
-        </h2>
-        <p className="hero-sub mt-2 text-[15px] leading-snug text-white/75">{s.sub}</p>
-      </div>
-    </div>
+    <motion.label variants={itemV} htmlFor={id} className="onb-field relative mb-4 block">
+      <input id={id} type={type} value={value} placeholder=" " autoComplete={auto} onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-xl border-[1.5px] border-transparent bg-[var(--o-card)] px-4 pb-2 pt-[22px] text-[17px] text-[var(--o-ink)] outline-none focus:border-[var(--o-ink)]" />
+      <span>{label}</span>
+      {right}
+    </motion.label>
   );
 }
 
-export function OnboardingWizard({ initialTheme, initialDevAccess, initialDevAccessEmail, role = "lecturer", onClose }: OnboardingWizardProps) {
+export function OnboardingWizard({ initialDevAccess, initialDevAccessEmail, role = "lecturer", onClose }: OnboardingWizardProps) {
   const isDeveloper = role === "developer";
   const navigate = useNavigate();
+  const start = loadLecturerProfile();
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState(1);
-  const [selectedTheme, setSelectedTheme] = useState<ThemeId>(initialTheme);
+  const [profile, setProfile] = useState<LecturerProfile>({ ...start, ai: start.ai || "Nova" });
+  const [cur, setCur] = useState("");
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [see, setSee] = useState(false);
+  const [savingPw, setSavingPw] = useState(false);
+  const [pwDone, setPwDone] = useState(false);
+  const [mode, setMode] = useState<Mode>(() => (typeof localStorage !== "undefined" && localStorage.getItem("att.admin.dark") === "1" ? "dark" : "light"));
   const [devAccess, setDevAccess] = useState(initialDevAccess);
   const [devAccessEmail, setDevAccessEmail] = useState(initialDevAccessEmail);
   const [devEmailInput, setDevEmailInput] = useState(initialDevAccessEmail || "");
@@ -136,43 +105,83 @@ export function OnboardingWizard({ initialTheme, initialDevAccess, initialDevAcc
   const [materialsAccessType, setMaterialsAccessType] = useState<MaterialAccessType>("free");
   const { canPromptInstall, isIOS, installed, promptInstall } = useInstallPrompt();
   const [showIOSHelp, setShowIOSHelp] = useState(false);
+  const [done, setDone] = useState(false);
+  const [said, setSaid] = useState("");
 
-  function go(n: number) {
-    setDir(n >= step ? 1 : -1);
-    setStep(n);
+  const root = useRef<HTMLDivElement>(null);
+  const fill = useRef<HTMLDivElement>(null);
+  const orb = useRef<HTMLDivElement>(null);
+  const ring = useRef<SVGSVGElement>(null);
+  const key = STEPS[step];
+  const who = shortName(profile);
+  const dark = mode === "dark" || (mode === "system" && typeof matchMedia !== "undefined" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const strong = rules(pw).filter((r) => r.ok).length;
+  const pwTyped = cur || pw || pw2;
+  const pwOk = pw.length >= 8 && strong >= 2 && pw === pw2 && cur.length > 0;
+
+  // GSAP: the green line between the step circles grows to the current step
+  useLayoutEffect(() => {
+    if (!fill.current) return;
+    gsap.to(fill.current, { width: `calc((100% - 36px) * ${step / (STEPS.length - 1)})`, duration: 0.6, ease: "power2.inOut" });
+  }, [step]);
+
+  // GSAP: the assistant's orb floats, pulses a ring and flashes when it "speaks"
+  useLayoutEffect(() => {
+    if (key !== "ai" || done || !orb.current) return;
+    const mm = gsap.matchMedia();
+    const ctx = gsap.context(() => {
+      mm.add("(prefers-reduced-motion: no-preference)", () => {
+        gsap.fromTo(".onb-orb", { scale: 0.6, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.9, ease: "back.out(1.6)" });
+        gsap.to(".onb-orb-float", { y: -10, duration: 3, ease: "sine.inOut", repeat: -1, yoyo: true });
+        gsap.fromTo(".onb-spark", { xPercent: -180 }, { xPercent: 180, duration: 1.8, ease: "sine.inOut", repeat: -1, yoyo: true });
+      });
+    }, orb.current);
+    return () => { ctx.revert(); mm.revert(); };
+  }, [key, done]);
+
+  // The assistant says hello, typed out letter by letter, and its ring pulses
+  useEffect(() => {
+    if (key !== "ai" || done) return;
+    const n = profile.ai.trim();
+    const msg = n ? `Hi${who ? " " + who : ""}, I'm ${n}.` : "";
+    let i = 0;
+    setSaid("");
+    if (orb.current) gsap.fromTo(orb.current.querySelector(".onb-ring2"), { scale: 0.9, opacity: 0.9 }, { scale: 1.3, opacity: 0, duration: 0.9, ease: "power2.out" });
+    if (!msg) return;
+    const t = setInterval(() => { i += 1; setSaid(msg.slice(0, i)); if (i >= msg.length) clearInterval(t); }, 28);
+    return () => clearInterval(t);
+  }, [key, done, profile.ai, who]);
+
+  // GSAP: the done screen draws its circle, then the tick
+  useLayoutEffect(() => {
+    if (!done || !ring.current) return;
+    const c = ring.current.querySelector("circle")!, p = ring.current.querySelector("path")!;
+    for (const el of [c, p]) { const L = el.getTotalLength(); gsap.set(el, { strokeDasharray: L, strokeDashoffset: L }); }
+    gsap.timeline().to(c, { strokeDashoffset: 0, duration: 0.9, ease: "power2.inOut" }).to(p, { strokeDashoffset: 0, duration: 0.45, ease: "power2.out" });
+  }, [done]);
+
+  function pickMode(m: Mode) {
+    setMode(m);
+    const d = m === "dark" || (m === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+    setAdminDark(d);
   }
 
   async function handleInstallClick() {
-    if (canPromptInstall) {
-      await promptInstall();
-      return;
-    }
+    if (canPromptInstall) { await promptInstall(); return; }
     if (isIOS) setShowIOSHelp(true);
-  }
-
-  function pickTheme(id: ThemeId) {
-    setSelectedTheme(id);
-    saveDashboardTheme(id);
   }
 
   async function toggleDevAccess() {
     const next = !devAccess;
     setDevAccess(next);
     const r = await saveDeveloperAccess(next);
-    if (!r.ok) {
-      setDevAccess(!next);
-      toast.error(r.message);
-      return;
-    }
+    if (!r.ok) { setDevAccess(!next); toast.error(r.message); return; }
     toast.success(next ? "Developer access enabled." : "Developer access disabled. The developer can no longer sign in.");
   }
 
   async function submitDevEmail() {
     const email = devEmailInput.trim();
-    if (!EMAIL_RE.test(email)) {
-      toast.error("Enter a valid email address.");
-      return;
-    }
+    if (!EMAIL_RE.test(email)) { toast.error("Enter a valid email address."); return; }
     setSubmittingDevEmail(true);
     const r = await submitDeveloperAccessEmail(email);
     setSubmittingDevEmail(false);
@@ -187,210 +196,226 @@ export function OnboardingWizard({ initialTheme, initialDevAccess, initialDevAcc
     }
   }
 
-  async function changePassword() {
-    const current = prompt("Enter current password:");
-    if (current == null) return;
-    const next = prompt("Enter a new password (min 8 characters):");
-    if (next == null) return;
-    try {
-      await changeLecturerPassword(current, next);
-      toast.success("Password updated.");
-    } catch (err) {
-      toast.error(friendlyError(err, "Could not change password."));
-    }
+  function go(n: number) {
+    setDir(n >= step ? 1 : -1);
+    setStep(n);
   }
 
-  function finish(goToMaterials: boolean) {
+  async function next() {
+    if (key === "name" || key === "ai") saveLecturerProfile(profile);
+    if (key === "password" && pwTyped && !pwDone) {
+      if (!pwOk) return;
+      setSavingPw(true);
+      try {
+        await changeLecturerPassword(cur, pw);
+        setPwDone(true);
+        toast.success("Password updated.");
+      } catch (err) {
+        toast.error(friendlyError(err, "Could not change password."));
+        setSavingPw(false);
+        return;
+      }
+      setSavingPw(false);
+    }
+    if (step < STEPS.length - 1) go(step + 1);
+    else { saveLecturerProfile(profile); markOnboardingDone(); setDone(true); }
+  }
+
+  function close(goToMaterials = false) {
     markOnboardingDone();
     onClose();
-    if (goToMaterials) {
-      navigate({ to: "/admin/materials", search: { accessType: materialsAccessType } });
-    }
+    if (goToMaterials) navigate({ to: "/admin/materials", search: { accessType: materialsAccessType } });
   }
 
-  function next() {
-    if (step < STEPS.length - 1) go(step + 1);
-    else finish(false);
-  }
-
-  function back() {
-    go(Math.max(0, step - 1));
-  }
-
-  const last = step === STEPS.length - 1;
-  const row = "flex items-center gap-3 rounded-2xl bg-[#f2f2f7] p-4 dark:bg-[#2c2c2e]";
-  const tile = "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl";
-  const choice = (on: boolean) => `rounded-2xl p-4 text-left transition-colors ${on ? "bg-[#0f3d2e] text-white" : "bg-[#f2f2f7] hover:bg-[#e8e8ed] dark:bg-[#2c2c2e]"}`;
+  const canNext =
+    key === "name" ? profile.name.trim().length > 1 :
+    key === "ai" ? profile.ai.trim().length > 0 :
+    key === "password" ? !pwTyped || pwDone || pwOk :
+    true;
+  const nextLabel =
+    key === "password" && !pwTyped && !pwDone ? "Skip for now" :
+    key === "password" && pwTyped && !pwDone ? (savingPw ? "Saving…" : "Save password") :
+    step === STEPS.length - 1 ? "Finish" : "Next";
+  const h1 = "text-[clamp(24px,5vw,30px)] font-semibold leading-tight tracking-[-0.01em] mb-2";
+  const d = "mb-6 text-[15px] text-[var(--o-mute)]";
+  const ic = "h-11 w-11";
 
   return (
-    <motion.div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-md sm:p-6"
-      role="dialog" aria-modal="true" aria-label="Quick setup"
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-    >
-      <motion.div
-        initial={{ opacity: 0, scale: 0.92, y: 30 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: "spring", stiffness: 220, damping: 26 }}
-        className="relative grid max-h-[94vh] w-full max-w-[920px] overflow-hidden rounded-[32px] bg-card text-foreground shadow-[0_40px_120px_rgba(0,0,0,0.35)] md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]"
-      >
-        <div className="hidden bg-[#0f3d2e] md:block"><Hero step={step} /></div>
+    <div ref={root} role="dialog" aria-modal="true" aria-label="Set up your dashboard"
+      className={`onb fixed inset-0 z-50 overflow-y-auto ${dark ? "" : "onb-light"} ${key === "ai" && !done ? "onb-ai" : ""}`}>
+      <div aria-hidden className="onb-blob onb-blob-a" />
+      <div aria-hidden className="onb-blob onb-blob-b" />
+      <div aria-hidden className="onb-aiglow" />
+      <button type="button" onClick={() => close()} aria-label="Close setup"
+        className="fixed right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--o-card)] text-[var(--o-mute)] hover:text-[var(--o-ink)]">
+        <X className="h-4 w-4" />
+      </button>
 
-        <div className="flex max-h-[94vh] min-h-0 flex-col">
-          <div className="flex items-center justify-between px-6 pt-6 sm:px-8">
-            <div className="flex items-center gap-1.5" aria-label={`Step ${step + 1} of ${STEPS.length}`}>
+      <div className="relative grid min-h-full place-items-center px-4 py-10 sm:px-[5vw]">
+        <div className="relative z-[1] w-full max-w-[520px]">
+          {!done && (
+            <div className="relative mx-auto mb-11 flex max-w-[380px] items-center justify-between" aria-label={`Step ${step + 1} of ${STEPS.length}`}>
+              <div className="absolute left-[18px] right-[18px] top-1/2 h-[3px] -translate-y-1/2 rounded bg-[var(--o-card2)]" />
+              <div ref={fill} className="absolute left-[18px] top-1/2 h-[3px] w-0 -translate-y-1/2 rounded bg-[var(--o-acc)]" />
               {STEPS.map((s, i) => (
-                <button key={s.key} type="button" onClick={() => go(i)} aria-label={s.label} className="relative h-2 rounded-full bg-[#e5e5ea] dark:bg-[#3a3a3c]" style={{ width: i === step ? 28 : 8, transition: "width .35s cubic-bezier(.2,.8,.2,1)" }}>
-                  {i <= step && <motion.span layoutId={i === step ? "dot-on" : undefined} className="absolute inset-0 rounded-full bg-[#0f3d2e] dark:bg-[#4ade80]" />}
+                <button key={s} type="button" onClick={() => i < step && go(i)} disabled={i > step} aria-label={`Step ${i + 1}`}
+                  className={`onb-dot relative grid h-[38px] w-[38px] place-items-center rounded-full text-[14px] font-medium ${i < step ? "is-done" : i === step ? "is-now" : ""}`}>
+                  {i < step ? <Check className="h-4 w-4" /> : i + 1}
                 </button>
               ))}
             </div>
-            <button type="button" onClick={() => { markOnboardingDone(); onClose(); }} aria-label="Close setup"
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#f2f2f7] text-[#6e6e73] transition-colors hover:text-foreground dark:bg-[#2c2c2e]">
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
+          )}
 
-          {/* On phones the green side is hidden, so its title shows here */}
-          <div className="flex items-center gap-3 px-6 pt-5 md:hidden">
-            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#0f3d2e] text-white">{(() => { const I = STEPS[step].icon; return <I className="h-6 w-6" />; })()}</span>
-            <div><p className="text-[17px] font-bold">{STEPS[step].hero}</p><p className="text-[13px] text-[#6e6e73]">{STEPS[step].sub}</p></div>
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-y-auto md:min-h-[340px] overflow-x-hidden px-6 py-6 sm:px-8">
+          <div className="flex min-h-[440px] flex-col">
             <AnimatePresence mode="wait" custom={dir}>
-              <motion.div key={STEPS[step].key} custom={dir} variants={page} initial="enter" animate="show" exit="leave">
-                {step === 0 && (
+              <motion.div key={done ? "done" : key} custom={dir} variants={stepV} initial="enter" animate="show" exit="leave"
+                className={`flex flex-1 flex-col ${key === "ai" && !done ? "items-center text-center" : ""} ${done ? "items-center justify-center text-center" : ""}`}>
+
+                {done ? (
                   <>
-                    <motion.h3 variants={item} className="text-[22px] font-bold tracking-[-0.01em]">Here's what Attendly does</motion.h3>
-                    <div className="mt-4 space-y-2.5">
-                      {FEATURES.map((f) => (
-                        <motion.div key={f.title} variants={item} className="flex items-start gap-3.5 rounded-2xl p-2">
-                          <span className={`${tile} bg-[#0f3d2e] text-white`}><f.icon className="h-5 w-5" /></span>
-                          <div><p className="text-[15px] font-semibold">{f.title}</p><p className="text-[14px] leading-snug text-[#6e6e73]">{f.text}</p></div>
-                        </motion.div>
+                    <svg ref={ring} className="mx-auto mb-6 mt-2 h-[88px] w-[88px]" viewBox="0 0 100 100" fill="none" stroke="var(--o-acc)" strokeWidth="4" strokeLinecap="round">
+                      <circle cx="50" cy="50" r="45" /><path d="M32 51l12 12 24-26" />
+                    </svg>
+                    <motion.h1 variants={itemV} className={h1}>You're all set{who ? `, ${who}` : ""}</motion.h1>
+                    <motion.p variants={itemV} className={d}>Your AI assistant {profile.ai.trim() || "Nova"} is ready when you are.</motion.p>
+                    <div className="flex-1" />
+                    <motion.button variants={itemV} whileTap={{ scale: 0.97 }} type="button" onClick={() => close(materialsChoice === "yes")}
+                      className="onb-next mt-7 flex min-h-[50px] w-full items-center justify-center gap-2.5 rounded-full text-[16px] font-semibold">
+                      {materialsChoice === "yes" ? "Set up materials" : "Open dashboard"} <ArrowRight className="h-[18px] w-[18px]" />
+                    </motion.button>
+                  </>
+                ) : key === "name" ? (
+                  <>
+                    <motion.h1 variants={itemV} className={h1}>What should we call you?</motion.h1>
+                    <motion.p variants={itemV} className={d}>Students see this on the check-in page and in messages.</motion.p>
+                    <div className="mb-6 grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+                      {TITLES.map(({ t, icon: I }) => (
+                        <Opt key={t} on={profile.title === t} onClick={() => setProfile({ ...profile, title: t })} icon={<I className={ic} />} label={t} />
                       ))}
                     </div>
-                    <motion.p variants={item} className="mt-4 text-[13px] text-[#6e6e73]">Four quick steps. You can skip any of them and come back later from your account menu.</motion.p>
+                    <Field id="onb-name" label="Full name" auto="name" value={profile.name} onChange={(v) => setProfile({ ...profile, name: v })} />
                   </>
-                )}
-
-                {step === 1 && (
+                ) : key === "ai" ? (
                   <>
-                    <motion.h3 variants={item} className="text-[22px] font-bold tracking-[-0.01em]">Choose your colours</motion.h3>
-                    <motion.p variants={item} className="mt-1 text-[15px] text-[#6e6e73]">Used in light mode. You can change it any time.</motion.p>
-                    <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                      {DASHBOARD_THEMES.map((t) => {
-                        const on = selectedTheme === t.id;
-                        return (
-                          <motion.button variants={item} whileTap={{ scale: 0.97 }} key={t.id} type="button" onClick={() => pickTheme(t.id)}
-                            className={`relative flex items-center gap-3 rounded-2xl p-3.5 text-left transition-colors ${on ? "bg-[#f2f2f7] ring-2 ring-[#0f3d2e] dark:bg-[#2c2c2e] dark:ring-[#4ade80]" : "bg-[#f2f2f7] hover:bg-[#e8e8ed] dark:bg-[#2c2c2e]"}`}>
-                            <span className="flex shrink-0 -space-x-1.5">
-                              {t.swatches.slice(0, 4).map((c, i) => <span key={i} className="h-6 w-6 rounded-full border-2 border-card" style={{ backgroundColor: c }} />)}
-                            </span>
-                            <span className="min-w-0 flex-1"><span className="block text-[15px] font-semibold">{t.name}</span><span className="block truncate text-[13px] text-[#6e6e73]">{t.description}</span></span>
-                            <AnimatePresence>{on && (
-                              <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={{ type: "spring", stiffness: 500, damping: 25 }}
-                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#0f3d2e] text-white"><Check className="h-3.5 w-3.5" /></motion.span>
-                            )}</AnimatePresence>
-                          </motion.button>
-                        );
-                      })}
+                    <div ref={orb} className="relative mx-auto -mb-5 -mt-4 aspect-square w-[min(260px,66vw)]">
+                      <div className="onb-orb-float absolute inset-0">
+                        <img src="/nova-orb-green.webp" alt="" className="onb-orb h-full w-full rounded-full object-cover" />
+                        <i className="onb-spark" />
+                        <i className="onb-ring2" />
+                      </div>
+                    </div>
+                    <motion.h1 variants={itemV} className={`${h1} mt-6`}>What do you want to call your AI assistant?</motion.h1>
+                    <motion.p variants={itemV} className={`${d} !mb-5`}>It helps you read reports and answer questions.</motion.p>
+                    <motion.label variants={itemV} className="onb-glow mb-3.5 block w-full">
+                      <span className="onb-glow-line" aria-hidden />
+                      <input value={profile.ai} maxLength={20} placeholder="Type a name, e.g. Nova" autoComplete="off" aria-label="AI assistant's name"
+                        onChange={(e) => setProfile({ ...profile, ai: e.target.value })}
+                        className="relative block w-full rounded-[14px] border-0 bg-[#141228] px-[18px] py-4 text-center text-[19px] font-medium text-[#f3f6ff] caret-[#2dd4bf] outline-none placeholder:text-[#7d7f99]" />
+                    </motion.label>
+                    <p className="mb-1 min-h-[26px] text-[16px] text-[#a9f5ec]" aria-live="polite">{said}{said && <span className="onb-cur" />}</p>
+                  </>
+                ) : key === "password" ? (
+                  <>
+                    <motion.h1 variants={itemV} className={h1}>{pwDone ? "Password saved" : "Create your password"}</motion.h1>
+                    <motion.p variants={itemV} className={d}>{pwDone ? "Use it with your email next time you sign in." : "You'll use it with your email to sign in. Already happy with yours? Skip this."}</motion.p>
+                    {!pwDone && (
+                      <>
+                        <Field id="onb-cur" type="password" auto="current-password" label="Current password" value={cur} onChange={setCur} />
+                        <Field id="onb-pw" type={see ? "text" : "password"} auto="new-password" label="New password" value={pw} onChange={setPw}
+                          right={<button type="button" onClick={(e) => { e.preventDefault(); setSee(!see); }} aria-label={see ? "Hide password" : "Show password"}
+                            className="absolute right-2 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center text-[var(--o-mute)]">{see ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}</button>} />
+                        <motion.div variants={itemV} className="-mt-2 mb-2.5 flex gap-1.5">
+                          {[1, 2, 3].map((i) => (
+                            <b key={i} className="h-[3px] flex-1 rounded transition-colors duration-300"
+                              style={{ background: i <= strong ? ["", "#ff6b6b", "#ffb020", "var(--o-acc)"][strong] : "var(--o-card2)" }} />
+                          ))}
+                        </motion.div>
+                        <motion.ul variants={itemV} className="mb-5 flex flex-wrap gap-x-4 gap-y-1.5 text-[14px] text-[var(--o-mute)]">
+                          {rules(pw).map((r) => (
+                            <li key={r.text} className={`flex items-center gap-1.5 transition-colors ${r.ok ? "text-[var(--o-ink)]" : ""}`}>
+                              <i className={`h-2 w-2 rounded-full transition-colors ${r.ok ? "bg-[var(--o-acc)]" : "bg-[var(--o-card2)]"}`} />{r.text}
+                            </li>
+                          ))}
+                        </motion.ul>
+                        <Field id="onb-pw2" type={see ? "text" : "password"} auto="new-password" label={pw2 && pw === pw2 ? "Passwords match" : "Type it again"} value={pw2} onChange={setPw2} />
+                      </>
+                    )}
+                    {pwDone && <motion.span variants={itemV} className="grid h-16 w-16 place-items-center rounded-full bg-[var(--o-acc)] text-[var(--o-on)]"><Check className="h-8 w-8" /></motion.span>}
+                  </>
+                ) : key === "look" ? (
+                  <>
+                    <motion.h1 variants={itemV} className={h1}>Light or dark?</motion.h1>
+                    <motion.p variants={itemV} className={d}>The screen changes as you tap.</motion.p>
+                    <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3">
+                      <Opt on={mode === "light"} onClick={() => pickMode("light")} icon={<Sun className={ic} />} label="Light" />
+                      <Opt on={mode === "dark"} onClick={() => pickMode("dark")} icon={<Moon className={ic} />} label="Dark" />
+                      <Opt on={mode === "system"} onClick={() => pickMode("system")} icon={<Monitor className={ic} />} label="Match my device" />
                     </div>
                   </>
-                )}
-
-                {step === 2 && (
+                ) : key === "developer" ? (
                   <>
-                    <motion.h3 variants={item} className="text-[22px] font-bold tracking-[-0.01em]">{isDeveloper ? "Developer access" : "Let your developer in?"}</motion.h3>
-                    <motion.p variants={item} className="mt-1 text-[15px] leading-snug text-[#6e6e73]">
+                    <motion.h1 variants={itemV} className={h1}>{isDeveloper ? "Developer access" : "Let your developer in?"}</motion.h1>
+                    <motion.p variants={itemV} className={d}>
                       {isDeveloper
                         ? "You're signed in with the developer login. Only the lecturer can switch this on or off or change the email."
                         : "Your developer gets their own login, not yours. Switch it off any time to lock them out."}
                     </motion.p>
-                    <motion.div variants={item} className={`mt-5 ${row}`}>
-                      <span className={`${tile} ${devAccess ? "bg-[#34c759] text-white" : "bg-white text-[#6e6e73] dark:bg-[#3a3a3c]"}`}><UserCog className="h-5 w-5" /></span>
-                      <div className="flex-1"><p className="text-[15px] font-semibold">Developer access</p><p className="text-[13px] text-[#6e6e73]">{devAccess ? "On" : "Off"}</p></div>
-                      <Switch on={devAccess} disabled={isDeveloper} label="Developer access" onToggle={toggleDevAccess} />
-                    </motion.div>
+                    <div className="grid grid-cols-2 gap-3.5">
+                      <Opt on={devAccess} onClick={() => !isDeveloper && !devAccess && toggleDevAccess()} icon={<UserCog className={ic} />} label="Yes, let them in" />
+                      <Opt on={!devAccess} onClick={() => !isDeveloper && devAccess && toggleDevAccess()} icon={<X className={ic} />} label="No" />
+                    </div>
                     <AnimatePresence>
                       {devAccess && !isDeveloper && (
-                        <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ type: "spring", stiffness: 300, damping: 32 }} className="overflow-hidden">
-                          <div className="mt-2.5 rounded-2xl bg-[#f2f2f7] p-4 dark:bg-[#2c2c2e]">
-                            <label htmlFor="dev-email" className="flex items-center gap-2 text-[15px] font-semibold"><Mail className="h-4 w-4 text-[#6e6e73]" />Developer's email</label>
-                            <p className="mt-0.5 text-[13px] text-[#6e6e73]">They then make their own password on the sign-in page ("Create your developer login").</p>
-                            <div className="mt-3 flex gap-2">
-                              <input id="dev-email" type="email" value={devEmailInput} onChange={(e) => setDevEmailInput(e.target.value)} placeholder="developer@example.com"
-                                className="h-11 min-w-0 flex-1 rounded-xl border-0 bg-white px-3.5 text-[15px] outline-none ring-1 ring-[#d1d1d6] focus:ring-2 focus:ring-[#0f3d2e] dark:bg-[#1c1c1e] dark:ring-[#3a3a3c]" />
-                              <motion.button whileTap={{ scale: 0.96 }} type="button" onClick={submitDevEmail} disabled={submittingDevEmail}
-                                className="h-11 shrink-0 rounded-full bg-[#1c1c1e] px-5 text-[15px] font-semibold text-white disabled:opacity-60 dark:bg-white dark:text-black">
-                                {submittingDevEmail ? "Saving…" : "Let in"}
-                              </motion.button>
-                            </div>
-                            {devAccessEmail && <p className="mt-2 text-[13px] text-[#6e6e73]">Can sign in now: <span className="font-semibold text-foreground">{devAccessEmail}</span></p>}
+                        <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+                          <div className="pt-5">
+                            <Field id="onb-dev" type="email" auto="off" label="Developer's email" value={devEmailInput} onChange={setDevEmailInput} />
+                            <button type="button" onClick={submitDevEmail} disabled={submittingDevEmail}
+                              className="min-h-[44px] rounded-full bg-[var(--o-card)] px-5 text-[15px] font-semibold disabled:opacity-50">
+                              {submittingDevEmail ? "Saving…" : "Let this email in"}
+                            </button>
+                            {devAccessEmail && <p className="mt-3 text-[14px] text-[var(--o-mute)]">Can sign in now: <b className="text-[var(--o-ink)]">{devAccessEmail}</b></p>}
                           </div>
                         </motion.div>
                       )}
                     </AnimatePresence>
-                    <motion.div variants={item} className={`mt-2.5 ${row}`}>
-                      <span className={`${tile} bg-white text-[#6e6e73] dark:bg-[#3a3a3c]`}><KeyRound className="h-5 w-5" /></span>
-                      <div className="flex-1"><p className="text-[15px] font-semibold">Your password</p><p className="text-[13px] text-[#6e6e73]">Change the password for this dashboard.</p></div>
-                      <motion.button whileTap={{ scale: 0.96 }} type="button" onClick={changePassword} className="h-9 rounded-full bg-white px-4 text-[14px] font-semibold dark:bg-[#3a3a3c]">Change</motion.button>
-                    </motion.div>
                   </>
-                )}
-
-                {step === 3 && (
+                ) : key === "install" ? (
                   <>
-                    <motion.h3 variants={item} className="text-[22px] font-bold tracking-[-0.01em]">Install Attendly</motion.h3>
-                    <motion.p variants={item} className="mt-1 text-[15px] text-[#6e6e73]">It opens like an app, with no browser bar, on your phone or computer.</motion.p>
-                    <motion.div variants={item} className="mt-5 flex flex-col items-center rounded-3xl bg-[#f2f2f7] px-6 py-8 text-center dark:bg-[#2c2c2e]">
+                    <motion.h1 variants={itemV} className={h1}>Put Attendly on your phone?</motion.h1>
+                    <motion.p variants={itemV} className={d}>It opens like an app, with no browser bar.</motion.p>
+                    <motion.div variants={itemV} className="flex flex-col items-center rounded-2xl bg-[var(--o-card)] px-6 py-8 text-center">
                       {installed ? (
-                        <>
-                          <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 400, damping: 18 }} className="flex h-16 w-16 items-center justify-center rounded-full bg-[#34c759] text-white"><Check className="h-8 w-8" /></motion.span>
-                          <p className="mt-3 text-[17px] font-semibold">Already on this device</p>
-                        </>
+                        <><span className="grid h-16 w-16 place-items-center rounded-full bg-[var(--o-acc)] text-[var(--o-on)]"><Check className="h-8 w-8" /></span><p className="mt-3 text-[17px] font-semibold">Already on this device</p></>
                       ) : canPromptInstall || isIOS ? (
                         <>
-                          <span className="flex h-16 w-16 items-center justify-center rounded-[18px] bg-[#0f3d2e] text-white shadow-lg"><Seal className="h-9 w-9" /></span>
+                          <span className="grid h-16 w-16 place-items-center rounded-[18px] bg-[#0f3d2e] text-white"><Seal className="h-9 w-9" /></span>
                           <p className="mt-3 text-[17px] font-semibold">Attendly</p>
-                          <p className="text-[13px] text-[#6e6e73]">{isIOS && !canPromptInstall ? "We'll show you how in two taps." : "One tap and it's on your device."}</p>
-                          <motion.button whileTap={{ scale: 0.96 }} type="button" onClick={handleInstallClick}
-                            className="mt-5 flex h-11 items-center gap-2 rounded-full bg-[#1c1c1e] px-6 text-[15px] font-semibold text-white dark:bg-white dark:text-black">
+                          <button type="button" onClick={handleInstallClick} className="onb-next mt-5 flex min-h-[46px] items-center gap-2 rounded-full px-6 text-[15px] font-semibold">
                             <Download className="h-4 w-4" /> Install
-                          </motion.button>
+                          </button>
                         </>
                       ) : (
-                        <>
-                          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-white text-[#6e6e73] dark:bg-[#3a3a3c]"><Monitor className="h-8 w-8" /></span>
-                          <p className="mt-3 text-[15px] text-[#6e6e73]">This browser can't install apps. Chrome, Edge and most phones can, so you can skip this for now.</p>
-                        </>
+                        <><Monitor className="h-10 w-10 text-[var(--o-mute)]" /><p className="mt-3 text-[15px] text-[var(--o-mute)]">This browser can't install apps. Chrome, Edge and most phones can, so you can skip this for now.</p></>
                       )}
                     </motion.div>
                   </>
-                )}
-
-                {step === 4 && (
+                ) : (
                   <>
-                    <motion.h3 variants={item} className="text-[22px] font-bold tracking-[-0.01em]">Share study materials?</motion.h3>
-                    <motion.p variants={item} className="mt-1 text-[15px] leading-snug text-[#6e6e73]">Notes, past questions, slides or videos. You choose if each one is free or paid.</motion.p>
-                    <div className="mt-5 grid grid-cols-2 gap-2.5">
-                      <motion.button variants={item} whileTap={{ scale: 0.97 }} type="button" onClick={() => setMaterialsChoice("yes")} className={choice(materialsChoice === "yes")}>
-                        <GraduationCap className="h-6 w-6" /><span className="mt-3 block text-[15px] font-semibold">Yes, set it up</span>
-                      </motion.button>
-                      <motion.button variants={item} whileTap={{ scale: 0.97 }} type="button" onClick={() => setMaterialsChoice("no")} className={choice(materialsChoice === "no")}>
-                        <X className="h-6 w-6" /><span className="mt-3 block text-[15px] font-semibold">Not now</span>
-                      </motion.button>
+                    <motion.h1 variants={itemV} className={h1}>Share study materials?</motion.h1>
+                    <motion.p variants={itemV} className={d}>Notes, past questions, slides or videos. You choose if each one is free or paid.</motion.p>
+                    <div className="grid grid-cols-2 gap-3.5">
+                      <Opt on={materialsChoice === "yes"} onClick={() => setMaterialsChoice("yes")} icon={<BookOpen className={ic} />} label="Yes, set it up" />
+                      <Opt on={materialsChoice === "no"} onClick={() => setMaterialsChoice("no")} icon={<X className={ic} />} label="Not now" />
                     </div>
                     <AnimatePresence>
                       {materialsChoice === "yes" && (
-                        <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ type: "spring", stiffness: 300, damping: 32 }} className="overflow-hidden">
-                          <p className="mb-2 mt-5 text-[15px] font-semibold">Should students pay?</p>
-                          <div className="flex rounded-xl bg-[#e3e3e8] p-0.5 dark:bg-[#2c2c2e]" role="radiogroup" aria-label="Should students pay?">
+                        <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+                          <p className="mb-2.5 mt-6 text-[15px] font-medium">Should students pay?</p>
+                          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Should students pay?">
                             {(["free", "paid"] as const).map((k) => (
-                              <button key={k} type="button" role="radio" aria-checked={materialsAccessType === k} onClick={() => setMaterialsAccessType(k)} className="relative h-10 flex-1 rounded-[10px] text-[14px] font-semibold">
-                                {materialsAccessType === k && <motion.span layoutId="pay-pill" transition={{ type: "spring", stiffness: 500, damping: 35 }} className="absolute inset-0 rounded-[10px] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.12)] dark:bg-[#636366]" />}
-                                <span className="relative">{k === "free" ? "Free" : "Students pay to unlock"}</span>
+                              <button key={k} type="button" role="radio" aria-checked={materialsAccessType === k} onClick={() => setMaterialsAccessType(k)}
+                                className={`onb-chip min-h-10 rounded-full border-[1.5px] px-4 text-[14px] font-medium ${materialsAccessType === k ? "is-on border-[var(--o-ink)]" : "border-transparent"}`}>
+                                {k === "free" ? "Free" : "Students pay to unlock"}
                               </button>
                             ))}
                           </div>
@@ -399,30 +424,31 @@ export function OnboardingWizard({ initialTheme, initialDevAccess, initialDevAcc
                     </AnimatePresence>
                   </>
                 )}
+
+                {!done && (
+                  <>
+                    <div className="flex-1" />
+                    <div className="mt-7 grid w-full grid-cols-2 gap-4 self-stretch">
+                      <motion.button whileTap={{ scale: 0.97 }} type="button" onClick={() => go(Math.max(0, step - 1))} aria-label="Back"
+                        className={`onb-back group flex min-h-[50px] items-center justify-center rounded-full ${step === 0 ? "invisible" : ""}`}>
+                        <ArrowLeft className="h-5 w-5 transition-transform group-hover:-translate-x-1.5" />
+                      </motion.button>
+                      <motion.button whileTap={{ scale: 0.97 }} type="button" onClick={next} disabled={!canNext || savingPw}
+                        className="onb-next group flex min-h-[50px] items-center justify-center gap-2.5 rounded-full text-[16px] font-semibold disabled:cursor-not-allowed disabled:opacity-35">
+                        {nextLabel}<ArrowRight className="h-[18px] w-[18px] transition-transform group-hover:translate-x-1" />
+                      </motion.button>
+                    </div>
+                  </>
+                )}
               </motion.div>
             </AnimatePresence>
           </div>
-
-          <div className="flex items-center justify-between gap-3 border-t border-[#e5e5ea] px-6 py-4 dark:border-[#2c2c2e] sm:px-8">
-            {step > 0 ? (
-              <motion.button whileTap={{ scale: 0.95 }} type="button" onClick={back} className="flex h-11 items-center gap-1 rounded-full px-3 text-[15px] font-semibold text-[#0f3d2e] dark:text-[#4ade80]">
-                <ChevronLeft className="h-4 w-4" /> Back
-              </motion.button>
-            ) : (
-              <button type="button" onClick={() => { markOnboardingDone(); onClose(); }} className="h-11 px-3 text-[15px] text-[#6e6e73] hover:text-foreground">Skip setup</button>
-            )}
-            <motion.button
-              whileTap={{ scale: 0.96 }} whileHover={{ scale: 1.02 }} type="button"
-              onClick={() => (last ? finish(materialsChoice === "yes") : next())}
-              className="h-12 min-w-[150px] rounded-full bg-[#1c1c1e] px-7 text-[16px] font-semibold text-white dark:bg-white dark:text-black"
-            >
-              {last ? (materialsChoice === "yes" ? "Go to Materials" : "Done") : step === 0 ? "Get started" : "Continue"}
-            </motion.button>
-          </div>
+          {!done && step === 0 && (
+            <button type="button" onClick={() => close()} className="mx-auto mt-6 block text-[13px] text-[var(--o-mute)] underline-offset-4 hover:underline">Skip setup</button>
+          )}
         </div>
-      </motion.div>
-
+      </div>
       <IOSInstallHelp open={showIOSHelp} onClose={() => setShowIOSHelp(false)} />
-    </motion.div>
+    </div>
   );
 }

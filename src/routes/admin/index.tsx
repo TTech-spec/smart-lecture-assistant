@@ -13,6 +13,7 @@ import {
 import { needsReview } from "@/components/admin/AdminSidebar";
 import { PinBanners } from "@/components/admin/ui";
 import { useAdminDark } from "@/lib/admin-theme";
+import { useLecturerProfile } from "@/lib/lecturer-profile";
 
 export const Route = createFileRoute("/admin/")({
   head: () => ({ meta: [{ title: "Summary — Attendly" }] }),
@@ -209,6 +210,7 @@ function NovaCard({ live, liveCount, liveFlagged, reviewCount, classes, missing 
   live: AttendanceLink | null; liveCount: number; liveFlagged: number; reviewCount: number; classes: ClassSummary[]; missing: number | null;
 }) {
   const last = classes.find((c) => !c.live) ?? null;
+  const aiName = useLecturerProfile().ai;
   const liveClass = classes.find((c) => c.live) ?? null;
   const s = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   let note: ReactNode;
@@ -234,7 +236,7 @@ function NovaCard({ live, liveCount, liveFlagged, reviewCount, classes, missing 
       <img src="/nova-orb-green.webp" alt="" width={96} height={96}
         className="nova-orb h-24 w-24 shrink-0 rounded-full shadow-[0_0_30px_rgba(110,231,120,.35)] max-sm:h-[68px] max-sm:w-[68px]" />
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 text-[15px] font-semibold text-muted-foreground">Nova<small className="ml-auto text-[13px] font-normal">Updated just now</small></div>
+        <div className="flex items-center gap-2 text-[15px] font-semibold text-muted-foreground">{aiName}<small className="ml-auto text-[13px] font-normal">Updated just now</small></div>
         <p aria-live="polite" className="mb-2 mt-1.5 text-[17px] leading-[1.4] [&_b]:font-semibold">{note}</p>
         {extra.length > 0 && <p className="text-[15px] text-muted-foreground">{extra.join(" ")}</p>}
       </div>
