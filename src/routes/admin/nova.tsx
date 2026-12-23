@@ -1,13 +1,21 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Check, Download, FileText, Mic, Send } from "lucide-react";
+import { Check, Download, FileText, Loader2, Mic, Send } from "lucide-react";
 import { toast } from "sonner";
 import { useStore } from "@/hooks/use-store";
 import { useLecturerProfile } from "@/lib/lecturer-profile";
 import { speakNova } from "@/lib/nova-voice";
 import { NotifyStudents } from "@/components/admin/NotifyStudents";
-import type { AttendanceLink, AttendanceRecord } from "@/lib/attendance-store";
+import {
+  addLink, disableLink, generateToken, isLinkValid, setTestActive, ANYWHERE_CENTRE, ANYWHERE_RADIUS,
+  type AttendanceLink, type AttendanceRecord,
+} from "@/lib/attendance-store";
+import { supabase } from "@/lib/supabase";
+import { planNovaTask } from "@/lib/ai-server";
+import { AI_PAGES } from "@/lib/ai-app-guide";
+import { friendlyError } from "@/lib/friendly-error";
+import { keywordTask, type NovaTask } from "@/lib/nova-task";
 
 export const Route = createFileRoute("/admin/nova")({
   head: () => ({ meta: [{ title: "Ask — Attendly" }] }),
@@ -21,11 +29,12 @@ type Intent = "absent" | "risk" | "export" | "pdf";
 type Period = "week" | "month" | "lastMonth" | "all";
 type Ask = { text: string; intent: Intent | null; period: Period; course: string | null; viaMic: boolean; n: number };
 
-const CHIPS: { label: string; q: string }[] = [
+const CHIPS: { label: string; q: string; live?: boolean }[] = [
+  { label: "Start attendance", q: "Start attendance" },
   { label: "Who missed class this month?", q: "Who missed class this month?" },
   { label: "Who is at risk?", q: "Who is at risk?" },
+  { label: "End check-in", q: "End check-in", live: true },
   { label: "Export absences", q: "Export absences" },
-  { label: "This week", q: "This week" },
 ];
 
 function readIntent(t: string): Intent | null {
@@ -240,6 +249,44 @@ function NovaPage() {
   useEffect(() => { setCanTalk(!!recognitionCtor()); return () => { try { rec.current?.stop(); } catch { /* ignore */ } }; }, []);
 
   const known = useMemo(() => knownCourses(links), [links]);
+  const navigate = useNavigate();
+  const { tests } = useStore();
+  // The running check-in: the newest active, unexpired attendance link
+  const live = useMemo(() => links.filter((l) => isAttendance(l) && isLinkValid(l))
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0] ?? null, [links]);
+  const [job, setJob] = useState<Job | null>(null);
+  const seq = useRef(0);
+
+  /** Anything said or typed: a question goes to the analytics, a task gets a confirm card. */
+  async function handle(said: string, viaMic = false) {
+    const t = said.trim();
+    if (!t) return;
+    const n = ++seq.current;
+    const local = keywordTask(t);
+    // Questions and refusals need no AI: answer them straight away
+    if (local.kind === "analytics" && !/\b(start|end|stop|notify|remind|turn|go to|open)\b/i.test(t)) { setJob(null); run(t, viaMic); return; }
+    if (local.kind === "refused" || local.kind === "end_attendance" && /^end check-?in$/i.test(t)) { setText(t); setAsk(null); setJob({ n, text: t, viaMic, task: local }); return; }
+    setText(t);
+    setAsk(null);
+    setJob({ n, text: t, viaMic, task: null });
+    let task: NovaTask = local;
+    try {
+      const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
+      const token = data.session?.access_token;
+      if (token) {
+        const r = await planNovaTask({ data: {
+          accessToken: token, text: t.slice(0, 500), today: new Date().toDateString(), courses: known.slice(0, 50),
+          tests: tests.slice(0, 50).map((x) => ({ id: x.id, title: x.title.slice(0, 200) })), live: !!live,
+        } });
+        if (r.ok && r.task.kind !== "unknown") task = r.task;
+      }
+    } catch { /* offline: the keyword reading stands */ }
+    if (seq.current !== n) return; // a newer request came in while this one was thinking
+    if (task.kind === "analytics") { setJob(null); run(task.question, viaMic); return; }
+    if (task.kind === "open_page") { setJob(null); void navigate({ to: task.page }); return; }
+    if (task.kind === "unknown") { setJob(null); run(t, viaMic); return; }
+    setJob({ n, text: t, viaMic, task });
+  }
 
   function run(question: string, viaMic = false) {
     const t = question.trim();
@@ -254,7 +301,7 @@ function NovaPage() {
 
   // A question passed in the link (?q=...) runs once on load
   const ranQ = useRef(false);
-  useEffect(() => { if (q && !ranQ.current) { ranQ.current = true; run(q); } }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (q && !ranQ.current) { ranQ.current = true; void handle(q); } }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function listen() {
     const Ctor = recognitionCtor();
@@ -264,7 +311,7 @@ function NovaPage() {
     r.lang = "en-US"; r.interimResults = false; r.continuous = false;
     r.onresult = (e) => {
       const said = Array.from(e.results).map((x) => x[0]?.transcript ?? "").join(" ").trim();
-      if (said) run(said, true);
+      if (said) void handle(said, true);
     };
     r.onerror = (e) => { setListening(false); if (e.error && e.error !== "aborted" && e.error !== "no-speech") toast.error(`Mic error: ${e.error}`); };
     r.onend = () => setListening(false);
@@ -282,13 +329,14 @@ function NovaPage() {
           <div className="min-w-0">
             <p className="text-[13px] font-semibold text-muted-foreground">{ai}</p>
             <h1 className="text-[24px] font-bold leading-tight tracking-[-0.4px] sm:text-[28px]">What do you want to know?</h1>
+            <p className="text-[14px] text-muted-foreground">Ask a question or tell me what to do.</p>
           </div>
         </div>
-        <form onSubmit={(e) => { e.preventDefault(); run(text); }}
+        <form onSubmit={(e) => { e.preventDefault(); void handle(text); }}
           className="flex min-h-[52px] items-center gap-2.5 rounded-[26px] bg-background py-1.5 pl-[18px] pr-1.5">
           <label htmlFor="nova-ask" className="sr-only">Ask {ai}</label>
           <input id="nova-ask" type="text" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off"
-            placeholder="Ask about attendance, risk or files"
+            placeholder={`Ask or tell ${ai} what to do`}
             className="min-w-0 flex-1 border-0 bg-transparent text-[17px] text-foreground outline-none placeholder:text-muted-foreground" />
           {canTalk && (
             <button type="button" onClick={listen} aria-label={listening ? "Stop listening" : "Speak"} aria-pressed={listening}
@@ -300,10 +348,16 @@ function NovaPage() {
             <Send className="h-4 w-4" />
           </button>
         </form>
-        <Chips onPick={run} active={ask?.text} />
+        <Chips onPick={(c) => void handle(c)} active={ask?.text ?? job?.text} live={!!live} />
       </section>
 
       <AnimatePresence mode="wait">
+        {job && !ask && (
+          <motion.div key={`job-${job.n}-${job.task ? "task" : "plan"}`} initial={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: reduce ? 0 : 0.15 } }}>
+            <TaskPanel job={job} live={live} records={records} tests={tests} known={known} links={links} reduce={reduce} ai={ai}
+              onClose={() => setJob(null)} />
+          </motion.div>
+        )}
         {ask && (
           <motion.div key={ask.n} initial={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: reduce ? 0 : 0.15 } }}>
             <Answer ask={ask} report={report} reduce={reduce} ai={ai} onPick={run} />
@@ -314,10 +368,10 @@ function NovaPage() {
   );
 }
 
-function Chips({ onPick, active }: { onPick: (q: string) => void; active?: string }) {
+function Chips({ onPick, active, live = false }: { onPick: (q: string) => void; active?: string; live?: boolean }) {
   return (
     <div className="flex flex-wrap gap-2">
-      {CHIPS.map((c) => {
+      {CHIPS.filter((c) => !c.live || live).map((c) => {
         const on = active === c.q;
         return (
           <button key={c.q} type="button" onClick={() => onPick(c.q)}
@@ -622,5 +676,294 @@ function ExportCard({ rep, reduce }: { rep: Report; reduce: boolean }) {
         <Download className="h-4 w-4" />Download
       </button>
     </motion.section>
+  );
+}
+
+/* ---------- Tasks: Nova does it, after the lecturer says yes ---------- */
+
+type Job = { n: number; text: string; viaMic: boolean; task: NovaTask | null };
+type Phase = { s: "confirm" } | { s: "busy" } | { s: "done"; text: string } | { s: "failed"; text: string } | { s: "gps"; text: string };
+
+const pageLabel = (path: string) => AI_PAGES.find((p) => p.path === path)?.label ?? "Records";
+const yesWords = /\b(yes|yeah|yep|do it|go ahead|start|okay|ok|sure|confirm|end it)\b/i;
+const noWords = /\b(no|nope|cancel|stop|don'?t|wait)\b/i;
+
+/** The same messages as the Links page when a link can't be saved. */
+function linkError(err: unknown): string {
+  const raw = err instanceof Error ? err.message.toLowerCase() : "";
+  const msg = friendlyError(err, "We couldn't create the check-in link. Please try again.");
+  if (/gen_random_bytes|hmac|pgcrypto/.test(raw)) {
+    const m = "The link couldn't get its class-code secret. Run fix-link-creation.sql in the Supabase SQL Editor once, then try again.";
+    toast.error(m, { duration: 10000 });
+    return m;
+  }
+  if (/relation "?attendance_links"? does not exist/.test(raw)) {
+    const m = "Database table missing. Run attendance-links-migration.sql in your Supabase SQL Editor first, then try again.";
+    toast.error(m, { duration: 8000 });
+    return m;
+  }
+  toast.error(msg);
+  return msg;
+}
+
+function gpsFix(): Promise<GeolocationPosition> {
+  return new Promise((ok, fail) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) { fail(new Error("This device can't share its location.")); return; }
+    navigator.geolocation.getCurrentPosition(ok, (e) => fail(new Error(
+      e.code === 1 ? "Location is turned off for this site. Allow location, or let students sign in from anywhere."
+        : e.code === 3 ? "Your location took too long. Move near a window or the door and try again."
+        : "Your location couldn't be found. Try again near a window.")),
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 });
+  });
+}
+
+const defaultTitle = (course: string) => `${course || "Class"} — ${new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}`;
+
+function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClose }: {
+  job: Job; live: AttendanceLink | null; records: AttendanceRecord[]; tests: { id: string; title: string; isActive: boolean }[];
+  known: string[]; links: AttendanceLink[]; reduce: boolean; ai: string; onClose: () => void;
+}) {
+  const navigate = useNavigate();
+  const { settings } = useStore();
+  const task = job.task;
+  const [phase, setPhase] = useState<Phase>({ s: "confirm" });
+
+  // Start-attendance form, filled from what was said
+  const said = task?.kind === "start_attendance" ? task : null;
+  const lastCourse = useMemo(() => courseOf([...links].filter(isAttendance).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0]?.courseCode), [links]);
+  const firstCourse = said?.course ? (known.find((k) => norm(k) === norm(said.course!)) ?? said.course.toUpperCase()) : lastCourse;
+  const [course, setCourse] = useState(firstCourse);
+  const [title, setTitle] = useState(said?.title?.trim() || defaultTitle(firstCourse));
+  const [titleEdited, setTitleEdited] = useState(!!said?.title?.trim());
+  const [minutes, setMinutes] = useState(String(said?.minutes ?? 15));
+  const [where, setWhere] = useState<"here" | "anywhere">(said?.location ?? "here");
+
+  const test = task && (task.kind === "start_test" || task.kind === "stop_test") ? tests.find((t) => t.id === task.testId) ?? null : null;
+  const liveCount = live ? records.filter((r) => r.linkId === live.id).length : 0;
+
+  const summary = !task ? "" :
+    task.kind === "start_attendance" ? (live ? `${live.title} is already running. Open Live session to see it.` : `I'll start a ${course || "class"} check-in for ${minutes} minutes, ${where === "here" ? "checking students are in the hall" : "open to anyone, anywhere"}. Shall I start it?`)
+    : task.kind === "end_attendance" ? (live ? `I'll end ${live.title}. ${liveCount} ${liveCount === 1 ? "student has" : "students have"} checked in. Shall I end it?` : "There's no check-in running right now.")
+    : task.kind === "start_test" || task.kind === "stop_test" ? (test ? `I'll turn ${task.kind === "start_test" ? "on" : "off"} ${test.title}. Shall I?` : "I couldn't find that test.")
+    : task.kind === "notify" ? "Here's a notice for your students. Check it, then send it."
+    : task.kind === "refused" ? `I can't do that from here — open ${pageLabel(task.page ?? "/admin/records")} to do it yourself.`
+    : "";
+  const runnable = !!task && (
+    (task.kind === "start_attendance" && !live) || (task.kind === "end_attendance" && !!live) ||
+    ((task.kind === "start_test" || task.kind === "stop_test") && !!test));
+  const canRun = runnable && phase.s === "confirm";
+
+  async function doIt(loc = where) {
+    if (!task || phase.s === "busy" || phase.s === "done") return;
+    if (task.kind === "start_attendance") {
+      const c = course.trim().toUpperCase();
+      const mins = Math.round(Number(minutes));
+      if (!c) { toast.error("Enter a course code."); return; }
+      if (!Number.isFinite(mins) || mins < 5 || mins > 180) { toast.error("Choose between 5 and 180 minutes."); return; }
+      setPhase({ s: "busy" });
+      let place: Partial<AttendanceLink>;
+      if (loc === "anywhere") {
+        place = { anchorLat: ANYWHERE_CENTRE.lat, anchorLng: ANYWHERE_CENTRE.lng, anchorAccuracy: 0, anchorRadius: ANYWHERE_RADIUS, anchorAt: new Date().toISOString() };
+      } else {
+        try {
+          const pos = await gpsFix();
+          place = { anchorLat: pos.coords.latitude, anchorLng: pos.coords.longitude, anchorAccuracy: pos.coords.accuracy, anchorRadius: settings.radiusMeters, anchorAt: new Date().toISOString() };
+        } catch (e) {
+          setPhase({ s: "gps", text: e instanceof Error ? e.message : "Your location couldn't be found." });
+          return;
+        }
+      }
+      const now = new Date();
+      const link: AttendanceLink = {
+        id: `lnk-${Date.now()}`,
+        courseCode: c,
+        title: title.trim() || defaultTitle(c),
+        token: generateToken(),
+        isActive: true,
+        createdBy: "admin",
+        createdAt: now.toISOString(),
+        expiresAt: new Date(now.getTime() + mins * 60_000).toISOString(),
+        assignClassCode: false,
+        requireRoomCode: false,
+        linkType: "attendance",
+        ...place,
+      };
+      try {
+        await addLink(link);
+        toast.success(`Link "${link.title}" created and saved to database.`);
+        setPhase({ s: "done", text: `${link.title} is open for ${mins} minutes. Taking you to Live session…` });
+      } catch (err) {
+        setPhase({ s: "failed", text: linkError(err) });
+      }
+      return;
+    }
+    if (task.kind === "end_attendance" && live) {
+      disableLink(live.id);
+      toast.success("Check-in ended.");
+      setPhase({ s: "done", text: `${live.title} has ended. ${liveCount} ${liveCount === 1 ? "student" : "students"} checked in.` });
+      return;
+    }
+    if ((task.kind === "start_test" || task.kind === "stop_test") && test) {
+      const on = task.kind === "start_test";
+      setTestActive(test.id, on);
+      toast.success(on ? "Test is now live for students." : "Test deactivated.");
+      setPhase({ s: "done", text: on ? `${test.title} is now live for students.` : `${test.title} is turned off.` });
+    }
+  }
+
+  // After a check-in starts, go to Live session
+  useEffect(() => {
+    if (phase.s !== "done" || task?.kind !== "start_attendance") return;
+    const t = setTimeout(() => void navigate({ to: "/admin/live" }), 1500);
+    return () => clearTimeout(t);
+  }, [phase, task, navigate]);
+
+  // Spoken questions get a spoken summary and can be answered "yes" or "no" by voice
+  const latest = useRef({ doIt, onClose, canRun });
+  latest.current = { doIt, onClose, canRun };
+  const spoke = useRef(false);
+  useEffect(() => {
+    if (!job.viaMic || !task || spoke.current || !summary) return;
+    spoke.current = true;
+    let r: Recognition | null = null;
+    void speakNova(summary, {
+      onEnd: () => {
+        const Ctor = recognitionCtor();
+        if (!Ctor || !latest.current.canRun) return;
+        r = new Ctor();
+        r.lang = "en-US"; r.interimResults = false; r.continuous = false;
+        r.onresult = (e) => {
+          const heard = Array.from(e.results).map((x) => x[0]?.transcript ?? "").join(" ");
+          if (noWords.test(heard)) latest.current.onClose();
+          else if (yesWords.test(heard)) void latest.current.doIt();
+        };
+        r.onerror = () => {}; r.onend = () => {};
+        try { r.start(); } catch { /* buttons still work */ }
+      },
+    });
+    return () => { try { r?.stop(); } catch { /* ignore */ } };
+  }, [task]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (job.viaMic && (phase.s === "done" || phase.s === "failed" || phase.s === "gps")) void speakNova(phase.text);
+  }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!task) {
+    return (
+      <div className="flex flex-wrap gap-2 text-[13px] text-muted-foreground" aria-live="polite">
+        <span className="flex h-7 items-center gap-1.5 rounded-full bg-card px-3"><Loader2 className="h-3.5 w-3.5 animate-spin" />Understanding…</span>
+      </div>
+    );
+  }
+
+  if (phase.s === "done" || phase.s === "failed") {
+    const ok = phase.s === "done";
+    return (
+      <motion.section {...rise(reduce, 0)} role="status" className="flex flex-col items-start gap-4 rounded-[24px] bg-card p-5 sm:flex-row sm:items-center sm:p-[22px]">
+        <ResultMark ok={ok} reduce={reduce} />
+        <div className="min-w-0 flex-1">
+          <p className="text-[17px] font-semibold">{ok ? "Done" : "That didn't work"}</p>
+          <p className="text-[15px] leading-snug text-foreground/80">{phase.text}</p>
+        </div>
+        <div className="flex flex-wrap gap-2.5">
+          {ok && task.kind === "start_attendance" && <Link to="/admin/live" className={PRIMARY}>Open Live session</Link>}
+          {!ok && <button type="button" className={PILL} onClick={() => setPhase({ s: "confirm" })}>Try again</button>}
+          <button type="button" className={PILL} onClick={onClose}>Close</button>
+        </div>
+      </motion.section>
+    );
+  }
+
+  return (
+    <motion.section {...rise(reduce, 0)} className="flex flex-col gap-4 rounded-[24px] bg-card p-5 sm:p-[22px]">
+      <div className="flex items-center gap-3">
+        <img src="/nova-orb-green.webp" alt="" className="h-10 w-10 shrink-0 rounded-full" />
+        <div className="min-w-0">
+          <p className="text-[13px] font-semibold text-muted-foreground">{ai}</p>
+          <h2 className="text-[19px] font-semibold leading-tight">{task.kind === "refused" ? "I can't do that one" : "Here's what I'll do"}</h2>
+        </div>
+      </div>
+      <p className="text-[15px] leading-snug">{summary}</p>
+
+      {task.kind === "start_attendance" && !live && (
+        <div className="flex flex-col gap-3 rounded-[16px] bg-secondary/60 p-3.5 dark:bg-[#2c2c2e]">
+          <div className="grid gap-3 sm:grid-cols-[1fr_2fr_auto]">
+            <label className="flex flex-col gap-1 text-[13px] font-semibold text-muted-foreground">Course
+              <input value={course} maxLength={40} autoCapitalize="characters"
+                onChange={(e) => { const v = e.target.value.toUpperCase(); setCourse(v); if (!titleEdited) setTitle(defaultTitle(v.trim())); }}
+                className={FIELD} />
+            </label>
+            <label className="flex flex-col gap-1 text-[13px] font-semibold text-muted-foreground">Title
+              <input value={title} maxLength={120} onChange={(e) => { setTitle(e.target.value); setTitleEdited(true); }} className={FIELD} />
+            </label>
+            <label className="flex flex-col gap-1 text-[13px] font-semibold text-muted-foreground">Open for (minutes)
+              <input type="number" inputMode="numeric" min={5} max={180} value={minutes} onChange={(e) => setMinutes(e.target.value)} className={`${FIELD} sm:w-[150px]`} />
+            </label>
+          </div>
+          <div role="radiogroup" aria-label="Where students can sign in" className="grid grid-cols-2 gap-1 rounded-[12px] bg-[#e3e3e8] p-1 dark:bg-[#1c1c1e]">
+            {([["here", "Check I'm in the hall"], ["anywhere", "Anyone, anywhere"]] as const).map(([v, label]) => (
+              <button key={v} type="button" role="radio" aria-checked={where === v} onClick={() => setWhere(v)}
+                className={`min-h-10 rounded-[9px] px-2 text-[14px] font-semibold transition-colors ${where === v ? "bg-card text-foreground shadow-sm dark:bg-[#48484a]" : "text-muted-foreground"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {phase.s === "gps" && (
+        <div className="flex flex-col gap-3 rounded-[16px] bg-[#fff4e5] p-3.5 text-[15px] text-[#8a4b00] dark:bg-[#3a2a12] dark:text-[#ffb340]">
+          <p>I didn't start the check-in. {phase.text}</p>
+          <div className="flex flex-wrap gap-2.5">
+            <button type="button" className={PRIMARY} onClick={() => { setWhere("anywhere"); void doIt("anywhere"); }}>Use Anyone, anywhere</button>
+            <Link to="/admin/links" className={PILL}>Open Links to set the hall</Link>
+          </div>
+        </div>
+      )}
+
+      {task.kind === "notify" && (
+        <div className="flex flex-wrap gap-2.5 [&>span>button]:h-11 [&>span>button]:rounded-full [&>span>button]:border-0 [&>span>button]:bg-foreground [&>span>button]:px-5 [&>span>button]:text-[15px] [&>span>button]:font-semibold [&>span>button]:text-background">
+          <span className="contents">
+            <NotifyStudents label="Review and send"
+              defaultTitle={task.title || (live ? `${live.courseCode} check-in is open` : "A message from your lecturer")}
+              defaultBody={task.body || (live ? `Tap to sign attendance for ${live.title}.` : "")} />
+          </span>
+          <button type="button" className={PILL} onClick={onClose}>Cancel</button>
+        </div>
+      )}
+
+      {task.kind !== "notify" && (
+        <div className="flex flex-wrap gap-2.5">
+          {task.kind === "refused" && <Link to={task.page ?? "/admin/records"} className={PRIMARY}>Open {pageLabel(task.page ?? "/admin/records")}</Link>}
+          {task.kind === "start_attendance" && live && <Link to="/admin/live" className={PRIMARY}>Open Live session</Link>}
+          {runnable && phase.s !== "gps" && (
+            <button type="button" onClick={() => void doIt()} disabled={phase.s === "busy"}
+              className={`flex h-11 items-center gap-2 rounded-full px-5 text-[15px] font-semibold text-white disabled:opacity-60 ${task.kind === "end_attendance" ? "bg-[#ff3b30]" : "bg-[#34c759]"}`}>
+              {phase.s === "busy" && <Loader2 className="h-4 w-4 animate-spin" />}
+              {task.kind === "start_attendance" ? (phase.s === "busy" && where === "here" ? "Finding your location…" : "Start check-in")
+                : task.kind === "end_attendance" ? "End check-in" : task.kind === "start_test" ? "Turn on" : "Turn off"}
+            </button>
+          )}
+          <button type="button" className={PILL} onClick={onClose}>{runnable ? "Cancel" : "Close"}</button>
+        </div>
+      )}
+    </motion.section>
+  );
+}
+
+const PILL = "flex h-11 items-center gap-2 rounded-full bg-secondary px-5 text-[15px] font-semibold text-foreground hover:bg-secondary/80";
+const PRIMARY = "flex h-11 items-center gap-2 rounded-full bg-foreground px-5 text-[15px] font-semibold text-background hover:bg-foreground/90";
+const FIELD = "h-11 rounded-[12px] border border-border bg-card px-3 text-[16px] font-normal text-foreground outline-none focus:border-[#34c759] dark:bg-[#1c1c1e]";
+
+/** A green tick or a red cross that draws itself. */
+function ResultMark({ ok, reduce }: { ok: boolean; reduce: boolean }) {
+  const draw = (delay: number) => (reduce ? { initial: false as const } : { initial: { pathLength: 0 }, animate: { pathLength: 1 }, transition: { duration: 0.45, ease: "easeOut" as const, delay } });
+  return (
+    <svg viewBox="0 0 52 52" className="h-12 w-12 shrink-0" aria-hidden="true">
+      <motion.circle cx="26" cy="26" r="24" fill="none" strokeWidth="3" className={ok ? "stroke-[#34c759]" : "stroke-[#ff3b30]"} {...draw(0)} />
+      {ok
+        ? <motion.path d="M15 27 l7 7 l15 -16" fill="none" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" className="stroke-[#34c759]" {...draw(0.35)} />
+        : <motion.path d="M18 18 L34 34 M34 18 L18 34" fill="none" strokeWidth="4" strokeLinecap="round" className="stroke-[#ff3b30]" {...draw(0.35)} />}
+    </svg>
   );
 }
