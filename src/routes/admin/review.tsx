@@ -1,22 +1,34 @@
 import { askConfirm } from "@/components/ConfirmHost";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Check, ShieldCheck, X } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, ChevronRight, KeyRound, MapPin, ScanFace, Smartphone } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { useStore } from "@/hooks/use-store";
 import { activeFlags, isAnywhereRecord, fetchStudents, fetchReviewQueue, reviewRecord, type AttendanceRecord, type StudentProfile } from "@/lib/attendance-store";
 import { needsReview } from "@/components/admin/AdminSidebar";
 import { useStudentPhoto } from "@/lib/student-photos";
 import { useProfilePhoto } from "@/lib/profile-photos-admin";
-import { Avatar, PageHeader, Panel, checkStatus } from "@/components/admin/ui";
+import { Avatar, checkStatus } from "@/components/admin/ui";
 
 export const Route = createFileRoute("/admin/review")({
   head: () => ({ meta: [{ title: "To review — Attendly" }] }),
   validateSearch: (s: Record<string, unknown>) => ({ id: typeof s.id === "string" ? s.id : undefined }),
   component: ReviewPage,
 });
+
+type Kind = "all" | "face" | "location" | "phone";
+const KINDS: { k: Kind; label: string }[] = [
+  { k: "all", label: "All" }, { k: "face", label: "Face" }, { k: "location", label: "Location" }, { k: "phone", label: "Phone" },
+];
+function kindsOf(r: AttendanceRecord): Kind[] {
+  const f = activeFlags(r.customFields, r.linkId);
+  const out: Kind[] = [];
+  if (/face_mismatch|no_face_check|srv_face|face_is_other_student|same_face_maybe/.test(f)) out.push("face");
+  if (/gps_|same_spot|on_pin|off_campus_net|loc_far|loc_code/.test(f)) out.push("location");
+  if (/different_phone|borrowed_phone/.test(f)) out.push("phone");
+  return out;
+}
 
 function ReviewPage() {
   const { records } = useStore();
@@ -25,6 +37,7 @@ function ReviewPage() {
   const [students, setStudents] = useState<StudentProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [kind, setKind] = useState<Kind>("all");
   useEffect(() => { fetchStudents().then(setStudents).catch(() => setStudents([])); }, []);
   // Pull flagged check-ins from the database now and every 15 seconds
   useEffect(() => {
@@ -46,70 +59,103 @@ function ReviewPage() {
     () => records.filter(needsReview).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)),
     [records],
   );
-  const current = queue.find((r) => r.id === id) ?? queue[0] ?? null;
+  const shown = useMemo(() => kind === "all" ? queue : queue.filter((r) => kindsOf(r).includes(kind)), [queue, kind]);
+  const current = shown.find((r) => r.id === id) ?? queue.find((r) => r.id === id) ?? shown[0] ?? null;
   const resets = students.filter((s) => s.status === "reset_requested");
 
   async function decide(r: AttendanceRecord, decision: "approved" | "rejected") {
     if (decision === "rejected" && !(await askConfirm(`Reject ${r.fullName}'s check-in? It will be removed and they'll be marked absent.`, { okText: "Reject" }))) return;
     reviewRecord(r, decision);
     toast.success(decision === "approved" ? "Approved." : "Rejected — check-in removed.");
-    const next = queue.find((q) => q.id !== r.id);
+    const next = shown.find((q) => q.id !== r.id) ?? queue.find((q) => q.id !== r.id);
     navigate({ to: "/admin/review", search: { id: next?.id } });
   }
 
   const oldest = queue.length ? queue[queue.length - 1] : null;
 
   return (
-    <main className="mx-auto flex max-w-[1240px] flex-col gap-5 px-4 py-6 sm:px-8 lg:py-7">
-      <PageHeader
-        eyebrow={queue.length ? `${queue.length} waiting${oldest ? ` · oldest ${timeAgo(oldest.submittedAt)}` : ""}` : "All caught up"}
-        title="To review"
-      />
-
-      {loadError && (
-        <Panel className="border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-900/20 dark:text-amber-200">
-          Couldn't load check-ins to review from the database. Check your internet, then refresh. ({loadError})
-        </Panel>
-      )}
-      {queue.length === 0 && resets.length === 0 && loading ? (
-        <Panel className="py-16 text-center text-sm text-muted-foreground">Loading check-ins to review…</Panel>
-      ) : queue.length === 0 && resets.length === 0 ? (
-        <Panel className="flex flex-col items-center gap-3 py-16 text-center">
-          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#e7f8f1] text-[#0f8a66]"><ShieldCheck className="h-6 w-6" /></span>
-          <p className="font-display text-xl font-semibold">Nothing to review</p>
-          <p className="max-w-sm text-sm text-muted-foreground">Unverified check-ins, and ones where the face didn't match, a different phone was used or the location looks suspicious, appear here.</p>
-        </Panel>
-      ) : (
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
-          <div className="flex min-w-0 flex-col gap-2.5">
-            {queue.map((r) => {
-              const active = current?.id === r.id;
+    <main className="mx-auto flex max-w-[1140px] flex-col gap-5 px-4 py-6 sm:gap-6 sm:px-8 lg:py-7">
+      <div className="flex flex-wrap items-end justify-between gap-3.5">
+        <div className="min-w-0">
+          <p className="text-[13px] font-semibold uppercase tracking-[0.4px] text-muted-foreground">
+            {queue.length ? `${queue.length} waiting${oldest ? ` · oldest ${timeAgo(oldest.submittedAt)}` : ""}` : "All caught up"}
+          </p>
+          <h1 className="mt-1 text-[28px] font-bold tracking-[-0.6px] sm:text-[34px]">To review</h1>
+        </div>
+        {queue.length > 0 && (
+          <div role="group" aria-label="Show" className="flex max-w-full overflow-x-auto rounded-[10px] bg-[#e3e3e8] p-0.5 dark:bg-[#2c2c2e]">
+            {KINDS.map(({ k, label }) => {
+              const on = kind === k;
+              const n = k === "all" ? queue.length : queue.filter((r) => kindsOf(r).includes(k)).length;
               return (
-                <Link
-                  key={r.id}
-                  to="/admin/review"
-                  search={{ id: r.id }}
-                  className={`flex min-w-0 items-center gap-3 rounded-2xl border bg-card p-3.5 transition-colors ${active ? "border-[#34c759] ring-[3px] ring-[#34c759]/10" : "border-[rgba(27,36,57,0.08)] hover:border-[rgba(27,36,57,0.2)]"}`}
-                >
-                  <Avatar src={r.customFields?.photoThumb || r.customFields?.photo} name={r.fullName} size={40} />
-                  <div className="min-w-0 flex-grow">
-                    <p className="truncate text-sm font-semibold">{r.fullName}</p>
-                    <p className="truncate text-xs text-amber-700 dark:text-amber-400">{checkStatus(r.customFields, r.linkId).label} · {r.courseCode}</p>
-                  </div>
-                  <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">{new Date(r.submittedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-                </Link>
+                <button key={k} type="button" aria-pressed={on} onClick={() => setKind(k)}
+                  className={`h-10 shrink-0 rounded-lg px-3.5 text-[14px] font-semibold transition-colors sm:h-8 sm:px-4 ${on ? "bg-white text-[#1c1c1e] shadow-[0_1px_3px_rgba(0,0,0,0.12)] dark:bg-[#636366] dark:text-white" : "text-foreground"}`}>
+                  {label}{n ? ` ${n}` : ""}
+                </button>
               );
             })}
+          </div>
+        )}
+      </div>
+
+      {loadError && (
+        <div className="rounded-[18px] bg-[#fff3e0] p-4 text-[15px] text-[#b25000] dark:bg-[#ff9f0a]/15 dark:text-[#ffb340]">
+          Couldn't load check-ins to review from the database. Check your internet, then refresh. ({loadError})
+        </div>
+      )}
+      {queue.length === 0 && resets.length === 0 && loading ? (
+        <div className="rounded-[24px] bg-card py-16 text-center text-[15px] text-muted-foreground">Loading check-ins to review…</div>
+      ) : queue.length === 0 && resets.length === 0 ? (
+        <div className="flex flex-col items-center gap-2.5 rounded-[24px] bg-card px-6 py-16 text-center">
+          <CheckCircle2 className="h-11 w-11 text-[#34c759]" />
+          <p className="text-[22px] font-bold">All caught up</p>
+          <p className="max-w-sm text-[15px] text-muted-foreground">Unverified check-ins, and ones where the face didn't match, a different phone was used or the location looks suspicious, appear here.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start">
+          <div className="flex min-w-0 flex-col gap-3">
+            {shown.length > 0 ? (
+              <div className="divide-y-[0.5px] divide-border overflow-hidden rounded-[20px] bg-card">
+                {shown.map((r) => {
+                  const active = current?.id === r.id;
+                  return (
+                    <Link
+                      key={r.id}
+                      to="/admin/review"
+                      search={{ id: r.id }}
+                      aria-current={active ? "true" : undefined}
+                      className={`flex min-w-0 items-center gap-3 px-4 py-3 transition-colors ${active ? "bg-secondary" : "hover:bg-secondary/60"}`}
+                    >
+                      <Avatar src={r.customFields?.photoThumb || r.customFields?.photo} name={r.fullName} size={40} />
+                      <div className="min-w-0 flex-grow">
+                        <p className="truncate text-[15px] font-semibold">{r.fullName}</p>
+                        <p className="truncate text-[13px] text-[#b25000] dark:text-[#ffb340]">{checkStatus(r.customFields, r.linkId).label} · {r.courseCode}</p>
+                      </div>
+                      <span className="shrink-0 whitespace-nowrap text-[13px] tabular-nums text-[#8e8e93]">{new Date(r.submittedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            ) : queue.length > 0 ? (
+              <div className="flex flex-col items-center gap-2 rounded-[20px] bg-card px-4 py-10 text-center">
+                <p className="text-[15px] font-semibold">Nothing in this group</p>
+                <button type="button" onClick={() => setKind("all")} className="h-10 rounded-full bg-secondary px-4 text-[14px] font-semibold">Show all</button>
+              </div>
+            ) : null}
             {resets.length > 0 && (
-              <Link to="/admin/students" className="mt-2 rounded-2xl border border-dashed border-amber-300 bg-amber-50/60 p-3.5 text-sm dark:bg-amber-900/10">
-                <strong>{resets.length} reset request{resets.length > 1 ? "s" : ""}</strong>
-                <span className="block text-xs text-muted-foreground">Students who changed phones — handle them on the Students page.</span>
+              <Link to="/admin/students" className="flex items-center gap-3 rounded-[20px] bg-card px-4 py-3.5 hover:bg-secondary/60">
+                <Smartphone className="h-5 w-5 shrink-0 text-[#ff9500]" />
+                <span className="min-w-0 flex-1">
+                  <strong className="block text-[15px]">{resets.length} reset request{resets.length > 1 ? "s" : ""}</strong>
+                  <span className="block text-[13px] text-muted-foreground">Students who changed phones — handle them on the Students page.</span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-[#c7c7cc]" />
               </Link>
             )}
           </div>
 
           {/* Laptop: details beside the list */}
-          <div className="hidden lg:block">
+          <div className="hidden min-w-0 lg:block">
             {current ? (
               <ReviewDetail
                 r={current}
@@ -117,7 +163,7 @@ function ReviewPage() {
                 onDecide={(d) => decide(current, d)}
               />
             ) : (
-              <Panel className="py-16 text-center text-sm text-muted-foreground">No check-ins waiting.</Panel>
+              <div className="rounded-[24px] bg-card py-16 text-center text-[15px] text-muted-foreground">No check-ins waiting.</div>
             )}
           </div>
         </div>
@@ -129,7 +175,7 @@ function ReviewPage() {
           <motion.div key="sheet" className="fixed inset-0 z-50 flex flex-col bg-background lg:hidden"
             initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={{ type: "spring", stiffness: 320, damping: 34 }}
             role="dialog" aria-modal="true" aria-label={`Review ${current.fullName}`}>
-            <div className="flex items-center gap-3 border-b px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))]">
+            <div className="flex items-center gap-3 border-b border-border bg-card px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))]">
               <button type="button" onClick={() => navigate({ to: "/admin/review", search: { id: undefined } })}
                 className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-secondary" aria-label="Back to the list">
                 <ArrowLeft className="h-5 w-5" />
@@ -215,32 +261,42 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
 
   const registeredPhoto = useStudentPhoto(registered?.matricNumber);
   const profilePhoto = useProfilePhoto(r.matricNumber, registered?.utmeRegNo);
+  const ICON: Record<string, typeof MapPin> = { "Class code": KeyRound, Location: MapPin, Phone: Smartphone, Face: ScanFace, "Face server": ScanFace };
   return (
-    <Panel className="flex min-w-0 flex-col gap-5 p-4 sm:p-6">
-      <div>
-        <p className="text-xs font-semibold uppercase text-amber-700 dark:text-amber-400">{checkStatus(cf, r.linkId).label}</p>
-        <h2 className="mt-1 break-words font-display text-xl font-semibold sm:text-2xl">{r.fullName} <span className="block font-mono text-base sm:inline sm:text-lg"><span className="hidden sm:inline">· </span>{r.matricNumber}</span></h2>
-        <p className="mt-0.5 text-[13px] text-muted-foreground">{r.courseCode} · {new Date(r.submittedAt).toLocaleString()} · {r.level ? `${r.level} Level · ` : ""}{r.department}</p>
-      </div>
+    <article className="flex min-w-0 flex-col gap-5 rounded-[24px] bg-card p-4 sm:p-5">
+      <div className="flex min-w-0 flex-wrap items-start gap-[22px]">
+        <div className={`grid min-w-0 flex-[1_1_300px] gap-2.5 ${profilePhoto ? "grid-cols-3" : "grid-cols-2"}`}>
+          {profilePhoto && <Photo src={profilePhoto} caption="Profile picture" empty="" />}
+          <Photo src={registered?.photo ?? registeredPhoto ?? undefined} caption={registered?.createdAt ? `Registered · ${new Date(registered.createdAt).toLocaleDateString()}` : "Registered photo"} empty="No registered photo" />
+          <Photo src={cf.photo} caption={`Check-in selfie${matchPct != null ? ` · ${matchPct}% match` : ""}`} empty="No selfie" />
+        </div>
 
-      <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${profilePhoto ? "sm:grid-cols-3" : ""}`}>
-        {profilePhoto && <Photo src={profilePhoto} caption="Profile picture" empty="" />}
-        <Photo src={registered?.photo ?? registeredPhoto ?? undefined} caption={registered?.createdAt ? `Registered · ${new Date(registered.createdAt).toLocaleDateString()}` : "Registered photo"} empty="No registered photo" />
-        <Photo src={cf.photo} caption={`Check-in selfie${matchPct != null ? ` · ${matchPct}% match` : ""}`} empty="No selfie" />
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {checks.map((c) => (
-          <div key={c.label} className={`rounded-xl px-3.5 py-3 ${c.ok ? "bg-[#f2f6f5] dark:bg-white/5" : "bg-[#fdf3e2] dark:bg-amber-900/20"}`}>
-            <p className={`text-xs ${c.ok ? "text-muted-foreground" : "text-[#92400e] dark:text-amber-300"}`}>{c.label}</p>
-            <p className={`mt-0.5 break-words text-sm font-semibold ${c.ok ? "text-[#0f8a66]" : "text-[#92400e] dark:text-amber-300"}`}>{c.value}</p>
+        <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-3.5">
+          <div className="min-w-0">
+            <p className="text-[13px] font-semibold uppercase tracking-[0.4px] text-[#b25000] dark:text-[#ffb340]">{checkStatus(cf, r.linkId).label}</p>
+            <h2 className="mt-0.5 break-words text-[22px] font-bold tracking-[-0.3px]">{r.fullName}</h2>
+            <p className="break-words text-[15px] text-muted-foreground"><span className="tabular-nums">{r.matricNumber}</span> · {r.courseCode}</p>
+            <p className="mt-0.5 text-[13px] text-muted-foreground">{new Date(r.submittedAt).toLocaleString()} · {r.level ? `${r.level} Level · ` : ""}{r.department}</p>
           </div>
-        ))}
+
+          <div className="divide-y-[0.5px] divide-border overflow-hidden rounded-[14px] bg-background">
+            {checks.map((c) => {
+              const Icon = ICON[c.label] ?? Check;
+              return (
+                <div key={c.label} className="flex items-center gap-2.5 px-3.5 py-2.5">
+                  <Icon className={`h-[17px] w-[17px] shrink-0 ${c.ok ? "text-[#34c759]" : "text-[#ff9500]"}`} />
+                  <span className="shrink-0 text-[15px]">{c.label}</span>
+                  <span className={`min-w-0 flex-1 break-words text-right text-[15px] font-semibold ${c.ok ? "text-foreground" : "text-[#b25000] dark:text-[#ffb340]"}`}>{c.value}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {edits.length > 0 && (
-        <div className="rounded-xl border border-[rgba(27,36,57,0.08)] p-4">
-          <p className="text-xs font-semibold text-muted-foreground">Changed by the student</p>
+        <div className="rounded-[14px] bg-background p-4">
+          <p className="text-[13px] font-semibold text-muted-foreground">Changed by the student</p>
           <ul className="mt-2 space-y-1.5 text-[13px]">
             {edits.map((e, i) => (
               <li key={i} className="flex flex-wrap gap-x-2 [overflow-wrap:anywhere]">
@@ -254,28 +310,30 @@ function ReviewDetail({ r, registered, onDecide }: { r: AttendanceRecord; regist
         </div>
       )}
 
-      {locNote && <p className="text-[13px] leading-relaxed text-muted-foreground">{locNote}</p>}
-      <p className="text-[13px] leading-relaxed text-muted-foreground">{hint}</p>
+      {locNote && <p className="text-[14px] leading-relaxed text-muted-foreground">{locNote}</p>}
+      <p className="text-[14px] leading-relaxed text-muted-foreground">{hint}</p>
 
-      <div className="sticky bottom-0 -mx-4 -mb-4 grid grid-cols-2 gap-2.5 rounded-b-[inherit] border-t bg-card px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 sm:static sm:m-0 sm:flex sm:flex-row sm:flex-wrap sm:justify-end sm:border-0 sm:p-0">
-        <Button data-tour="reject" variant="outline" className="h-11 rounded-xl border-red-200 text-red-700 hover:bg-red-50 hover:text-red-700" onClick={() => onDecide("rejected")}>
-          <X className="mr-1.5 h-4 w-4" /> Reject<span className="hidden sm:inline">&nbsp;· mark absent</span>
-        </Button>
-        <Button data-tour="approve" className="h-11 rounded-xl px-6 sm:w-auto" onClick={() => onDecide("approved")}>
-          <Check className="mr-1.5 h-4 w-4" /> Approve
-        </Button>
+      <div className="sticky bottom-0 -mx-4 -mb-4 grid grid-cols-2 gap-2.5 rounded-b-[inherit] border-t border-border bg-card px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 sm:static sm:m-0 sm:flex sm:flex-row sm:flex-wrap sm:border-0 sm:p-0">
+        <button type="button" data-tour="approve" onClick={() => onDecide("approved")}
+          className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[#1c1c1e] px-[22px] text-[15px] font-semibold text-white transition-colors hover:bg-black dark:bg-white dark:text-[#1c1c1e] dark:hover:bg-white/90">
+          <Check className="h-[15px] w-[15px]" /> Approve
+        </button>
+        <button type="button" data-tour="reject" onClick={() => onDecide("rejected")}
+          className="inline-flex h-11 items-center justify-center rounded-full bg-secondary px-[22px] text-[15px] font-semibold text-[#d70015] transition-colors hover:bg-[#ffecec] dark:text-[#ff6961] dark:hover:bg-[#ff453a]/20">
+          Reject<span className="hidden sm:inline">&nbsp;· mark absent</span>
+        </button>
       </div>
-    </Panel>
+    </article>
   );
 }
 
 function Photo({ src, caption, empty }: { src?: string | null; caption: string; empty: string }) {
   return (
-    <figure className="min-w-0">
-      <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl bg-secondary sm:aspect-[4/3]">
-        {src ? <img src={src} alt={caption} className="h-full w-full object-cover" /> : <span className="px-2 text-center text-sm text-muted-foreground">{empty}</span>}
+    <figure className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex aspect-[4/5] items-center justify-center overflow-hidden rounded-[16px] bg-secondary">
+        {src ? <img src={src} alt={caption} className="h-full w-full object-cover" /> : <span className="px-2 text-center text-[13px] text-muted-foreground">{empty}</span>}
       </div>
-      <figcaption className="mt-2 text-xs text-muted-foreground sm:text-[13px]">{caption}</figcaption>
+      <figcaption className="text-center text-[12px] text-muted-foreground">{caption}</figcaption>
     </figure>
   );
 }
