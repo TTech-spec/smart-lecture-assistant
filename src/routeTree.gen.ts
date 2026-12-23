@@ -30,6 +30,7 @@ import { Route as AdminLinksRouteImport } from './routes/admin/links'
 import { Route as AdminLiveRouteImport } from './routes/admin/live'
 import { Route as AdminManageRouteImport } from './routes/admin/manage'
 import { Route as AdminMaterialsRouteImport } from './routes/admin/materials'
+import { Route as AdminNovaRouteImport } from './routes/admin/nova'
 import { Route as AdminProjectorRouteImport } from './routes/admin/projector'
 import { Route as AdminRecordsRouteImport } from './routes/admin/records'
 import { Route as AdminReportsRouteImport } from './routes/admin/reports'
@@ -143,6 +144,11 @@ const AdminMaterialsRoute = AdminMaterialsRouteImport.update({
   path: '/materials',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminNovaRoute = AdminNovaRouteImport.update({
+  id: '/nova',
+  path: '/nova',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminProjectorRoute = AdminProjectorRouteImport.update({
   id: '/projector',
   path: '/projector',
@@ -200,6 +206,7 @@ export interface FileRoutesByFullPath {
   '/admin/live': typeof AdminLiveRoute
   '/admin/manage': typeof AdminManageRoute
   '/admin/materials': typeof AdminMaterialsRoute
+  '/admin/nova': typeof AdminNovaRoute
   '/admin/projector': typeof AdminProjectorRoute
   '/admin/records': typeof AdminRecordsRoute
   '/admin/reports': typeof AdminReportsRoute
@@ -229,6 +236,7 @@ export interface FileRoutesByTo {
   '/admin/live': typeof AdminLiveRoute
   '/admin/manage': typeof AdminManageRoute
   '/admin/materials': typeof AdminMaterialsRoute
+  '/admin/nova': typeof AdminNovaRoute
   '/admin/projector': typeof AdminProjectorRoute
   '/admin/records': typeof AdminRecordsRoute
   '/admin/reports': typeof AdminReportsRoute
@@ -260,6 +268,7 @@ export interface FileRoutesById {
   '/admin/live': typeof AdminLiveRoute
   '/admin/manage': typeof AdminManageRoute
   '/admin/materials': typeof AdminMaterialsRoute
+  '/admin/nova': typeof AdminNovaRoute
   '/admin/projector': typeof AdminProjectorRoute
   '/admin/records': typeof AdminRecordsRoute
   '/admin/reports': typeof AdminReportsRoute
@@ -292,6 +301,7 @@ export interface FileRouteTypes {
     | '/admin/live'
     | '/admin/manage'
     | '/admin/materials'
+    | '/admin/nova'
     | '/admin/projector'
     | '/admin/records'
     | '/admin/reports'
@@ -321,6 +331,7 @@ export interface FileRouteTypes {
     | '/admin/live'
     | '/admin/manage'
     | '/admin/materials'
+    | '/admin/nova'
     | '/admin/projector'
     | '/admin/records'
     | '/admin/reports'
@@ -351,6 +362,7 @@ export interface FileRouteTypes {
     | '/admin/live'
     | '/admin/manage'
     | '/admin/materials'
+    | '/admin/nova'
     | '/admin/projector'
     | '/admin/records'
     | '/admin/reports'
@@ -529,6 +541,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMaterialsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/nova': {
+      id: '/admin/nova'
+      path: '/nova'
+      fullPath: '/admin/nova'
+      preLoaderRoute: typeof AdminNovaRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/projector': {
       id: '/admin/projector'
       path: '/projector'
@@ -588,6 +607,7 @@ interface AdminRouteChildren {
   AdminLiveRoute: typeof AdminLiveRoute
   AdminManageRoute: typeof AdminManageRoute
   AdminMaterialsRoute: typeof AdminMaterialsRoute
+  AdminNovaRoute: typeof AdminNovaRoute
   AdminProjectorRoute: typeof AdminProjectorRoute
   AdminRecordsRoute: typeof AdminRecordsRoute
   AdminReportsRoute: typeof AdminReportsRoute
@@ -603,6 +623,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminLiveRoute: AdminLiveRoute,
   AdminManageRoute: AdminManageRoute,
   AdminMaterialsRoute: AdminMaterialsRoute,
+  AdminNovaRoute: AdminNovaRoute,
   AdminProjectorRoute: AdminProjectorRoute,
   AdminRecordsRoute: AdminRecordsRoute,
   AdminReportsRoute: AdminReportsRoute,

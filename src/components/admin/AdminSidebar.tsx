@@ -1,4 +1,4 @@
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, KeyRound, Moon, Settings2, Sun, X } from "lucide-react";
 import {
@@ -7,10 +7,10 @@ import {
 import { countReports } from "@/lib/reports-server";
 import { countFaceHelp } from "@/lib/face-help-server";
 import { supabase } from "@/lib/supabase";
-import { askNova } from "@/lib/admin-theme";
+import { useLecturerProfile } from "@/lib/lecturer-profile";
 import { activeFlags, isLinkValid, type AttendanceLink, type AttendanceRecord } from "@/lib/attendance-store";
 
-type Item = { to: string; label: string; Icon: typeof House; exact?: boolean; count?: number; live?: boolean; main?: boolean };
+type Item = { to: string; label: string; Icon: typeof House | typeof NovaOrb; exact?: boolean; count?: number; live?: boolean; main?: boolean };
 
 /** Records the server flagged that the lecturer hasn't decided on yet. */
 export function needsReview(r: AttendanceRecord): boolean {
@@ -72,8 +72,10 @@ function useMenu(links: AttendanceLink[], records: AttendanceRecord[]): Item[] {
     return () => { alive = false; clearInterval(timer); window.removeEventListener("att:facehelp", fromPage); };
   }, []);
 
+  const ai = useLecturerProfile().ai;
   return [
     { to: "/admin", label: "Summary", Icon: House, exact: true, main: true },
+    { to: "/admin/nova", label: ai, Icon: NovaOrb },
     { to: "/admin/live", label: "Live session", Icon: Antenna, live, main: true },
     { to: "/admin/review", label: "To review", Icon: FlagFill, count: reviewCount, main: true },
     { to: "/admin/records", label: "Records", Icon: DocText },
@@ -196,6 +198,8 @@ function MenuItem({ Icon, label, onClick }: { Icon: typeof House; label: string;
 
 function BottomBar({ items, path, ...a }: Actions & { items: Item[]; path: string }) {
   const [more, setMore] = useState(false);
+  const navigate = useNavigate();
+  const ai = useLecturerProfile().ai;
   useEffect(() => { setMore(false); }, [path]);
   const rest = items.filter((i) => !i.main);
   const restCount = rest.reduce((n, i) => n + (i.count ?? 0), 0);
@@ -209,7 +213,7 @@ function BottomBar({ items, path, ...a }: Actions & { items: Item[]; path: strin
         <>
           <button type="button" aria-label="Close menu" onClick={() => setMore(false)} className="fixed inset-0 z-40 bg-black/35" />
           <div role="menu" aria-label="More pages" className="fixed inset-x-3 bottom-[calc(86px+env(safe-area-inset-bottom))] z-50 grid grid-cols-3 gap-1.5 rounded-[26px] bg-card p-2.5 text-foreground shadow-[0_18px_50px_-12px_rgba(0,0,0,.45)] animate-in fade-in slide-in-from-bottom-3 duration-200">
-            {rest.map((it) => {
+            {rest.filter((it) => it.to !== "/admin/nova").map((it) => {
               const on = isOn(path, it);
               return (
                 <Link key={it.to} to={it.to} role="menuitem" onClick={() => setMore(false)}
@@ -219,7 +223,7 @@ function BottomBar({ items, path, ...a }: Actions & { items: Item[]; path: strin
                 </Link>
               );
             })}
-            <SheetBtn Icon={NovaOrb} label="Ask Nova" onClick={() => { setMore(false); askNova(""); }} />
+            <SheetBtn Icon={NovaOrb} label={`Ask ${ai}`} onClick={() => { setMore(false); navigate({ to: "/admin/nova" }); }} />
             <SheetBtn Icon={a.dark ? Sun : Moon} label={a.dark ? "Light mode" : "Dark mode"} onClick={a.onToggleDark} />
             <SheetBtn Icon={KeyRound} label="Account" onClick={() => { setMore(false); a.onAccount?.(); }} />
             <SheetBtn Icon={Settings2} label="Setup wizard" onClick={() => { setMore(false); a.onSetup(); }} />

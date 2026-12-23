@@ -10,7 +10,9 @@ import { AskAiChat, type AiRow } from "@/components/AskAiChat";
 /** Floating "Ask AI" on every admin page: how-to help, fixes, navigation and record questions. */
 export function AdminAssistant() {
   // Summary shows Nova's notes in a card, with no chat: no floating button there
-  const onSummary = useLocation().pathname.replace(/\/$/, "") === "/admin";
+  // ...and none on the Ask page, which is Nova's own page
+  const here = useLocation().pathname.replace(/\/$/, "");
+  const onSummary = here === "/admin" || here === "/admin/nova";
   const [open, setOpen] = useState(false);
   const aiName = useLecturerProfile().ai;
   // A question sent from a page (Home's Nova bar and its suggestions)
