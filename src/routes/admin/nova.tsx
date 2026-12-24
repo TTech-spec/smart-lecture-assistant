@@ -488,10 +488,10 @@ function NovaPage() {
 
       <div className="flex shrink-0 flex-col items-center gap-4 px-4 pt-2 mb-6 md:mb-10">
         {idle && !listening && (
-          <Chips onPick={(c) => { unlockNovaAudio(); void handle(c); }} live={!!live} className="flex flex-col items-center gap-2 md:flex-row md:flex-wrap md:justify-center" />
+          <Chips onPick={(c) => { setVoiceNote(""); unlockNovaAudio(); void handle(c); }} live={!!live} className="flex flex-col items-center gap-2 md:flex-row md:flex-wrap md:justify-center" />
         )}
         {typing ? (
-          <form onSubmit={(e) => { e.preventDefault(); unlockNovaAudio(); void handle(text); }}
+          <form onSubmit={(e) => { e.preventDefault(); setVoiceNote(""); unlockNovaAudio(); void handle(text); }}
             className="flex h-[52px] w-full max-w-[358px] items-center gap-2.5 rounded-[26px] border border-white/[0.18] bg-white/[0.08] py-1.5 pl-[18px] pr-1.5 md:w-[640px] md:max-w-none">
             <label htmlFor="nova-ask" className="sr-only">Ask {ai}</label>
             <input id="nova-ask" ref={typeRef} type="text" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off"
@@ -1212,9 +1212,10 @@ function GeneralAnswer({ ask, reduce, onPick }: { ask: Ask; reduce: boolean; onP
   const { records, links, tests } = useStore();
   const [res, setRes] = useState<{ answer: string; actions: { path: string; label: string }[] } | "fail" | null>(null);
   const [shown, setShown] = useState<{ view: NovaViewSpec; result: ViewResult } | "none" | null>(null);
+  const [why, setWhy] = useState(""); // the AI's own reason when it couldn't answer (no credit, key rejected…)
   useEffect(() => {
     let off = false;
-    setRes(null); setShown(null);
+    setRes(null); setShown(null); setWhy("");
     const speak = (t: string) => { if (!off && (ask.viaMic || novaVoiceOn())) void speakNova(t); };
     (async () => {
       let token: string | undefined;
@@ -1222,7 +1223,7 @@ function GeneralAnswer({ ask, reduce, onPick }: { ask: Ask; reduce: boolean; onP
         const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
         token = data.session?.access_token;
       } catch { /* handled below */ }
-      if (!token) { if (!off) { setShown("none"); setRes("fail"); speak("I can't work that out yet. Try one of the suggestions."); } return; }
+      if (!token) { if (!off) { setWhy("Your sign-in has run out. Sign out and sign in again, then ask me again."); setShown("none"); setRes("fail"); speak("I can't work that out yet. Try one of the suggestions."); } return; }
 
       const text = (async () => {
         const rows = [...records].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).slice(0, 800).map((r) => ({
@@ -1231,8 +1232,9 @@ function GeneralAnswer({ ask, reduce, onPick }: { ask: Ask; reduce: boolean; onP
           at: r.submittedAt, classCode: r.assignedClassCode || undefined,
         }));
         const r = await askAttendanceAi({ data: { accessToken: token, question: ask.text.slice(0, 800), history: [], records: rows, today: new Date().toDateString(), page: "/admin/nova" } });
+        if (!r.ok && !off) setWhy(r.message);
         return r.ok ? { answer: r.answer, actions: r.actions } : "fail" as const;
-      })().catch(() => "fail" as const);
+      })().catch(() => { if (!off) setWhy("Couldn't reach the AI service. Check your connection and try again."); return "fail" as const; });
 
       const view = (async () => {
         const plan = await planNovaView({ data: { accessToken: token, question: ask.text.slice(0, 500), today: new Date().toDateString() } });
@@ -1251,7 +1253,7 @@ function GeneralAnswer({ ask, reduce, onPick }: { ask: Ask; reduce: boolean; onP
       setShown(v);
       if (v !== "none") { speak(viewSummary(v.view, v.result)); return; }
       const t = await text;
-      if (t === "fail") speak("I can't work that out yet. Try one of the suggestions.");
+      if (t === "fail") speak("I couldn't answer that. The reason is on the screen.");
       else speak(t.answer.slice(0, 600));
     })();
     return () => { off = true; };
@@ -1273,8 +1275,9 @@ function GeneralAnswer({ ask, reduce, onPick }: { ask: Ask; reduce: boolean; onP
       <motion.section {...rise(reduce, 0)} className="flex flex-col gap-3 rounded-[20px] border border-white/[0.14] bg-white/[0.07] p-5">
         <div className="flex items-center gap-3">
           <img src="/nova-orb-green.webp" alt="" className="h-7 w-7 rounded-full" />
-          <p className="text-[16px] font-semibold">I can't work that out yet. Try one of these:</p>
+          <p className="text-[16px] font-semibold">{why ? "I couldn't answer that." : "I can't work that out yet. Try one of these:"}</p>
         </div>
+        {why && <p className="text-[15px] leading-[22px] text-[#ffd60a]">{why}</p>}
         <Chips onPick={onPick} />
       </motion.section>
     );
