@@ -19,6 +19,9 @@ import { friendlyError } from "@/lib/friendly-error";
 import { keywordTask, voiceConfirm, type NovaTask } from "@/lib/nova-task";
 import { surveyAnchor } from "@/lib/geo";
 import { useLiveLink } from "@/routes/admin/index";
+import {
+  AbsentBars, Card, MixDonut, PctBar, Tile, TrendChart, bandColor, bandsOf, fadeUp, C, type ClassPoint,
+} from "@/components/admin/nova-charts";
 
 export const Route = createFileRoute("/admin/nova")({
   head: () => ({ meta: [{ title: "Ask — Attendly" }] }),
@@ -572,113 +575,154 @@ function useCount(to: number, reduce: boolean, delay = 0): number {
   return v;
 }
 
-function Bar({ pct, className, reduce, delay = 0 }: { pct: number; className: string; reduce: boolean; delay?: number }) {
+function classPoints(rep: Report): ClassPoint[] {
+  const size = rep.students.length;
+  const list = [...rep.classes].sort((a, b) => a.at - b.at);
+  const worst = list.reduce<(typeof list)[number] | null>((w, c) => (c.absent > 0 && (!w || c.absent > w.absent) ? c : w), null);
+  return list.map((c) => ({
+    id: c.id, full: day(c.at), absent: c.absent, worst: c.id === worst?.id,
+    short: new Date(c.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }),
+    present: size ? Math.round(((size - c.absent) / size) * 100) : 0,
+  }));
+}
+
+const avgPct = (rep: Report) => (rep.students.length ? Math.round(rep.students.reduce((a, s) => a + s.pct, 0) / rep.students.length) : 0);
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+/** "Up 6 points since 3 Mar", from the first class to the last. */
+function trendCaption(pts: ClassPoint[]): string {
+  if (pts.length < 2) return "One class so far";
+  const d = pts[pts.length - 1].present - pts[0].present;
+  return d === 0 ? `Steady since ${pts[0].short}` : `${d > 0 ? "Up" : "Down"} ${plural(Math.abs(d), "point")} since ${pts[0].short}`;
+}
+
+function TrendCard({ rep, pts, reduce, i, className }: { rep: Report; pts: ClassPoint[]; reduce: boolean; i: number; className: string }) {
   return (
-    <motion.div className={`h-full rounded-full ${className}`} initial={reduce ? false : { width: 0 }} animate={{ width: `${pct}%` }}
-      transition={{ duration: 0.8, ease: [0.2, 0.8, 0.2, 1], delay }} style={reduce ? { width: `${pct}%` } : undefined} />
+    <Card title="Attendance over time" sub="Share of the class present at each class" reduce={reduce} i={i} className={className}>
+      {rep.students.length === 0 ? (
+        <p className="mt-4 text-[15px] text-[#a1a1a6]">No students have checked in yet.</p>
+      ) : pts.length < 2 ? (
+        <div className="mt-6 flex flex-col items-start gap-1">
+          <p className="font-display text-[56px] font-semibold leading-none tabular-nums" style={{ color: bandColor(pts[0]?.present ?? 0) }}>
+            {pts[0]?.present ?? 0}<span className="text-[28px] font-medium text-[#a1a1a6]">%</span>
+          </p>
+          <p className="text-[13px] text-[#a1a1a6]">present on {pts[0] ? pts[0].full : "the only class"}. The line appears after the next class.</p>
+        </div>
+      ) : (
+        <TrendChart data={pts} reduce={reduce} />
+      )}
+    </Card>
+  );
+}
+
+function MixCard({ rep, reduce, i, className }: { rep: Report; reduce: boolean; i: number; className: string }) {
+  return (
+    <Card title="Attendance mix" sub="Students by their attendance" reduce={reduce} i={i} className={className}>
+      {rep.students.length === 0
+        ? <p className="mt-4 text-[15px] text-[#a1a1a6]">No students yet.</p>
+        : <MixDonut bands={bandsOf(rep.students.map((s) => s.pct))} reduce={reduce} />}
+    </Card>
   );
 }
 
 function AbsentCards({ rep, reduce, ai, pdfNote }: { rep: Report; reduce: boolean; ai: string; pdfNote: boolean }) {
   const absent = rep.students.filter((s) => s.missed > 0);
   const three = absent.filter((s) => s.missed >= 3).length;
-  const share = rep.students.length ? Math.round((absent.length / rep.students.length) * 100) : 0;
+  const size = rep.students.length;
+  const share = size ? Math.round((absent.length / size) * 100) : 0;
   const n = useCount(absent.length, reduce, 0);
-  const max = Math.max(1, ...rep.classes.map((c) => c.absent));
-  const worst = [...rep.classes].sort((a, b) => b.absent - a.absent)[0];
+  const pts = classPoints(rep);
+  const worst = pts.find((p) => p.worst);
+  const avg = avgPct(rep);
   const top = absent.slice(0, 8);
   return (
-    <>
-      <div className="grid gap-4 md:grid-cols-2">
-        <motion.section {...rise(reduce, 0)} className="flex flex-col gap-2.5 rounded-[20px] border border-[#34c759]/30 bg-[#0f3d2e] p-[22px] text-white">
-          <p className="text-[14px] font-semibold text-white/75">{rep.course} · {rep.periodLabel}</p>
-          <p className="text-[64px] font-bold leading-none tabular-nums">{n}</p>
-          <p className="text-[17px] leading-snug">
-            student{absent.length === 1 ? "" : "s"} missed at least one class {rep.periodPhrase}.
-            {three > 0 && <> <b>{three}</b> missed three or more.</>}
-          </p>
-          <div className="mt-1.5 h-2 rounded-full bg-white/15"><Bar pct={share} className="bg-[#4ade80]" reduce={reduce} delay={0.2} /></div>
-          <p className="text-[13px] text-white/75">{share}% of the class · {rep.classes.length} class{rep.classes.length === 1 ? "" : "es"} held</p>
-        </motion.section>
-
-        <motion.section {...rise(reduce, 1)} className="min-w-0 rounded-[20px] border border-white/[0.14] bg-white/[0.07] px-[22px] py-5">
-          <h2 className="text-[17px] font-semibold">Absent each class</h2>
-          <p className="text-[13px] text-[#c6c6c6]">
-            {worst && worst.absent > 0 ? `Most missed: ${day(worst.at)}, ${worst.absent} away` : "Everyone came to every class"}
-          </p>
-          <div className="mt-3.5 flex h-[170px] items-end gap-2 overflow-x-auto sm:gap-3" role="img"
-            aria-label={rep.classes.map((c) => `${day(c.at)}: ${c.absent} absent`).join(", ")}>
-            {rep.classes.map((c, i) => (
-              <div key={c.id} className="flex min-w-[28px] flex-1 flex-col items-center gap-1.5">
-                <span className="text-[12px] font-semibold tabular-nums">{c.absent}</span>
-                <motion.div className={`w-full rounded-lg ${c.id === worst?.id && c.absent > 0 ? "bg-[#ff9f0a]" : "bg-[#34c759]"}`}
-                  style={{ height: Math.max(4, (c.absent / max) * 120), transformOrigin: "bottom" }}
-                  initial={reduce ? false : { scaleY: 0 }} animate={{ scaleY: 1 }}
-                  transition={{ duration: 0.8, ease: [0.2, 0.8, 0.2, 1], delay: 0.35 + i * 0.06 }} />
-                <span className="whitespace-nowrap text-[11px] text-[#c6c6c6]">
-                  {new Date(c.at).toLocaleDateString("en-GB", { weekday: "short" })} {new Date(c.at).getDate()}
-                </span>
-              </div>
-            ))}
-          </div>
-        </motion.section>
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-5">
+      <div className="grid grid-cols-2 gap-4 lg:col-span-12 lg:grid-cols-4 lg:gap-5">
+        <Tile label="Missed at least one class" value={n} caption={`${share}% of the class`}
+          spark={pts.map((p) => p.absent)} sparkTone={C.blue} reduce={reduce} i={0} />
+        <Tile label="Missed 3 or more" value={three} tone={three ? C.orange : C.text}
+          caption={three ? `${size ? Math.round((three / size) * 100) : 0}% of the class` : "Nobody so far"} reduce={reduce} i={1} />
+        <Tile label="Average attendance" value={avg} unit="%" tone={bandColor(avg)} caption={trendCaption(pts)}
+          spark={pts.map((p) => p.present)} reduce={reduce} i={2} />
+        <Tile label="Classes held" value={rep.classes.length} caption={`${rep.course} · ${rep.periodLabel}`} reduce={reduce} i={3} />
       </div>
 
-      <motion.section {...rise(reduce, 2)} className="rounded-[20px] border border-white/[0.14] bg-white/[0.07]">
-        <h2 className="px-4 pb-1 pt-4 text-[17px] font-semibold">Missed the most</h2>
+      <TrendCard rep={rep} pts={pts} reduce={reduce} i={4} className="lg:col-span-8" />
+      <MixCard rep={rep} reduce={reduce} i={5} className="lg:col-span-4" />
+
+      <Card title="Absent each class" reduce={reduce} i={6} className="lg:col-span-5"
+        sub={worst ? `Most missed: ${worst.full}, ${worst.absent} away` : "Everyone came to every class"}>
+        <AbsentBars data={pts} reduce={reduce} />
+      </Card>
+
+      <Card title="Missed the most" sub={`${rep.course} · ${rep.periodLabel}`} reduce={reduce} i={7} className="lg:col-span-7">
         {top.length === 0 ? (
-          <p className="px-4 pb-5 pt-1 text-[15px] text-[#c6c6c6]">Nobody missed a class {rep.periodPhrase}.</p>
+          <p className="mt-3 text-[15px] text-[#a1a1a6]">Nobody missed a class {rep.periodPhrase}.</p>
         ) : (
           <>
-            <table className="hidden w-full border-separate border-spacing-0 text-left md:table">
+            <table className="mt-3 hidden w-full table-fixed border-separate border-spacing-0 text-left md:table">
               <thead>
-                <tr className="text-[12px] font-semibold uppercase tracking-[0.4px] text-[#c6c6c6]">
-                  {["Student", "Missed", "Attendance", "Last came"].map((h, i) => (
-                    <th key={h} scope="col" className={`border-b border-white/10 px-4 py-2.5 font-semibold ${["w-[40%]", "w-[20%]", "w-[22%]", "w-[18%]"][i]}`}>{h}</th>
+                <tr className="text-[12px] font-medium text-[#a1a1a6]">
+                  {["Student", "Attendance", "Missed", "Last came"].map((h, i) => (
+                    <th key={h} scope="col" className={`border-b border-white/[0.08] pb-2 font-medium ${["w-[40%] pr-3", "w-[28%] pr-4", "w-[14%]", "w-[18%] text-right"][i]}`}>{h}</th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="text-[15px]">
+              <tbody>
                 {top.map((s, i) => (
-                  <tr key={s.key} className={i < top.length - 1 ? "[&>*]:border-b [&>*]:border-white/10" : ""}>
-                    <th scope="row" className="px-4 py-2.5 font-medium">{s.name}{s.matric && <span className="font-normal text-[#c6c6c6]"> · {s.matric}</span>}</th>
-                    <td className="px-4 py-2.5 font-semibold text-[#ff6961]">{s.missed} of {s.held}</td>
-                    <td className="px-4 py-2.5 tabular-nums">{s.pct}%</td>
-                    <td className="px-4 py-2.5 text-[#c6c6c6]">{lastCameText(s.lastCame)}</td>
+                  <tr key={s.key} className={i < top.length - 1 ? "[&>*]:border-b [&>*]:border-white/[0.08]" : ""}>
+                    <th scope="row" className="py-3 pr-3 font-normal">
+                      <p className="truncate text-[15px] font-medium text-[#f4f4f4]">{s.name}</p>
+                      {s.matric && <p className="truncate text-[13px] text-[#a1a1a6]">{s.matric}</p>}
+                    </th>
+                    <td className="py-3 pr-4">
+                      <div className="flex items-center gap-2.5">
+                        <PctBar pct={s.pct} reduce={reduce} delay={0.3 + i * 0.04} />
+                        <span className="w-9 shrink-0 text-right text-[13px] tabular-nums text-[#f4f4f4]">{s.pct}%</span>
+                      </div>
+                    </td>
+                    <td className="py-3 text-[15px] font-semibold tabular-nums" style={{ color: s.pct < 75 ? C.red : C.orange }}>{s.missed} of {s.held}</td>
+                    <td className="py-3 text-right text-[13px] text-[#a1a1a6]">{lastCameText(s.lastCame)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <ul className="md:hidden">
+            <ul className="mt-2 md:hidden">
               {top.map((s, i) => (
-                <li key={s.key} className={`flex items-center gap-3 px-4 py-3 ${i < top.length - 1 ? "border-b border-white/10" : ""}`}>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[15px] font-medium">{s.name}</p>
-                    <p className="truncate text-[13px] text-[#c6c6c6]">{[s.matric, `${s.pct}%`, `last came ${lastCameText(s.lastCame).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase())}`].filter(Boolean).join(" · ")}</p>
+                <li key={s.key} className={`py-3 ${i < top.length - 1 ? "border-b border-white/[0.08]" : ""}`}>
+                  <div className="flex items-baseline gap-3">
+                    <p className="min-w-0 flex-1 truncate text-[15px] font-medium text-[#f4f4f4]">{s.name}</p>
+                    <span className="shrink-0 text-[15px] font-semibold tabular-nums" style={{ color: s.pct < 75 ? C.red : C.orange }}>{s.missed} of {s.held}</span>
                   </div>
-                  <span className="shrink-0 text-[15px] font-semibold text-[#ff6961]">{s.missed} of {s.held}</span>
+                  <p className="truncate text-[13px] text-[#a1a1a6]">
+                    {[s.matric, `last came ${lastCameText(s.lastCame).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase())}`].filter(Boolean).join(" · ")}
+                  </p>
+                  <div className="mt-2 flex items-center gap-2.5">
+                    <PctBar pct={s.pct} reduce={reduce} delay={0.3 + i * 0.04} />
+                    <span className="w-9 shrink-0 text-right text-[13px] tabular-nums text-[#f4f4f4]">{s.pct}%</span>
+                  </div>
                 </li>
               ))}
             </ul>
-            {absent.length > top.length && <p className="px-4 pb-3 pt-1 text-[13px] text-[#c6c6c6]">And {absent.length - top.length} more in the file.</p>}
+            {absent.length > top.length && <p className="pt-2 text-[13px] text-[#a1a1a6]">And {absent.length - top.length} more in the file.</p>}
           </>
         )}
-      </motion.section>
+      </Card>
 
-      <motion.section {...rise(reduce, 3)} className="flex flex-wrap items-center gap-2.5 rounded-[20px] border border-white/[0.14] bg-white/[0.07] px-[18px] py-4">
+      <motion.section {...fadeUp(reduce, 8)} className="flex flex-wrap items-center gap-3 rounded-[22px] bg-white/[0.06] p-5 ring-1 ring-inset ring-white/[0.08] lg:col-span-12">
         <img src="/nova-orb-green.webp" alt="" className="h-7 w-7 rounded-full" />
-        <span className="min-w-0 flex-[1_1_240px] text-[15px] leading-snug">
+        <span className="min-w-0 flex-[1_1_240px] text-[15px] leading-snug text-[#f4f4f4]">
           {pdfNote ? `${ai} saved your PDF report. Want it again, or as a file for Excel?` : "Want me to draft a reminder for your class, or save this as a file?"}
         </span>
         <FileButtons rep={rep} />
       </motion.section>
-    </>
+    </div>
   );
 }
 
 function FileButtons({ rep }: { rep: Report }) {
   const [pdfBusy, setPdfBusy] = useState(false);
-  const pill = "flex h-10 items-center gap-2 rounded-full bg-white/10 px-4 text-[15px] font-semibold text-[#f4f4f4] hover:bg-white/[0.16] disabled:opacity-60";
+  const pill = "flex h-10 items-center gap-2 rounded-full bg-white/10 px-4 text-[15px] font-semibold text-[#f4f4f4] transition-colors hover:bg-white/[0.16] disabled:opacity-60";
   return (
     <div className="flex flex-wrap gap-2.5">
       <button type="button" className={pill} onClick={() => saveCsv(rep)}><Download className="h-4 w-4" />Save for Excel</button>
@@ -686,7 +730,7 @@ function FileButtons({ rep }: { rep: Report }) {
         onClick={() => { setPdfBusy(true); savePdf(rep).catch(() => toast.error("The PDF couldn't be made. Try again.")).finally(() => setPdfBusy(false)); }}>
         <FileText className="h-4 w-4" />PDF report
       </button>
-      <span className="contents [&>button]:h-10 [&>button]:rounded-full [&>button]:border-0 [&>button]:bg-[#34c759] [&>button]:px-[18px] [&>button]:text-[15px] [&>button]:font-semibold [&>button]:text-[#06140f] [&>button:hover]:bg-[#30b350] [&>button:hover]:text-[#06140f]">
+      <span className="contents [&>button]:h-10 [&>button]:rounded-full [&>button]:border-0 [&>button]:bg-[#30d158] [&>button]:px-[18px] [&>button]:text-[15px] [&>button]:font-semibold [&>button]:text-[#06140f] [&>button:hover]:bg-[#2bc150] [&>button:hover]:text-[#06140f]">
         <NotifyStudents label="Draft reminder" defaultTitle={`${rep.course}: we missed you`}
           defaultBody={`Please come to the next ${rep.course} class. Your attendance counts.`} />
       </span>
@@ -698,9 +742,9 @@ function RiskCards({ rep, reduce }: { rep: Report; reduce: boolean }) {
   const list = atRisk(rep);
   if (rep.classes.length < 3 || list.length === 0) {
     return (
-      <motion.section {...rise(reduce, 0)} className="flex items-center gap-3 rounded-[20px] border border-white/[0.14] bg-white/[0.07] p-5">
+      <motion.section {...fadeUp(reduce, 0)} className="flex items-center gap-3 rounded-[22px] bg-white/[0.06] p-5 ring-1 ring-inset ring-white/[0.08] sm:p-6">
         <img src="/nova-orb-green.webp" alt="" className="h-8 w-8 shrink-0 rounded-full" />
-        <p className="text-[15px] leading-snug">
+        <p className="text-[15px] leading-snug text-[#f4f4f4]">
           {rep.classes.length < 3
             ? `I need at least 3 classes to tell who is at risk. ${rep.course} has had ${rep.classes.length} ${rep.periodPhrase}.`
             : `Good news: nobody is below 75% attendance in ${rep.course} ${rep.periodPhrase}.`}
@@ -708,29 +752,46 @@ function RiskCards({ rep, reduce }: { rep: Report; reduce: boolean }) {
       </motion.section>
     );
   }
+  const pts = classPoints(rep);
+  const avg = avgPct(rep);
+  const half = list.filter((s) => s.pct < 50).length;
+  const size = rep.students.length;
   return (
-    <>
-      <p className="px-1 text-[15px]"><b>{list.length}</b> student{list.length === 1 ? " is" : "s are"} below 75% in {rep.course} · {rep.periodLabel}</p>
-      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-        {list.map((s, k) => (
-          <motion.article key={s.key} {...(reduce ? { initial: false as const } : { initial: { opacity: 0, y: 18, scale: 0.98 }, animate: { opacity: 1, y: 0, scale: 1 }, transition: { duration: 0.5, delay: Math.min(k, 10) * 0.08 } })}
-            className="flex flex-col gap-3 rounded-[20px] border border-white/[0.14] bg-white/[0.07] p-[18px]">
-            <div className="flex items-center gap-3">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/10 text-[13px] font-semibold">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-5">
+      <div className="grid grid-cols-2 gap-4 lg:col-span-12 lg:grid-cols-4 lg:gap-5">
+        <Tile label="Below 75%" value={list.length} tone={C.red} caption={`${size ? Math.round((list.length / size) * 100) : 0}% of the class`} reduce={reduce} i={0} />
+        <Tile label="Below 50%" value={half} tone={half ? C.red : C.text} caption={half ? "Need a word soon" : "Nobody so far"} reduce={reduce} i={1} />
+        <Tile label="Class average" value={avg} unit="%" tone={bandColor(avg)} caption={trendCaption(pts)}
+          spark={pts.map((p) => p.present)} reduce={reduce} i={2} />
+        <Tile label="Classes held" value={rep.classes.length} caption={`${rep.course} · ${rep.periodLabel}`} reduce={reduce} i={3} />
+      </div>
+
+      <Card title={`${list.length} student${list.length === 1 ? " is" : "s are"} below 75%`} sub={`${rep.course} · ${rep.periodLabel} · lowest first`}
+        reduce={reduce} i={4} className="lg:col-span-7">
+        <ol className="mt-2">
+          {list.map((s, k) => (
+            <li key={s.key} className={`flex items-center gap-3 py-3 ${k < list.length - 1 ? "border-b border-white/[0.08]" : ""}`}>
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10 text-[13px] font-semibold text-[#f4f4f4]">
                 {s.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase()}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[16px] font-semibold">{s.name}</p>
-                <p className="truncate text-[13px] text-[#c6c6c6]">{s.matric || "No matric number"}</p>
+                <div className="flex items-baseline gap-3">
+                  <p className="min-w-0 flex-1 truncate text-[15px] font-medium text-[#f4f4f4]">{s.name}</p>
+                  <span className="shrink-0 font-display text-[17px] font-semibold tabular-nums" style={{ color: bandColor(s.pct) }}>{s.pct}%</span>
+                </div>
+                <p className="text-[13px] leading-snug text-[#a1a1a6]">{[s.matric || "No matric number", reason(s)].join(" · ")}</p>
+                <div className="mt-2"><PctBar pct={s.pct} reduce={reduce} delay={0.3 + Math.min(k, 10) * 0.05} /></div>
               </div>
-              <span className="text-[22px] font-bold tabular-nums text-[#ff6961]">{s.pct}%</span>
-            </div>
-            <div className="h-1.5 rounded-full bg-white/10"><Bar pct={s.pct} className="bg-[#ff3b30]" reduce={reduce} delay={0.2 + Math.min(k, 10) * 0.08} /></div>
-            <p className="text-[14px] text-[#e0e0e0]">{reason(s)}</p>
-          </motion.article>
-        ))}
+            </li>
+          ))}
+        </ol>
+      </Card>
+
+      <div className="grid grid-cols-1 content-start gap-4 lg:col-span-5 lg:gap-5">
+        <MixCard rep={rep} reduce={reduce} i={5} className="" />
+        <TrendCard rep={rep} pts={pts} reduce={reduce} i={6} className="" />
       </div>
-    </>
+    </div>
   );
 }
 
@@ -739,20 +800,20 @@ function ExportCard({ rep, reduce }: { rep: Report; reduce: boolean }) {
   useEffect(() => { if (reduce) return; const t = setTimeout(() => setReady(true), 1000); return () => clearTimeout(t); }, [reduce]);
   const absent = rep.students.filter((s) => s.missed > 0).length;
   return (
-    <motion.section {...rise(reduce, 0)} className="flex flex-wrap items-center gap-[18px] rounded-[20px] border border-white/[0.14] bg-white/[0.07] p-5 sm:p-[22px]">
-      <span className="flex h-[76px] w-16 shrink-0 items-end justify-center rounded-xl bg-[#1f3a28] pb-2.5 text-[12px] font-bold text-[#4ade80]">CSV</span>
+    <motion.section {...fadeUp(reduce, 0)} className="flex flex-wrap items-center gap-5 rounded-[22px] bg-white/[0.06] p-5 ring-1 ring-inset ring-white/[0.08] sm:p-6">
+      <span className="flex h-[68px] w-14 shrink-0 items-end justify-center rounded-[14px] bg-[#30d158]/[0.14] pb-2 text-[12px] font-semibold text-[#30d158]">CSV</span>
       <div className="min-w-0 flex-[1_1_240px]">
-        <p className="break-all text-[18px] font-semibold">{fileBase(rep)}.csv</p>
-        <p className="text-[14px] text-[#c6c6c6]">
+        <p className="break-all font-display text-[17px] font-semibold text-[#f4f4f4]">{fileBase(rep)}.csv</p>
+        <p className="mt-0.5 text-[13px] text-[#a1a1a6]">
           {rep.students.length} students · {absent} with absences · {rep.classes.length} class{rep.classes.length === 1 ? "" : "es"} · opens in Excel{ready ? " · ready" : ""}
         </p>
-        <div className="mt-2.5 h-1.5 rounded-full bg-white/10">
-          <motion.div className="h-full rounded-full bg-[#34c759]" initial={reduce ? false : { width: 0 }} animate={{ width: "100%" }}
+        <div className="mt-3 h-1 overflow-hidden rounded-full bg-white/10">
+          <motion.div className="h-full rounded-full bg-[#30d158]" initial={reduce ? false : { width: 0 }} animate={{ width: "100%" }}
             transition={{ duration: 1, ease: "easeInOut" }} style={reduce ? { width: "100%" } : undefined} />
         </div>
       </div>
       <button type="button" disabled={!ready} onClick={() => saveCsv(rep)}
-        className="flex h-11 items-center gap-2 rounded-full bg-[#34c759] px-5 text-[15px] font-semibold text-[#06140f] disabled:opacity-50">
+        className="flex h-11 items-center gap-2 rounded-full bg-[#30d158] px-5 text-[15px] font-semibold text-[#06140f] transition-colors hover:bg-[#2bc150] disabled:opacity-50">
         <Download className="h-4 w-4" />Download
       </button>
     </motion.section>
