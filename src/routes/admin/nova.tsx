@@ -355,6 +355,7 @@ function NovaPage() {
       if (e.error === "language-not-supported" && !plainLang) { plainLang = true; setTimeout(() => listen(), 50); return; }
       if (!e.error || e.error === "aborted") return;
       if (e.error === "no-speech") { setVoiceNote("I didn't hear anything. Tap me and try again."); return; }
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") { void explainBlocked().then(setVoiceNote); return; }
       setVoiceNote(micProblem(e.error));
     };
     r.onend = () => { setListening(false); setInterim(""); setMicReady(false); };
@@ -428,7 +429,7 @@ function NovaPage() {
           </button>
         </div>
         <div className={idle ? "contents" : "min-w-0 flex-1"}>
-        <p role="status" aria-live="polite" className={`${idle ? "mt-6" : ""} text-[12px] font-semibold uppercase tracking-[0.12em] text-[#a7f0ba] md:text-[14px]`}>{status}</p>
+        <p role="status" aria-live="polite" className={`${idle ? "mt-6" : ""} ${voiceNote ? "mx-auto max-w-[360px] text-[15px] font-medium leading-[22px] text-[#ffd60a] md:max-w-[560px] md:text-[16px]" : "text-[12px] font-semibold uppercase tracking-[0.12em] text-[#a7f0ba] md:text-[14px]"}`}>{status}</p>
         <p className={`font-semibold text-[#f4f4f4] ${idle ? `mt-2 max-w-[340px] md:max-w-[820px] ${listening ? "text-[18px] leading-[26px] md:text-[26px] md:leading-[34px]" : "text-[22px] leading-[30px] md:text-[36px] md:leading-[46px]"}` : "mt-0.5 line-clamp-2 text-[16px] leading-[22px] md:text-[20px] md:leading-[28px]"}`}>
           {words ? `\u201c${words}\u201d` : "Tap me and talk. I can answer questions or do things for you."}
         </p>
@@ -1263,6 +1264,27 @@ let plainLang = false; // set once the phone refuses its own English variant
 function micLang() {
   const l = typeof navigator !== "undefined" ? navigator.language : "";
   return !plainLang && /^en(-|$)/i.test(l) ? l : "en-US";
+}
+
+/**
+ * Voice typing said "not allowed". Ask for the mic directly to learn why: the site is blocked in the browser's settings,
+ * the page is open inside another app (WhatsApp, Instagram…) that won't share the mic, or the mic was just allowed now.
+ */
+async function explainBlocked(): Promise<string> {
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+  if (/FBAN|FBAV|Instagram|WhatsApp|Line\/|Snapchat|TikTok|; wv\)/i.test(ua)) {
+    return "This page is open inside another app, which blocks the mic. Tap ⋯ and choose Open in Chrome (or Safari), then try again.";
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach((t) => t.stop());
+    return "Mic allowed. Tap me again and speak.";
+  } catch (err) {
+    const name = (err as { name?: string })?.name ?? "";
+    if (name === "NotFoundError") return micProblem("audio-capture");
+    if (/iPhone|iPad/i.test(ua)) return "The mic is blocked. On iPhone: Settings → Safari → Microphone → Allow (or tap aA in the address bar → Website Settings → Microphone → Allow). Then reload.";
+    return "The mic is blocked for this site. Tap the icon left of the web address → Permissions → Microphone → Allow, then reload.";
+  }
 }
 
 /** Plain words for the browser's speech errors. */
