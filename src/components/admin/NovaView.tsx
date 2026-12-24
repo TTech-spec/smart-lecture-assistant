@@ -67,8 +67,8 @@ export function NovaView({ view, result, caption }: { view: View; result: ViewRe
         ) : result.kind === "groups" ? (
           view.display === "table" || view.display === "list"
             ? <RowsTable columns={["label", "value"]} heads={[label(result.groupBy), view.metric && view.metric !== "count" ? `${view.metric === "avg" ? "Average" : "Total"}${view.metricField ? ` ${label(view.metricField).toLowerCase()}` : ""}` : "Count"]}
-                rows={result.groups.map((g) => ({ label: isDay(g.label) ? shortDate(g.label) : g.label, value: g.value }))} limit={all ? Infinity : SHOWN} />
-            : <GroupChart display={view.display} groups={result.groups} />
+                rows={result.groups.map((g) => ({ label: isDay(g.label) ? shortDate(g.label) : showValue(result.groupBy, g.label), value: g.value }))} limit={all ? Infinity : SHOWN} />
+            : <GroupChart display={view.display} groups={result.groups.map((g) => ({ ...g, label: isDay(g.label) ? g.label : showValue(result.groupBy, g.label) }))} />
         ) : view.display === "list" ? (
           <ul className="divide-y divide-white/[0.08]">
             {result.rows.slice(0, all ? undefined : SHOWN).map((r, i) => {
@@ -142,7 +142,7 @@ function GroupChart({ display, groups }: { display: View["display"]; groups: { l
             </PieChart>
           </ResponsiveContainer>
         </div>
-        <ul className="w-full space-y-1.5">
+        <ul className="w-full max-w-[320px] space-y-1.5">
           {top.map((d, i) => (
             <li key={d.name} className="flex items-center gap-2 text-[14px] text-[#f5f5f7]">
               <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: PIE[i % PIE.length] }} />
@@ -166,12 +166,12 @@ function GroupChart({ display, groups }: { display: View["display"]; groups: { l
             <Line type="monotone" dataKey="value" name="Value" stroke={GREEN} strokeWidth={2.5} dot={data.length <= 31 ? { r: 3, fill: GREEN, stroke: "none" } : false} />
           </LineChart>
         ) : (
-          <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
+          <BarChart data={data} barCategoryGap="22%" margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
             <CartesianGrid vertical={false} stroke="rgba(255,255,255,0.08)" />
             <XAxis dataKey="name" tick={AXIS} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={8} />
             <YAxis tick={AXIS} axisLine={false} tickLine={false} allowDecimals={false} />
             <Tooltip {...TIP} />
-            <Bar dataKey="value" name="Value" fill={GREEN} radius={[6, 6, 0, 0]} maxBarSize={44} />
+            <Bar dataKey="value" name="Value" fill={GREEN} radius={[8, 8, 0, 0]} maxBarSize={72} />
           </BarChart>
         )}
       </ResponsiveContainer>
