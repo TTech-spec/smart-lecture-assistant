@@ -1,11 +1,11 @@
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Check, Download, FileText, Loader2, Send, X } from "lucide-react";
+import { Check, Download, FileText, Loader2, Send, Volume2, VolumeX, X } from "lucide-react";
 import { toast } from "sonner";
 import { useStore } from "@/hooks/use-store";
 import { useLecturerProfile } from "@/lib/lecturer-profile";
-import { speakNova } from "@/lib/nova-voice";
+import { novaVoiceOn, setNovaVoiceOn, speakNova, unlockNovaAudio } from "@/lib/nova-voice";
 import { NotifyStudents } from "@/components/admin/NotifyStudents";
 import {
   addLink, disableLink, generateToken, setTestActive, ANYWHERE_CENTRE, ANYWHERE_RADIUS,
@@ -228,7 +228,7 @@ async function savePdf(rep: Report) {
 type Recognition = {
   lang: string; interimResults: boolean; continuous: boolean;
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null;
-  onend: (() => void) | null; onerror: ((e: { error?: string }) => void) | null;
+  onend: (() => void) | null; onaudiostart?: (() => void) | null; onerror: ((e: { error?: string }) => void) | null;
   start: () => void; stop: () => void;
 };
 function recognitionCtor(): (new () => Recognition) | null {
@@ -250,6 +250,9 @@ function NovaPage() {
   const [listening, setListening] = useState(false);
   // True while Nova's voice is playing (Fish Audio or the device voice)
   const [speaking, setSpeaking] = useState(false);
+  const [micReady, setMicReady] = useState(false); // the mic is really open: safe to speak
+  const [voiceOn, setVoiceOn] = useState(true);
+  useEffect(() => { setVoiceOn(novaVoiceOn()); }, []);
   useEffect(() => {
     const on = (e: Event) => setSpeaking(!!(e as CustomEvent).detail);
     window.addEventListener("nova:speaking", on);
@@ -325,7 +328,9 @@ function NovaPage() {
     if (!Ctor) return;
     if (listening) { try { rec.current?.stop(); } catch { /* ignore */ } return; }
     const r = new Ctor();
-    r.lang = "en-US"; r.interimResults = true; r.continuous = false;
+    r.lang = micLang(); r.interimResults = true; r.continuous = false;
+    setMicReady(false);
+    r.onaudiostart = () => setMicReady(true);
     r.onresult = (e) => {
       const all = Array.from(e.results);
       const said = all.map((x) => x[0]?.transcript ?? "").join(" ").trim();
@@ -333,7 +338,7 @@ function NovaPage() {
       else setInterim(said);
     };
     r.onerror = (e) => { setListening(false); setInterim(""); if (e.error && e.error !== "aborted" && e.error !== "no-speech") toast.error(`Mic error: ${e.error}`); };
-    r.onend = () => { setListening(false); setInterim(""); };
+    r.onend = () => { setListening(false); setInterim(""); setMicReady(false); };
     rec.current = r;
     try { r.start(); setListening(true); } catch { setListening(false); }
   }
@@ -359,6 +364,7 @@ function NovaPage() {
   function tapOrb() {
     if (!canTalk) { setTyping(true); setVoiceNote("Voice isn't available on this browser — type instead"); return; }
     setVoiceNote("");
+    unlockNovaAudio();
     listen();
   }
 
@@ -366,7 +372,7 @@ function NovaPage() {
   useEffect(() => { if (typing) typeRef.current?.focus(); }, [typing]);
 
   const busy = !!job && (!job.task || taskState === "busy");
-  const status = voiceNote || (listening ? "Listening…" : speaking ? "Talking…" : busy ? "Thinking…" : job && taskState === "wait" ? "Say \u201cyes\u201d or tap a button"
+  const status = voiceNote || (listening ? (micReady ? "Listening — speak now" : "Opening the mic…") : speaking ? "Talking…" : busy ? "Thinking…" : job && taskState === "wait" ? "Say \u201cyes\u201d or tap a button"
     : ask || (job && taskState === "done") ? "Done" : "Ready");
   const words = listening ? interim : (job?.text ?? ask?.text ?? "");
   const idle = !ask && !job;
@@ -376,31 +382,41 @@ function NovaPage() {
       style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}>
       <header className="flex shrink-0 items-center justify-between gap-3 px-4 py-4 md:px-8 md:py-6">
         <p className="min-w-0 truncate text-[14px] text-[#c6c6c6]">{ai} · your attendance assistant</p>
+        <div className="flex shrink-0 items-center gap-2">
+        <button type="button" onClick={() => { const on = !voiceOn; setVoiceOn(on); setNovaVoiceOn(on); if (on) unlockNovaAudio(); }}
+          aria-pressed={voiceOn} aria-label={voiceOn ? "Voice on: tap to mute answers" : "Voice off: tap to hear answers"}
+          className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/[0.08] text-[#f4f4f4] hover:bg-white/[0.14]">
+          {voiceOn ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
+        </button>
         <button type="button" onClick={close} aria-label={`Close ${ai}`}
           className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/[0.08] text-[#f4f4f4] hover:bg-white/[0.14]">
           <X className="h-5 w-5" />
         </button>
+        </div>
       </header>
 
-      <div className="flex shrink-0 flex-col items-center px-4 text-center">
-        <div className="relative">
-          <div aria-hidden="true" className={`pointer-events-none absolute left-1/2 top-1/2 -z-10 -translate-x-1/2 -translate-y-1/2 rounded-full ${idle ? "h-[520px] w-[520px] md:h-[900px] md:w-[900px]" : "h-[320px] w-[320px] md:h-[520px] md:w-[520px]"}`}
-            style={{ background: "radial-gradient(circle, rgba(52,199,89,.22), rgba(6,20,15,0) 65%)" }} />
+      {/* Idle: big orb in the middle. With an answer up: a small orb row at the top, and the answer gets the whole screen */}
+      <div className={idle ? "flex shrink-0 flex-col items-center px-4 text-center" : "mx-auto flex w-full max-w-[1280px] shrink-0 items-center gap-4 px-4 text-left md:px-8"}>
+        <div className="relative shrink-0">
+          {idle && <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[520px] w-[520px] -translate-x-1/2 -translate-y-1/2 rounded-full md:h-[900px] md:w-[900px]"
+            style={{ background: "radial-gradient(circle, rgba(52,199,89,.22), rgba(6,20,15,0) 65%)" }} />}
           <button type="button" onClick={tapOrb} aria-label={listening ? "Stop listening" : `Talk to ${ai}`} aria-pressed={listening}
-            className={`relative block rounded-full transition-[width,height] duration-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#a7f0ba] ${idle ? "h-[200px] w-[200px] md:h-[340px] md:w-[340px]" : "h-[112px] w-[112px] md:h-[150px] md:w-[150px]"}`}>
+            className={`relative block rounded-full transition-[width,height] duration-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#a7f0ba] ${idle ? "h-[200px] w-[200px] md:h-[340px] md:w-[340px]" : "h-14 w-14 md:h-16 md:w-16"}`}>
             {/* Light ring: still ball, a light runs around it — slow when listening, quick when thinking, bright when talking */}
             <span aria-hidden="true" className={`nova-light nova-light-soft ${listening ? "is-listening" : speaking ? "is-speaking" : busy ? "is-thinking" : ""}`} />
             <span aria-hidden="true" className={`nova-light ${listening ? "is-listening" : speaking ? "is-speaking" : busy ? "is-thinking" : ""}`} />
-            <img src="/nova-orb-green.webp" alt="" className="relative h-full w-full rounded-full" style={{ boxShadow: "0 0 120px rgba(52,199,89,.45)" }} />
+            <img src="/nova-orb-green.webp" alt="" className="relative h-full w-full rounded-full" style={{ boxShadow: idle ? "0 0 120px rgba(52,199,89,.45)" : "0 0 28px rgba(52,199,89,.45)" }} />
           </button>
         </div>
-        <p role="status" aria-live="polite" className="mt-6 text-[12px] font-semibold uppercase tracking-[0.12em] text-[#a7f0ba] md:text-[14px]">{status}</p>
-        <p className={`mt-2 max-w-[340px] font-semibold text-[#f4f4f4] md:max-w-[820px] ${idle && !listening ? "text-[22px] leading-[30px] md:text-[36px] md:leading-[46px]" : "text-[18px] leading-[26px] md:text-[26px] md:leading-[34px]"}`}>
+        <div className={idle ? "contents" : "min-w-0 flex-1"}>
+        <p role="status" aria-live="polite" className={`${idle ? "mt-6" : ""} text-[12px] font-semibold uppercase tracking-[0.12em] text-[#a7f0ba] md:text-[14px]`}>{status}</p>
+        <p className={`font-semibold text-[#f4f4f4] ${idle ? `mt-2 max-w-[340px] md:max-w-[820px] ${listening ? "text-[18px] leading-[26px] md:text-[26px] md:leading-[34px]" : "text-[22px] leading-[30px] md:text-[36px] md:leading-[46px]"}` : "mt-0.5 line-clamp-2 text-[16px] leading-[22px] md:text-[20px] md:leading-[28px]"}`}>
           {words ? `\u201c${words}\u201d` : "Tap me and talk. I can answer questions or do things for you."}
         </p>
+        </div>
       </div>
 
-      <div className="mx-auto mt-4 min-h-0 w-full max-w-[880px] flex-1 overflow-y-auto px-4 pb-4">
+      <div className={`mx-auto mt-4 min-h-0 w-full flex-1 overflow-y-auto px-4 pb-4 ${idle ? "max-w-[880px]" : "max-w-[1280px] md:px-8"}`}>
         <AnimatePresence mode="wait">
           {job && !ask && (
             <motion.div key={`job-${job.n}-${job.task ? "task" : "plan"}`} initial={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: reduce ? 0 : 0.15 } }}>
@@ -418,10 +434,10 @@ function NovaPage() {
 
       <div className="flex shrink-0 flex-col items-center gap-4 px-4 pt-2 mb-6 md:mb-10">
         {idle && !listening && (
-          <Chips onPick={(c) => void handle(c)} live={!!live} className="flex flex-col items-center gap-2 md:flex-row md:flex-wrap md:justify-center" />
+          <Chips onPick={(c) => { unlockNovaAudio(); void handle(c); }} live={!!live} className="flex flex-col items-center gap-2 md:flex-row md:flex-wrap md:justify-center" />
         )}
         {typing ? (
-          <form onSubmit={(e) => { e.preventDefault(); void handle(text); }}
+          <form onSubmit={(e) => { e.preventDefault(); unlockNovaAudio(); void handle(text); }}
             className="flex h-[52px] w-full max-w-[358px] items-center gap-2.5 rounded-[26px] border border-white/[0.18] bg-white/[0.08] py-1.5 pl-[18px] pr-1.5 md:w-[640px] md:max-w-none">
             <label htmlFor="nova-ask" className="sr-only">Ask {ai}</label>
             <input id="nova-ask" ref={typeRef} type="text" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off"
@@ -474,7 +490,7 @@ function Answer({ ask, report, reduce, ai, onPick }: { ask: Ask; report: Report 
   // Spoken summary, only when the question was spoken
   const spoke = useRef(false);
   useEffect(() => {
-    if (step === 3 && ask.viaMic && ask.intent && !spoke.current) {
+    if (step === 3 && (ask.viaMic || novaVoiceOn()) && ask.intent && !spoke.current) {
       spoke.current = true;
       void speakNova(report && ask.intent ? summary(report, ask.intent) : !ask.intent ? "I can't work that out yet. Try one of the suggestions." : "I don't have any classes for that yet.");
     }
@@ -1097,9 +1113,9 @@ function GeneralAnswer({ ask, reduce, onPick }: { ask: Ask; reduce: boolean; onP
         if (off) return;
         if (!r.ok) { setRes("fail"); return; }
         setRes({ answer: r.answer, actions: r.actions });
-        if (ask.viaMic) void speakNova(r.answer.slice(0, 600));
+        if (ask.viaMic || novaVoiceOn()) void speakNova(r.answer.slice(0, 600));
       } catch {
-        if (!off) { setRes("fail"); if (ask.viaMic) void speakNova("I can't work that out yet. Try one of the suggestions."); }
+        if (!off) { setRes("fail"); if (ask.viaMic || novaVoiceOn()) void speakNova("I can't work that out yet. Try one of the suggestions."); }
       }
     })();
     return () => { off = true; };
@@ -1135,4 +1151,10 @@ function GeneralAnswer({ ask, reduce, onPick }: { ask: Ask; reduce: boolean; onP
       )}
     </motion.section>
   );
+}
+
+/** The phone's own English (en-NG, en-GB…) hears local accents better than a fixed US setting. */
+function micLang() {
+  const l = typeof navigator !== "undefined" ? navigator.language : "";
+  return /^en(-|$)/i.test(l) ? l : "en-US";
 }
