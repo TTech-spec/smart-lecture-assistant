@@ -342,14 +342,21 @@ function NovaPage() {
     const r = new Ctor();
     r.lang = micLang(); r.interimResults = true; r.continuous = false;
     setMicReady(false);
-    r.onaudiostart = () => setMicReady(true);
+    r.onaudiostart = () => { setMicReady(true); setVoiceNote(""); };
     r.onresult = (e) => {
       const all = Array.from(e.results);
       const said = all.map((x) => x[0]?.transcript ?? "").join(" ").trim();
       if (all.length && all.every((x) => x.isFinal)) { setInterim(""); if (said) void handle(said, true); }
       else setInterim(said);
     };
-    r.onerror = (e) => { setListening(false); setInterim(""); if (e.error && e.error !== "aborted" && e.error !== "no-speech") toast.error(`Mic error: ${e.error}`); };
+    r.onerror = (e) => {
+      setListening(false); setInterim(""); setMicReady(false);
+      // The phone's own English (e.g. en-NG) isn't supported everywhere: fall back to US English and try again at once
+      if (e.error === "language-not-supported" && !plainLang) { plainLang = true; setTimeout(() => listen(), 50); return; }
+      if (!e.error || e.error === "aborted") return;
+      if (e.error === "no-speech") { setVoiceNote("I didn't hear anything. Tap me and try again."); return; }
+      setVoiceNote(micProblem(e.error));
+    };
     r.onend = () => { setListening(false); setInterim(""); setMicReady(false); };
     rec.current = r;
     try { r.start(); setListening(true); } catch { setListening(false); }
@@ -1252,7 +1259,17 @@ function GeneralAnswer({ ask, reduce, onPick }: { ask: Ask; reduce: boolean; onP
 }
 
 /** The phone's own English (en-NG, en-GB…) hears local accents better than a fixed US setting. */
+let plainLang = false; // set once the phone refuses its own English variant
 function micLang() {
   const l = typeof navigator !== "undefined" ? navigator.language : "";
-  return /^en(-|$)/i.test(l) ? l : "en-US";
+  return !plainLang && /^en(-|$)/i.test(l) ? l : "en-US";
+}
+
+/** Plain words for the browser's speech errors. */
+function micProblem(code: string): string {
+  if (code === "not-allowed" || code === "service-not-allowed") return "The mic is blocked. Allow the microphone for this site in your browser settings, or type instead.";
+  if (code === "audio-capture") return "No mic found, or another app is using it. Close it and try again, or type instead.";
+  if (code === "network") return "Voice needs internet to work. Check your connection, or type instead.";
+  if (code === "language-not-supported") return "Voice isn't available in this browser's language. Type instead.";
+  return `The mic stopped (${code}). Tap me to try again, or type instead.`;
 }
