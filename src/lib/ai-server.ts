@@ -24,6 +24,31 @@ const openRouterKey = () => env("openrouterai", "OPENROUTERAI", "OPENROUTER_API_
 // Default: OpenRouter's free router (no credit needed; about 50 requests a day, or 1,000 once $10 was ever bought).
 const model = () => env("OPENROUTER_MODEL") || "openrouter/free";
 
+/**
+ * Calls OpenRouter, and tries again (up to 3 times) when the free router hands the question to a model
+ * that is busy or comes back empty. Free models that "think" first get room to finish their answer.
+ */
+async function orFetch(init: RequestInit & { body: string }): Promise<Response> {
+  const body = JSON.parse(init.body) as { model?: string; max_tokens?: number };
+  if (String(body.model ?? "").includes("free")) body.max_tokens = Math.max(body.max_tokens ?? 0, 4000);
+  const asJson = (j: unknown) => new Response(JSON.stringify(j), { status: 200, headers: { "Content-Type": "application/json" } });
+  let last: Response | null = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 500 * attempt));
+    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", { ...init, body: JSON.stringify(body) });
+    if (!res.ok) {
+      if (res.status === 429 || res.status >= 500) { last = res; continue; }
+      return res;
+    }
+    const json = (await res.json().catch(() => null)) as { choices?: { message?: { content?: unknown } }[] } | null;
+    const msg = json?.choices?.[0]?.message;
+    const text = typeof msg?.content === "string" ? msg.content.replace(/<think>[\s\S]*?<\/think>/g, "").trim() : "";
+    if (text && msg) { msg.content = text; return asJson(json); }
+    last = asJson(json);
+  }
+  return last as Response;
+}
+
 /** True only for a signed-in account on the lecturers list. */
 async function isLecturer(accessToken: string): Promise<boolean> {
   const url = env("SUPABASE_URL", "VITE_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL");
@@ -78,7 +103,7 @@ export const askAttendanceAi = createServerFn({ method: "POST" })
     ].join(" ");
 
     try {
-      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      const res = await orFetch({
         method: "POST",
         headers: {
           Authorization: `Bearer ${key}`,
@@ -164,7 +189,7 @@ export const planNovaTask = createServerFn({ method: "POST" })
     ].join("\n");
 
     try {
-      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      const res = await orFetch({
         method: "POST",
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "X-Title": "Attendly" },
         body: JSON.stringify({
@@ -217,7 +242,7 @@ export const planNovaView = createServerFn({ method: "POST" })
     ].join("\n");
 
     try {
-      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      const res = await orFetch({
         method: "POST",
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "X-Title": "Attendly" },
         body: JSON.stringify({
@@ -278,7 +303,7 @@ export const markTheoryAnswer = createServerFn({ method: "POST" })
     ].join("\n\n");
 
     try {
-      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      const res = await orFetch({
         method: "POST",
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "X-Title": "Attendly" },
         body: JSON.stringify({
@@ -307,6 +332,8 @@ export const markTheoryAnswer = createServerFn({ method: "POST" })
  * Backup ears for Nova: turns a short voice clip (16 kHz mono WAV, base64) into text, for phones whose
  * built-in voice typing is off or blocked (e.g. iPhone with Dictation off). Lecturers only.
  */
+const DICTATION = "The free AI can't hear recordings. Turn on your phone's voice typing instead: on iPhone, Settings → General → Keyboard → Enable Dictation. Or type your question.";
+
 export const transcribeNova = createServerFn({ method: "POST" })
   .validator((d: unknown) => z.object({
     accessToken: z.string().min(10),
@@ -317,7 +344,7 @@ export const transcribeNova = createServerFn({ method: "POST" })
     if (!key) return { ok: false, message: "Voice needs the AI to be set up: add your OpenRouter key on Vercel as \"openrouterai\" and redeploy." };
     if (!(await isLecturer(data.accessToken))) return { ok: false, message: "Sign in as a lecturer to use voice." };
     try {
-      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      const res = await orFetch({
         method: "POST",
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "X-Title": "Attendly" },
         body: JSON.stringify({
@@ -331,12 +358,11 @@ export const transcribeNova = createServerFn({ method: "POST" })
       });
       const json = (await res.json().catch(() => null)) as { choices?: { message?: { content?: string } }[]; error?: { message?: string } } | null;
       if (!res.ok) {
-        if (res.status === 402) return { ok: false, message: "Your OpenRouter account is out of credit, so voice can't work. Top it up at openrouter.ai." };
-        if (res.status === 429) return { ok: false, message: "The free AI is busy, or today's free limit is used up. Wait a minute, or type instead." };
         console.error("[nova-ears]", res.status, json?.error?.message);
-        return { ok: false, message: "I couldn't make out the recording. Try again, or type instead." };
+        return { ok: false, message: DICTATION };
       }
       const text = (json?.choices?.[0]?.message?.content ?? "").replace(/^["'\s]+|["'\s]+$/g, "").slice(0, 500);
+      if (!text) return { ok: false, message: DICTATION };
       return { ok: true, text };
     } catch {
       return { ok: false, message: "Couldn't reach the AI service. Check your connection and try again." };
