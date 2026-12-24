@@ -273,13 +273,13 @@ function BottomBar({ items, path, ...a }: Actions & { items: Item[]; path: strin
   const tab = "relative z-[1] flex min-w-0 flex-1 flex-col items-center justify-center gap-[1px] text-[10.5px] font-semibold whitespace-nowrap transition-colors duration-300";
   const on = "text-[#248a3d] dark:text-[#4ade80]";
   const off = "text-[#3a3a3c] dark:text-white/75";
-  const glass = "bg-white/60 dark:bg-[#1c1c1e]/60 backdrop-blur-2xl backdrop-saturate-[1.9] shadow-[0_10px_30px_rgba(0,0,0,.14),inset_0_0_0_.5px_rgba(255,255,255,.9)] ring-[.5px] ring-black/[0.06] dark:shadow-[0_10px_30px_rgba(0,0,0,.5),inset_0_0_0_.5px_rgba(255,255,255,.14)] dark:ring-white/10";
+  const glass = "bg-white/60 dark:bg-white/[0.06] dark:bg-[linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,0)_60%)] backdrop-blur-2xl backdrop-saturate-[1.9] shadow-[0_10px_30px_rgba(0,0,0,.14),inset_0_0_0_.5px_rgba(255,255,255,.9)] ring-[.5px] ring-black/[0.06] dark:shadow-[0_12px_34px_rgba(0,0,0,.55),inset_0_1px_0_rgba(255,255,255,.28),inset_0_0_0_.5px_rgba(255,255,255,.2)] dark:ring-white/[0.14]";
 
   return (
     <div className="lg:hidden">
       {more && (
         <>
-          <button ref={scrim} type="button" aria-label="Close menu" onClick={() => close()} className="fixed inset-0 z-40 bg-black/20 dark:bg-black/40" />
+          <button ref={scrim} type="button" aria-label="Close menu" onClick={() => close()} className="fixed inset-0 z-40 bg-black/20 dark:bg-black/30" />
           <div ref={sheet} role="menu" aria-label="More pages"
             className={`fixed inset-x-3 bottom-[calc(88px+env(safe-area-inset-bottom))] z-50 rounded-[30px] p-3 pt-3.5 text-foreground ${glass}`}>
             <p className="mx-1.5 mb-2.5 text-[13px] font-semibold uppercase tracking-[0.05em] text-[#6e6e73] dark:text-white/55">More</p>
@@ -288,7 +288,7 @@ function BottomBar({ items, path, ...a }: Actions & { items: Item[]; path: strin
                 const here = isOn(path, it);
                 return (
                   <Link key={it.to} to={it.to} role="menuitem" onClick={() => setMore(false)}
-                    className={`more-tile relative flex flex-col items-center gap-1.5 rounded-[20px] px-1.5 pb-3 pt-3.5 text-center text-[12.5px] font-semibold ${here ? "bg-[#34c759]/20 text-[#1d6b31] dark:text-[#4ade80]" : "bg-white/55 dark:bg-white/[0.08]"}`}>
+                    className={`more-tile relative flex flex-col items-center gap-1.5 rounded-[20px] px-1.5 pb-3 pt-3.5 text-center text-[12.5px] font-semibold ${here ? "bg-[#34c759]/20 text-[#1d6b31] dark:text-[#4ade80]" : "bg-white/55 dark:bg-white/[0.09] dark:shadow-[inset_0_0_0_.5px_rgba(255,255,255,.12)]"}`}>
                     <it.Icon className="h-5 w-5 text-[#248a3d] dark:text-[#4ade80]" />{it.label}
                     {it.count ? <span className="absolute right-3 top-2 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#ff3b30] px-1 text-[11px] font-semibold text-white">{it.count > 99 ? "99+" : it.count}</span> : null}
                   </Link>
@@ -348,7 +348,7 @@ function NovaOrb({ className }: { className?: string }) {
 function SheetBtn({ Icon, label, onClick }: { Icon: (p: { className?: string }) => React.ReactNode; label: string; onClick: () => void }) {
   return (
     <button type="button" role="menuitem" onClick={onClick}
-      className="more-tile flex flex-col items-center gap-1.5 rounded-[20px] bg-white/55 px-1.5 pb-3 pt-3.5 text-center text-[12.5px] font-semibold dark:bg-white/[0.08]">
+      className="more-tile flex flex-col items-center gap-1.5 rounded-[20px] bg-white/55 px-1.5 pb-3 pt-3.5 text-center text-[12.5px] font-semibold dark:bg-white/[0.09] dark:shadow-[inset_0_0_0_.5px_rgba(255,255,255,.12)]">
       <Icon className="h-5 w-5 text-[#248a3d] dark:text-[#4ade80]" />{label}
     </button>
   );
