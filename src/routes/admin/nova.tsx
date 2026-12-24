@@ -286,6 +286,9 @@ function NovaPage() {
     // Clear attendance questions and refusals need no AI: answer them straight away
     if (local.kind === "analytics" && (readIntent(t) || readPeriod(t)) && !/\b(start|end|stop|notify|remind|turn|go to|open|take|send|draft|tell|activate)\b/i.test(t)) { setJob(null); run(t, viaMic); return; }
     if (local.kind === "refused" || local.kind === "end_attendance" && /^end check-?in$/i.test(t)) { setText(t); setAsk(null); setJob({ n, text: t, viaMic, task: local }); return; }
+    // A plain question ("how do I…", "what is…") needs no task planning: go straight to the answer (one AI call, not two)
+    if (local.kind === "unknown" && /^(how|what|why|where|when|which|who|can|could|is|are|do|does|should|explain|tell me|help)\b/i.test(t)
+      && !/\b(start|end|stop|notify|remind|turn on|turn off|activate|switch on|switch off)\b/i.test(t)) { setJob(null); run(t, viaMic); return; }
     setText(t);
     setAsk(null);
     setJob({ n, text: t, viaMic, task: null });
@@ -294,11 +297,15 @@ function NovaPage() {
       const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
       const token = data.session?.access_token;
       if (token) {
-        const r = await planNovaTask({ data: {
-          accessToken: token, text: t.slice(0, 500), today: new Date().toDateString(), courses: known.slice(0, 50),
-          tests: testList, live: !!live,
-        } });
-        if (r.ok && r.task.kind !== "unknown") task = r.task;
+        // Never wait more than 5 seconds for the planner: the keyword reading stands in if it's slow
+        const r = await Promise.race([
+          planNovaTask({ data: {
+            accessToken: token, text: t.slice(0, 500), today: new Date().toDateString(), courses: known.slice(0, 50),
+            tests: testList, live: !!live,
+          } }),
+          new Promise<null>((ok) => setTimeout(() => ok(null), 5000)),
+        ]);
+        if (r && r.ok && r.task.kind !== "unknown") task = r.task;
       }
     } catch { /* offline: the keyword reading stands */ }
     if (seq.current !== n) return; // a newer request came in while this one was thinking
@@ -1104,7 +1111,7 @@ function GeneralAnswer({ ask, reduce, onPick }: { ask: Ask; reduce: boolean; onP
         const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
         const token = data.session?.access_token;
         if (!token) throw new Error("no session");
-        const rows = [...records].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).slice(0, 3000).map((r) => ({
+        const rows = [...records].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).slice(0, 800).map((r) => ({
           name: r.fullName, matric: r.matricNumber, dept: r.department, level: r.level, gender: r.gender,
           course: r.courseCode, status: checkStatus(r.customFields, r.linkId).label, distance: r.distanceMeters || undefined,
           at: r.submittedAt, classCode: r.assignedClassCode || undefined,
