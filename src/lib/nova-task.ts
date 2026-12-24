@@ -66,14 +66,46 @@ export function refusedPage(text: string): string {
   return "/admin/records";
 }
 
+/**
+ * A spoken answer to "Shall I?". Only a whole, plain yes runs the task; a clear
+ * no cancels; anything else ("okay", "not sure", "when does it start") is unclear.
+ */
+export function voiceConfirm(t: string): "yes" | "no" | "unclear" {
+  const s = t.trim().toLowerCase().replace(/[.!?,;:\s]+$/, "").replace(/\s+/g, " ");
+  if (/^(yes|yeah|yep|yes please|do it|go ahead|confirm|yes do it|yes go ahead|yes start( it)?|yes end( it)?)$/.test(s)) return "yes";
+  if (/^(no|nope|cancel|stop|don't|do not|wait|hold on)\b/.test(s)) return "no";
+  return "unclear";
+}
+
+const TITLE_SKIP = new Set(["the", "a", "an", "test", "quiz", "my", "for", "now", "please"]);
+const words = (x: string) => x.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !TITLE_SKIP.has(w));
+
+/** The one test whose title holds every word the lecturer named, or null. */
+function matchTest(name: string, tests: { id: string; title: string }[]): string | null {
+  const want = words(name);
+  if (!want.length) return null;
+  const hits = tests.filter((t) => { const have = new Set(words(t.title)); return want.every((w) => have.has(w)); });
+  return hits.length === 1 ? hits[0].id : null;
+}
+
 /** Offline reading of what the lecturer asked, used when the AI isn't available. */
-export function keywordTask(text: string): NovaTask {
+export function keywordTask(text: string, tests: { id: string; title: string }[] = []): NovaTask {
   const s = text.toLowerCase();
   if (/\b(delete|remove|erase|wipe|clear|reset)\b|\bmark\b.*\bpresent\b|\bpassword\b|\b(change|edit)\b.*\brecords?\b/.test(s)) {
     return { kind: "refused", reason: "Deleting things, changing records, marking students present and changing passwords are left to you.", page: refusedPage(s) };
   }
+  if (/\b(send|draft|write|make)\b.*\b(notice|notification|reminder|announcement)s?\b|\b(notify|remind)\b|\btell\s+(?:the\s+|my\s+|all\s+)?students\b/.test(s)) {
+    const body = (text.match(/\bthat\s+(.+)$/i)?.[1] ?? text.match(/\btell\s+(?:the\s+|my\s+|all\s+)?students\s+(.+)$/i)?.[1] ?? "").trim().slice(0, 400);
+    return { kind: "notify", ...(body ? { body } : {}) };
+  }
+  if (/\b(test|quiz)\b/.test(s)) {
+    const on = s.match(/\b(?:activate|turn on|start|open)\s+(.+?)[.!?]*$/);
+    const off = s.match(/\b(?:deactivate|turn off|stop|close|end)\s+(.+?)[.!?]*$/);
+    const id = on ? matchTest(on[1], tests) : off ? matchTest(off[1], tests) : null;
+    if (id) return { kind: on ? "start_test" : "stop_test", testId: id };
+  }
   if (/\b(end|close|stop|finish)\b.*\b(attendance|check-?in|class)\b/.test(s)) return { kind: "end_attendance" };
-  if (/\b(start|create|open|begin|new)\b.*\b(attendance|check-?in|class)\b/.test(s)) {
+  if (/\b(start|create|open|begin|new|take)\b.*\b(attendance|check-?in|class)\b/.test(s)) {
     const course = text.match(/[A-Z]{3}\s?\d{3}/i)?.[0];
     const mins = text.match(/(\d+)\s*(min|minute)/i)?.[1];
     const n = mins ? Number(mins) : undefined;

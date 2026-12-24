@@ -8,14 +8,16 @@ import { useLecturerProfile } from "@/lib/lecturer-profile";
 import { speakNova } from "@/lib/nova-voice";
 import { NotifyStudents } from "@/components/admin/NotifyStudents";
 import {
-  addLink, disableLink, generateToken, isLinkValid, setTestActive, ANYWHERE_CENTRE, ANYWHERE_RADIUS,
+  addLink, disableLink, generateToken, setTestActive, ANYWHERE_CENTRE, ANYWHERE_RADIUS,
   type AttendanceLink, type AttendanceRecord,
 } from "@/lib/attendance-store";
 import { supabase } from "@/lib/supabase";
 import { planNovaTask } from "@/lib/ai-server";
 import { AI_PAGES } from "@/lib/ai-app-guide";
 import { friendlyError } from "@/lib/friendly-error";
-import { keywordTask, type NovaTask } from "@/lib/nova-task";
+import { keywordTask, voiceConfirm, type NovaTask } from "@/lib/nova-task";
+import { surveyAnchor } from "@/lib/geo";
+import { useLiveLink } from "@/routes/admin/index";
 
 export const Route = createFileRoute("/admin/nova")({
   head: () => ({ meta: [{ title: "Ask — Attendly" }] }),
@@ -251,9 +253,8 @@ function NovaPage() {
   const known = useMemo(() => knownCourses(links), [links]);
   const navigate = useNavigate();
   const { tests } = useStore();
-  // The running check-in: the newest active, unexpired attendance link
-  const live = useMemo(() => links.filter((l) => isAttendance(l) && isLinkValid(l))
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0] ?? null, [links]);
+  // The running check-in: the newest active, unexpired attendance link (re-checked every second)
+  const { live } = useLiveLink(links);
   const [job, setJob] = useState<Job | null>(null);
   const seq = useRef(0);
 
@@ -262,9 +263,10 @@ function NovaPage() {
     const t = said.trim();
     if (!t) return;
     const n = ++seq.current;
-    const local = keywordTask(t);
-    // Questions and refusals need no AI: answer them straight away
-    if (local.kind === "analytics" && !/\b(start|end|stop|notify|remind|turn|go to|open)\b/i.test(t)) { setJob(null); run(t, viaMic); return; }
+    const testList = tests.slice(0, 50).map((x) => ({ id: x.id, title: x.title.slice(0, 200) }));
+    const local = keywordTask(t, testList);
+    // Clear attendance questions and refusals need no AI: answer them straight away
+    if (local.kind === "analytics" && (readIntent(t) || readPeriod(t)) && !/\b(start|end|stop|notify|remind|turn|go to|open|take|send|draft|tell|activate)\b/i.test(t)) { setJob(null); run(t, viaMic); return; }
     if (local.kind === "refused" || local.kind === "end_attendance" && /^end check-?in$/i.test(t)) { setText(t); setAsk(null); setJob({ n, text: t, viaMic, task: local }); return; }
     setText(t);
     setAsk(null);
@@ -276,7 +278,7 @@ function NovaPage() {
       if (token) {
         const r = await planNovaTask({ data: {
           accessToken: token, text: t.slice(0, 500), today: new Date().toDateString(), courses: known.slice(0, 50),
-          tests: tests.slice(0, 50).map((x) => ({ id: x.id, title: x.title.slice(0, 200) })), live: !!live,
+          tests: testList, live: !!live,
         } });
         if (r.ok && r.task.kind !== "unknown") task = r.task;
       }
@@ -685,8 +687,9 @@ type Job = { n: number; text: string; viaMic: boolean; task: NovaTask | null };
 type Phase = { s: "confirm" } | { s: "busy" } | { s: "done"; text: string } | { s: "failed"; text: string } | { s: "gps"; text: string };
 
 const pageLabel = (path: string) => AI_PAGES.find((p) => p.path === path)?.label ?? "Records";
-const yesWords = /\b(yes|yeah|yep|do it|go ahead|start|okay|ok|sure|confirm|end it)\b/i;
-const noWords = /\b(no|nope|cancel|stop|don'?t|wait)\b/i;
+// The same location limits as the Links page: a fix rougher than 500 m is refused, rougher than 60 m is warned about
+const ANCHOR_MAX_ACCURACY_M = 60;
+const ANCHOR_USABLE_ACCURACY_M = 500;
 
 /** The same messages as the Links page when a link can't be saved. */
 function linkError(err: unknown): string {
@@ -706,17 +709,6 @@ function linkError(err: unknown): string {
   return msg;
 }
 
-function gpsFix(): Promise<GeolocationPosition> {
-  return new Promise((ok, fail) => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) { fail(new Error("This device can't share its location.")); return; }
-    navigator.geolocation.getCurrentPosition(ok, (e) => fail(new Error(
-      e.code === 1 ? "Location is turned off for this site. Allow location, or let students sign in from anywhere."
-        : e.code === 3 ? "Your location took too long. Move near a window or the door and try again."
-        : "Your location couldn't be found. Try again near a window.")),
-      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 });
-  });
-}
-
 const defaultTitle = (course: string) => `${course || "Class"} — ${new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}`;
 
 function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClose }: {
@@ -724,7 +716,6 @@ function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClos
   known: string[]; links: AttendanceLink[]; reduce: boolean; ai: string; onClose: () => void;
 }) {
   const navigate = useNavigate();
-  const { settings } = useStore();
   const task = job.task;
   const [phase, setPhase] = useState<Phase>({ s: "confirm" });
 
@@ -737,6 +728,14 @@ function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClos
   const [titleEdited, setTitleEdited] = useState(!!said?.title?.trim());
   const [minutes, setMinutes] = useState(String(said?.minutes ?? 15));
   const [where, setWhere] = useState<"here" | "anywhere">(said?.location ?? "here");
+  // How far from the lecturer students may be, like the Links page (150 m unless changed)
+  const [radius, setRadius] = useState("150");
+  // Seconds spent finding the lecturer's location, while it runs
+  const [locSecs, setLocSecs] = useState<number | null>(null);
+  const survey = useRef(0);
+  const tick = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [hint, setHint] = useState("");
+  useEffect(() => () => { survey.current++; if (tick.current) clearInterval(tick.current); }, []);
 
   const test = task && (task.kind === "start_test" || task.kind === "stop_test") ? tests.find((t) => t.id === task.testId) ?? null : null;
   const liveCount = live ? records.filter((r) => r.linkId === live.id).length : 0;
@@ -760,17 +759,40 @@ function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClos
       const mins = Math.round(Number(minutes));
       if (!c) { toast.error("Enter a course code."); return; }
       if (!Number.isFinite(mins) || mins < 5 || mins > 180) { toast.error("Choose between 5 and 180 minutes."); return; }
+      const rad = Math.round(Number(radius));
+      if (loc === "here" && (!Number.isFinite(rad) || rad < 100 || rad > 500)) { toast.error("Choose a distance between 100 and 500 m."); return; }
       setPhase({ s: "busy" });
+      setHint("");
       let place: Partial<AttendanceLink>;
+      let rough = "";
       if (loc === "anywhere") {
         place = { anchorLat: ANYWHERE_CENTRE.lat, anchorLng: ANYWHERE_CENTRE.lng, anchorAccuracy: 0, anchorRadius: ANYWHERE_RADIUS, anchorAt: new Date().toISOString() };
       } else {
+        const mine = ++survey.current;
+        const started = Date.now();
+        setLocSecs(0);
+        tick.current = setInterval(() => setLocSecs(Math.floor((Date.now() - started) / 1000)), 500);
         try {
-          const pos = await gpsFix();
-          place = { anchorLat: pos.coords.latitude, anchorLng: pos.coords.longitude, anchorAccuracy: pos.coords.accuracy, anchorRadius: settings.radiusMeters, anchorAt: new Date().toISOString() };
+          const pos = await surveyAnchor({ minMs: 12_000, maxMs: 25_000 });
+          if (survey.current !== mine) return; // cancelled
+          const acc = pos.accuracy == null ? null : Math.round(pos.accuracy);
+          if (acc == null || acc > ANCHOR_USABLE_ACCURACY_M) {
+            setPhase({ s: "gps", text: acc == null
+              ? "Your location couldn't be measured. Move to a door or window and try again."
+              : `Your location was too rough to use (±${acc} m). Move to a door or window and try again, or set the hall on the Links page.` });
+            return;
+          }
+          if (acc > ANCHOR_MAX_ACCURACY_M) {
+            rough = ` Your location was rough (±${acc} m), so keep the Projector screen open: students whose GPS doesn't match will be asked for the code on it. Next time, stand near a window or outside before starting.`;
+            toast.warning(`Location found, but it's rough (±${acc} m). Keep the Projector screen open: students whose GPS doesn't match will be asked for the code on it.`, { duration: 10000 });
+          }
+          place = { anchorLat: pos.lat, anchorLng: pos.lng, anchorAccuracy: pos.accuracy, anchorRadius: rad, anchorAt: new Date(pos.takenAt).toISOString() };
         } catch (e) {
-          setPhase({ s: "gps", text: e instanceof Error ? e.message : "Your location couldn't be found." });
+          if (survey.current !== mine) return;
+          setPhase({ s: "gps", text: friendlyError(e, "Your location couldn't be found. Try again near a window.") });
           return;
+        } finally {
+          if (survey.current === mine) { if (tick.current) clearInterval(tick.current); setLocSecs(null); }
         }
       }
       const now = new Date();
@@ -791,7 +813,7 @@ function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClos
       try {
         await addLink(link);
         toast.success(`Link "${link.title}" created and saved to database.`);
-        setPhase({ s: "done", text: `${link.title} is open for ${mins} minutes. Taking you to Live session…` });
+        setPhase({ s: "done", text: `${link.title} is open for ${mins} minutes.${rough} Taking you to Live session…` });
       } catch (err) {
         setPhase({ s: "failed", text: linkError(err) });
       }
@@ -814,9 +836,17 @@ function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClos
   // After a check-in starts, go to Live session
   useEffect(() => {
     if (phase.s !== "done" || task?.kind !== "start_attendance") return;
-    const t = setTimeout(() => void navigate({ to: "/admin/live" }), 1500);
+    const t = setTimeout(() => void navigate({ to: "/admin/live" }), /rough/.test(phase.text) ? 6000 : 1500);
     return () => clearTimeout(t);
   }, [phase, task, navigate]);
+
+  /** Stops finding the location and goes back to the card. */
+  function cancelSurvey() {
+    survey.current++;
+    if (tick.current) clearInterval(tick.current);
+    setLocSecs(null);
+    setPhase({ s: "confirm" });
+  }
 
   // Spoken questions get a spoken summary and can be answered "yes" or "no" by voice
   const latest = useRef({ doIt, onClose, canRun });
@@ -834,8 +864,10 @@ function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClos
         r.lang = "en-US"; r.interimResults = false; r.continuous = false;
         r.onresult = (e) => {
           const heard = Array.from(e.results).map((x) => x[0]?.transcript ?? "").join(" ");
-          if (noWords.test(heard)) latest.current.onClose();
-          else if (yesWords.test(heard)) void latest.current.doIt();
+          const said = voiceConfirm(heard);
+          if (said === "no") latest.current.onClose();
+          else if (said === "yes") void latest.current.doIt();
+          else setHint("Tap a button to confirm.");
         };
         r.onerror = () => {}; r.onend = () => {};
         try { r.start(); } catch { /* buttons still work */ }
@@ -908,8 +940,18 @@ function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClos
               </button>
             ))}
           </div>
+          {where === "here" && (
+            <label className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[15px] text-foreground">
+              <span>Students within <span className="font-semibold">{radius || "—"} m</span></span>
+              <input type="number" inputMode="numeric" min={100} max={500} step={10} value={radius} aria-label="Distance from you, in metres"
+                onChange={(e) => setRadius(e.target.value)} className={`${FIELD} w-[110px]`} />
+              <span className="text-[13px] text-muted-foreground">100–500 m</span>
+            </label>
+          )}
         </div>
       )}
+
+      {hint && phase.s === "confirm" && <p role="status" className="text-[15px] font-semibold text-muted-foreground">{hint}</p>}
 
       {phase.s === "gps" && (
         <div className="flex flex-col gap-3 rounded-[16px] bg-[#fff4e5] p-3.5 text-[15px] text-[#8a4b00] dark:bg-[#3a2a12] dark:text-[#ffb340]">
@@ -940,11 +982,11 @@ function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClos
             <button type="button" onClick={() => void doIt()} disabled={phase.s === "busy"}
               className={`flex h-11 items-center gap-2 rounded-full px-5 text-[15px] font-semibold text-white disabled:opacity-60 ${task.kind === "end_attendance" ? "bg-[#ff3b30]" : "bg-[#34c759]"}`}>
               {phase.s === "busy" && <Loader2 className="h-4 w-4 animate-spin" />}
-              {task.kind === "start_attendance" ? (phase.s === "busy" && where === "here" ? "Finding your location…" : "Start check-in")
+              {task.kind === "start_attendance" ? (locSecs !== null ? `Finding your location… ${locSecs} s` : "Start check-in")
                 : task.kind === "end_attendance" ? "End check-in" : task.kind === "start_test" ? "Turn on" : "Turn off"}
             </button>
           )}
-          <button type="button" className={PILL} onClick={onClose}>{runnable ? "Cancel" : "Close"}</button>
+          <button type="button" className={PILL} onClick={locSecs !== null ? cancelSurvey : onClose}>{runnable ? "Cancel" : "Close"}</button>
         </div>
       )}
     </motion.section>
