@@ -301,3 +301,42 @@ export const markTheoryAnswer = createServerFn({ method: "POST" })
       return { ok: false, message: "Couldn't reach the AI service. Try again." };
     }
   });
+
+/**
+ * Backup ears for Nova: turns a short voice clip (16 kHz mono WAV, base64) into text, for phones whose
+ * built-in voice typing is off or blocked (e.g. iPhone with Dictation off). Lecturers only.
+ */
+export const transcribeNova = createServerFn({ method: "POST" })
+  .validator((d: unknown) => z.object({
+    accessToken: z.string().min(10),
+    audio: z.string().min(100).max(1_400_000), // about 30 seconds at 16 kHz
+  }).parse(d))
+  .handler(async ({ data }): Promise<{ ok: true; text: string } | { ok: false; message: string }> => {
+    const key = openRouterKey();
+    if (!key) return { ok: false, message: "Voice needs the AI to be set up: add your OpenRouter key on Vercel as \"openrouterai\" and redeploy." };
+    if (!(await isLecturer(data.accessToken))) return { ok: false, message: "Sign in as a lecturer to use voice." };
+    try {
+      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "X-Title": "Attendly" },
+        body: JSON.stringify({
+          model: env("OPENROUTER_AUDIO_MODEL") || "google/gemini-2.5-flash", max_tokens: 200, temperature: 0,
+          messages: [{ role: "user", content: [
+            { type: "text", text: "Write down exactly what the speaker says, in English (they may have a Nigerian accent; course codes look like CSC 301). Reply with only their words, no quotes or notes. If nobody speaks, reply with nothing." },
+            { type: "input_audio", input_audio: { data: data.audio, format: "wav" } },
+          ] }],
+        }),
+        signal: AbortSignal.timeout(25_000),
+      });
+      const json = (await res.json().catch(() => null)) as { choices?: { message?: { content?: string } }[]; error?: { message?: string } } | null;
+      if (!res.ok) {
+        if (res.status === 402) return { ok: false, message: "Your OpenRouter account is out of credit, so voice can't work. Top it up at openrouter.ai." };
+        console.error("[nova-ears]", res.status, json?.error?.message);
+        return { ok: false, message: "I couldn't make out the recording. Try again, or type instead." };
+      }
+      const text = (json?.choices?.[0]?.message?.content ?? "").replace(/^["'\s]+|["'\s]+$/g, "").slice(0, 500);
+      return { ok: true, text };
+    } catch {
+      return { ok: false, message: "Couldn't reach the AI service. Check your connection and try again." };
+    }
+  });

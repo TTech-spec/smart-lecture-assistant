@@ -12,7 +12,8 @@ import {
   type AttendanceLink, type AttendanceRecord,
 } from "@/lib/attendance-store";
 import { supabase } from "@/lib/supabase";
-import { askAttendanceAi, planNovaTask, planNovaView } from "@/lib/ai-server";
+import { canRecord, startRecording, type Recording } from "@/lib/nova-recorder";
+import { askAttendanceAi, planNovaTask, transcribeNova, planNovaView } from "@/lib/ai-server";
 import { checkinRows, runView, sessionRows, studentRows, testRows, viewSummary, type NovaView as NovaViewSpec, type ViewResult } from "@/lib/nova-view";
 import { NovaView } from "@/components/admin/NovaView";
 import { checkStatus } from "@/components/admin/ui";
@@ -271,7 +272,33 @@ function NovaPage() {
   const [taskState, setTaskState] = useState<TaskState>("idle");
   const router = useRouter();
   const rec = useRef<Recognition | null>(null);
-  useEffect(() => { setCanTalk(!!recognitionCtor()); return () => { try { rec.current?.stop(); } catch { /* ignore */ } }; }, []);
+  const backup = useRef<Recording | null>(null);
+  const [hearing, setHearing] = useState(false); // a recording is being turned into text
+  useEffect(() => { setCanTalk(!!recognitionCtor() || canRecord()); return () => { try { rec.current?.stop(); } catch { /* ignore */ } backup.current?.stop(); }; }, []);
+
+  /** Backup ears: record until the lecturer stops talking, then let the AI write it down. */
+  async function listenBackup() {
+    setVoiceNote(""); setInterim(""); setMicReady(false); setListening(true);
+    let r: Recording;
+    try { r = await startRecording(() => setInterim("…")); }
+    catch { setListening(false); setVoiceNote(await explainBlocked()); return; }
+    backup.current = r;
+    setMicReady(true);
+    const wav = await r.done;
+    backup.current = null; setListening(false); setMicReady(false); setInterim("");
+    if (!wav) { setVoiceNote("I didn't hear anything. Tap me and try again."); return; }
+    setHearing(true);
+    try {
+      const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
+      const token = data.session?.access_token;
+      if (!token) { setVoiceNote("Sign in again to use voice, or type instead."); return; }
+      const t = await transcribeNova({ data: { accessToken: token, audio: wav } });
+      if (!t.ok) { setVoiceNote(t.message); return; }
+      if (!t.text) { setVoiceNote("I didn't catch that. Tap me and try again."); return; }
+      void handle(t.text, true);
+    } catch { setVoiceNote("Couldn't reach the AI service. Check your connection and try again."); }
+    finally { setHearing(false); }
+  }
 
   const known = useMemo(() => knownCourses(links), [links]);
   const navigate = useNavigate();
@@ -355,7 +382,11 @@ function NovaPage() {
       if (e.error === "language-not-supported" && !plainLang) { plainLang = true; setTimeout(() => listen(), 50); return; }
       if (!e.error || e.error === "aborted") return;
       if (e.error === "no-speech") { setVoiceNote("I didn't hear anything. Tap me and try again."); return; }
-      if (e.error === "not-allowed" || e.error === "service-not-allowed") { void explainBlocked().then(setVoiceNote); return; }
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+        // The mic may be fine and only the phone's voice typing is off (iPhone: Dictation): switch to the backup ears
+        void explainBlocked().then((note) => { if (note.startsWith("Mic allowed") && canRecord()) useBackup = true; setVoiceNote(note); });
+        return;
+      }
       setVoiceNote(micProblem(e.error));
     };
     r.onend = () => { setListening(false); setInterim(""); setMicReady(false); };
@@ -383,8 +414,11 @@ function NovaPage() {
 
   function tapOrb() {
     if (!canTalk) { setTyping(true); setVoiceNote("Voice isn't available on this browser — type instead"); return; }
+    if (hearing) return;
+    if (listening && backup.current) { backup.current.stop(); return; }
     setVoiceNote("");
     unlockNovaAudio();
+    if (useBackup || !recognitionCtor()) { void listenBackup(); return; }
     listen();
   }
 
@@ -392,7 +426,7 @@ function NovaPage() {
   useEffect(() => { if (typing) typeRef.current?.focus(); }, [typing]);
 
   const busy = !!job && (!job.task || taskState === "busy");
-  const status = voiceNote || (listening ? (micReady ? "Listening — speak now" : "Opening the mic…") : speaking ? "Talking…" : busy ? "Thinking…" : job && taskState === "wait" ? "Say \u201cyes\u201d or tap a button"
+  const status = voiceNote || (listening ? (micReady ? "Listening — speak now" : "Opening the mic…") : hearing ? "Working out what you said…" : speaking ? "Talking…" : busy ? "Thinking…" : job && taskState === "wait" ? "Say \u201cyes\u201d or tap a button"
     : ask || (job && taskState === "done") ? "Done" : "Ready");
   const words = listening ? interim : (job?.text ?? ask?.text ?? "");
   const idle = !ask && !job;
@@ -423,8 +457,8 @@ function NovaPage() {
           <button type="button" onClick={tapOrb} aria-label={listening ? "Stop listening" : `Talk to ${ai}`} aria-pressed={listening}
             className={`relative block rounded-full transition-[width,height] duration-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#a7f0ba] ${idle ? "h-[200px] w-[200px] md:h-[340px] md:w-[340px]" : "h-14 w-14 md:h-16 md:w-16"}`}>
             {/* Light ring: still ball, a light runs around it — slow when listening, quick when thinking, bright when talking */}
-            <span aria-hidden="true" className={`nova-light nova-light-soft ${listening ? "is-listening" : speaking ? "is-speaking" : busy ? "is-thinking" : ""}`} />
-            <span aria-hidden="true" className={`nova-light ${listening ? "is-listening" : speaking ? "is-speaking" : busy ? "is-thinking" : ""}`} />
+            <span aria-hidden="true" className={`nova-light nova-light-soft ${listening ? "is-listening" : speaking ? "is-speaking" : busy || hearing ? "is-thinking" : ""}`} />
+            <span aria-hidden="true" className={`nova-light ${listening ? "is-listening" : speaking ? "is-speaking" : busy || hearing ? "is-thinking" : ""}`} />
             <img src="/nova-orb-green.webp" alt="" className="relative h-full w-full rounded-full" style={{ boxShadow: idle ? "0 0 120px rgba(52,199,89,.45)" : "0 0 28px rgba(52,199,89,.45)" }} />
           </button>
         </div>
@@ -1260,6 +1294,7 @@ function GeneralAnswer({ ask, reduce, onPick }: { ask: Ask; reduce: boolean; onP
 }
 
 /** The phone's own English (en-NG, en-GB…) hears local accents better than a fixed US setting. */
+let useBackup = false; // the phone's voice typing refused; record and transcribe instead
 let plainLang = false; // set once the phone refuses its own English variant
 function micLang() {
   const l = typeof navigator !== "undefined" ? navigator.language : "";
