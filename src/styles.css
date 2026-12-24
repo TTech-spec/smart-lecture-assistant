@@ -375,8 +375,15 @@ html.admin-ui.dark .border-red-200:not([class*="dark:border-"]) { border-color: 
 @media (prefers-reduced-motion:reduce){.onb *,.onb *::before{animation:none!important}}
 
 /* Nova full-screen orb */
-.nova-breathe{animation:nova-breathe 4s ease-in-out infinite}
-@keyframes nova-breathe{50%{transform:scale(1.04)}}
-.nova-ring{animation:nova-ring 2.4s ease-out infinite}
-@keyframes nova-ring{from{transform:scale(.9);opacity:.6}to{transform:scale(1.35);opacity:0}}
-@media (prefers-reduced-motion:reduce){.nova-breathe,.nova-ring{animation:none}}
+.nova-light{position:absolute;inset:-9%;border-radius:9999px;pointer-events:none;opacity:0;transition:opacity .6s ease;
+  background:conic-gradient(from 0deg,rgba(52,199,89,0),#34c759,#a7f0ba,#5ac8fa,rgba(52,199,89,0) 70%,rgba(52,199,89,0));
+  -webkit-mask:radial-gradient(closest-side,transparent 87%,#000 89%,#000 97%,transparent 99%);mask:radial-gradient(closest-side,transparent 87%,#000 89%,#000 97%,transparent 99%);
+  filter:blur(1px)}
+.nova-light-soft{inset:-15%;filter:blur(14px);-webkit-mask:none;mask:none;
+  background:conic-gradient(from 0deg,rgba(52,199,89,0),rgba(52,199,89,.55),rgba(90,200,250,.45),rgba(52,199,89,0) 70%)}
+.nova-light.is-listening{opacity:.9;animation:nova-spin 3.2s linear infinite}
+.nova-light.is-thinking{opacity:.6;animation:nova-spin 1.4s linear infinite}
+.nova-light.is-speaking{opacity:1;animation:nova-spin 2s linear infinite,nova-glow 1.6s ease-in-out infinite}
+@keyframes nova-spin{to{transform:rotate(360deg)}}
+@keyframes nova-glow{50%{opacity:.55}}
+@media (prefers-reduced-motion:reduce){.nova-light{animation:none!important}}

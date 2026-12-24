@@ -16,7 +16,13 @@ function clean(text: string) {
   return t.length > 1000 ? t.slice(0, 1000).replace(/\s\S*$/, "") + "…" : t;
 }
 
+/** Tells the Nova screen when the voice starts and stops, so its light ring can follow. */
+function tell(on: boolean) {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("nova:speaking", { detail: on }));
+}
+
 export function stopNova() {
+  tell(false);
   current?.pause();
   current = null;
   if (typeof window !== "undefined") window.speechSynthesis?.cancel();
@@ -32,8 +38,9 @@ function deviceVoice(text: string, h: Hooks) {
   window.speechSynthesis.speak(u);
 }
 
-export async function speakNova(text: string, h: Hooks = {}) {
+export async function speakNova(text: string, given: Hooks = {}) {
   stopNova();
+  const h: Hooks = { onStart: () => { tell(true); given.onStart?.(); }, onEnd: () => { tell(false); given.onEnd?.(); } };
   const t = clean(text);
   if (!t) { h.onEnd?.(); return; }
   if (!fishOff && supabase) {

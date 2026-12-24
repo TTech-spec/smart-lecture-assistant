@@ -248,6 +248,13 @@ function NovaPage() {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [canTalk, setCanTalk] = useState(false);
   const [listening, setListening] = useState(false);
+  // True while Nova's voice is playing (Fish Audio or the device voice)
+  const [speaking, setSpeaking] = useState(false);
+  useEffect(() => {
+    const on = (e: Event) => setSpeaking(!!(e as CustomEvent).detail);
+    window.addEventListener("nova:speaking", on);
+    return () => window.removeEventListener("nova:speaking", on);
+  }, []);
   // What the mic is hearing right now, before it's final
   const [interim, setInterim] = useState("");
   const [typing, setTyping] = useState(false);
@@ -359,7 +366,7 @@ function NovaPage() {
   useEffect(() => { if (typing) typeRef.current?.focus(); }, [typing]);
 
   const busy = !!job && (!job.task || taskState === "busy");
-  const status = voiceNote || (listening ? "Listening…" : busy ? "Thinking…" : job && taskState === "wait" ? "Say \u201cyes\u201d or tap a button"
+  const status = voiceNote || (listening ? "Listening…" : speaking ? "Talking…" : busy ? "Thinking…" : job && taskState === "wait" ? "Say \u201cyes\u201d or tap a button"
     : ask || (job && taskState === "done") ? "Done" : "Ready");
   const words = listening ? interim : (job?.text ?? ask?.text ?? "");
   const idle = !ask && !job;
@@ -381,8 +388,10 @@ function NovaPage() {
             style={{ background: "radial-gradient(circle, rgba(52,199,89,.22), rgba(6,20,15,0) 65%)" }} />
           <button type="button" onClick={tapOrb} aria-label={listening ? "Stop listening" : `Talk to ${ai}`} aria-pressed={listening}
             className={`relative block rounded-full transition-[width,height] duration-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#a7f0ba] ${idle ? "h-[200px] w-[200px] md:h-[340px] md:w-[340px]" : "h-[112px] w-[112px] md:h-[150px] md:w-[150px]"}`}>
-            <img src="/nova-orb-green.webp" alt="" className="nova-breathe h-full w-full rounded-full" style={{ boxShadow: "0 0 120px rgba(52,199,89,.45)" }} />
-            {listening && <span aria-hidden="true" className="nova-ring pointer-events-none absolute inset-0 rounded-full border-2 border-[rgba(167,240,186,.7)]" />}
+            {/* Light ring: still ball, a light runs around it — slow when listening, quick when thinking, bright when talking */}
+            <span aria-hidden="true" className={`nova-light nova-light-soft ${listening ? "is-listening" : speaking ? "is-speaking" : busy ? "is-thinking" : ""}`} />
+            <span aria-hidden="true" className={`nova-light ${listening ? "is-listening" : speaking ? "is-speaking" : busy ? "is-thinking" : ""}`} />
+            <img src="/nova-orb-green.webp" alt="" className="relative h-full w-full rounded-full" style={{ boxShadow: "0 0 120px rgba(52,199,89,.45)" }} />
           </button>
         </div>
         <p role="status" aria-live="polite" className="mt-6 text-[12px] font-semibold uppercase tracking-[0.12em] text-[#a7f0ba] md:text-[14px]">{status}</p>
