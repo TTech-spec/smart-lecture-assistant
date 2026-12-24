@@ -8,11 +8,13 @@ import { useLecturerProfile } from "@/lib/lecturer-profile";
 import { novaVoiceOn, setNovaVoiceOn, speakNova, unlockNovaAudio } from "@/lib/nova-voice";
 import { NotifyStudents } from "@/components/admin/NotifyStudents";
 import {
-  addLink, disableLink, generateToken, setTestActive, ANYWHERE_CENTRE, ANYWHERE_RADIUS,
+  addLink, disableLink, fetchStudents, generateToken, setTestActive, ANYWHERE_CENTRE, ANYWHERE_RADIUS,
   type AttendanceLink, type AttendanceRecord,
 } from "@/lib/attendance-store";
 import { supabase } from "@/lib/supabase";
-import { askAttendanceAi, planNovaTask } from "@/lib/ai-server";
+import { askAttendanceAi, planNovaTask, planNovaView } from "@/lib/ai-server";
+import { checkinRows, runView, sessionRows, studentRows, testRows, viewSummary, type NovaView as NovaViewSpec, type ViewResult } from "@/lib/nova-view";
+import { NovaView } from "@/components/admin/NovaView";
 import { checkStatus } from "@/components/admin/ui";
 import { AI_PAGES } from "@/lib/ai-app-guide";
 import { friendlyError } from "@/lib/friendly-error";
@@ -1099,36 +1101,64 @@ function ResultMark({ ok, reduce }: { ok: boolean; reduce: boolean }) {
   );
 }
 
-/** Any other question: the lecturer's AI answers it here (how-to help, records questions). No chat thread. */
+/**
+ * Any other question: Nova plans an answer screen (table, list, chart or number) about the app's data and
+ * runs it on this device, while the lecturer's AI writes a text answer in parallel (how-to help, records questions).
+ */
 function GeneralAnswer({ ask, reduce, onPick }: { ask: Ask; reduce: boolean; onPick: (q: string) => void }) {
-  const { records } = useStore();
+  const { records, links, tests } = useStore();
   const [res, setRes] = useState<{ answer: string; actions: { path: string; label: string }[] } | "fail" | null>(null);
+  const [shown, setShown] = useState<{ view: NovaViewSpec; result: ViewResult } | "none" | null>(null);
   useEffect(() => {
     let off = false;
-    setRes(null);
+    setRes(null); setShown(null);
+    const speak = (t: string) => { if (!off && (ask.viaMic || novaVoiceOn())) void speakNova(t); };
     (async () => {
+      let token: string | undefined;
       try {
         const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
-        const token = data.session?.access_token;
-        if (!token) throw new Error("no session");
+        token = data.session?.access_token;
+      } catch { /* handled below */ }
+      if (!token) { if (!off) { setShown("none"); setRes("fail"); speak("I can't work that out yet. Try one of the suggestions."); } return; }
+
+      const text = (async () => {
         const rows = [...records].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).slice(0, 800).map((r) => ({
           name: r.fullName, matric: r.matricNumber, dept: r.department, level: r.level, gender: r.gender,
           course: r.courseCode, status: checkStatus(r.customFields, r.linkId).label, distance: r.distanceMeters || undefined,
           at: r.submittedAt, classCode: r.assignedClassCode || undefined,
         }));
         const r = await askAttendanceAi({ data: { accessToken: token, question: ask.text.slice(0, 800), history: [], records: rows, today: new Date().toDateString(), page: "/admin/nova" } });
-        if (off) return;
-        if (!r.ok) { setRes("fail"); return; }
-        setRes({ answer: r.answer, actions: r.actions });
-        if (ask.viaMic || novaVoiceOn()) void speakNova(r.answer.slice(0, 600));
-      } catch {
-        if (!off) { setRes("fail"); if (ask.viaMic || novaVoiceOn()) void speakNova("I can't work that out yet. Try one of the suggestions."); }
-      }
+        return r.ok ? { answer: r.answer, actions: r.actions } : "fail" as const;
+      })().catch(() => "fail" as const);
+
+      const view = (async () => {
+        const plan = await planNovaView({ data: { accessToken: token, question: ask.text.slice(0, 500), today: new Date().toDateString() } });
+        if (plan.kind !== "view") return "none" as const;
+        const v = plan.view;
+        const data = v.source === "students" ? studentRows(await fetchStudents())
+          : v.source === "checkins" ? checkinRows(records, (r) => checkStatus(r.customFields, r.linkId).label)
+          : v.source === "sessions" ? sessionRows(links) : testRows(tests);
+        return { view: v, result: runView(v, data) };
+      })().catch(() => "none" as const);
+
+      // Show the screen as soon as it's ready; the text answer becomes its caption when it arrives
+      void text.then((t) => { if (!off) setRes(t); });
+      const v = await view;
+      if (off) return;
+      setShown(v);
+      if (v !== "none") { speak(viewSummary(v.view, v.result)); return; }
+      const t = await text;
+      if (t === "fail") speak("I can't work that out yet. Try one of the suggestions.");
+      else speak(t.answer.slice(0, 600));
     })();
     return () => { off = true; };
   }, [ask.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (res === null) {
+  if (shown && shown !== "none") {
+    const caption = res && res !== "fail" && res.answer.length < 200 ? res.answer : undefined;
+    return <NovaView view={shown.view} result={shown.result} caption={caption} />;
+  }
+  if (shown === null || res === null) {
     return (
       <div className="flex items-center justify-center gap-2 py-6 text-[15px] text-[#c6c6c6]" role="status">
         <Loader2 className="h-4 w-4 animate-spin" /> Thinking…
