@@ -30,12 +30,21 @@ const model = () => env("OPENROUTER_MODEL") || "openrouter/free";
  */
 async function orFetch(init: RequestInit & { body: string }): Promise<Response> {
   const body = JSON.parse(init.body) as { model?: string; max_tokens?: number };
-  if (String(body.model ?? "").includes("free")) body.max_tokens = Math.max(body.max_tokens ?? 0, 4000);
+  if (String(body.model ?? "").includes("free")) body.max_tokens = Math.max(body.max_tokens ?? 0, 2500);
+  const deadline = Date.now() + 50_000; // stay inside the server's 60 s limit
   const asJson = (j: unknown) => new Response(JSON.stringify(j), { status: 200, headers: { "Content-Type": "application/json" } });
   let last: Response | null = null;
   for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt) await new Promise((r) => setTimeout(r, 500 * attempt));
-    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", { ...init, body: JSON.stringify(body) });
+    const left = deadline - Date.now();
+    if (attempt && left < 8_000) break;
+    if (attempt) await new Promise((r) => setTimeout(r, 400));
+    let res: Response;
+    try {
+      res = await fetch("https://openrouter.ai/api/v1/chat/completions", { ...init, body: JSON.stringify(body), signal: AbortSignal.timeout(Math.min(30_000, deadline - Date.now())) });
+    } catch (e) {
+      if (attempt === 2 || deadline - Date.now() < 8_000) throw e;
+      continue; // that model was too slow; the free router picks another
+    }
     if (!res.ok) {
       if (res.status === 429 || res.status >= 500) { last = res; continue; }
       return res;
@@ -46,7 +55,8 @@ async function orFetch(init: RequestInit & { body: string }): Promise<Response> 
     if (text && msg) { msg.content = text; return asJson(json); }
     last = asJson(json);
   }
-  return last as Response;
+  if (!last) throw new Error("timeout");
+  return last;
 }
 
 /** True only for a signed-in account on the lecturers list. */

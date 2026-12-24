@@ -16,6 +16,9 @@ export default defineConfig({
   vite: {
     resolve: { alias: [{ find: /^lucide-react$/, replacement: appleIcons }] },
   },
+  // Vercel: give server calls up to 60 s (the free AI can be slow to answer)
+  // (passed straight through to Nitro; the typed list just doesn't name it)
+  nitro: { vercel: { functions: { maxDuration: 60 } } } as unknown as { preset?: string },
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
