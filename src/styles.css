@@ -373,3 +373,10 @@ html.admin-ui.dark .border-red-200:not([class*="dark:border-"]) { border-color: 
 .onb-cur{display:inline-block;width:2px;height:1.05em;background:#2dd4bf;vertical-align:-3px;margin-left:2px;animation:onb-blink .9s steps(1) infinite}
 @keyframes onb-blink{50%{opacity:0}}
 @media (prefers-reduced-motion:reduce){.onb *,.onb *::before{animation:none!important}}
+
+/* Nova full-screen orb */
+.nova-breathe{animation:nova-breathe 4s ease-in-out infinite}
+@keyframes nova-breathe{50%{transform:scale(1.04)}}
+.nova-ring{animation:nova-ring 2.4s ease-out infinite}
+@keyframes nova-ring{from{transform:scale(.9);opacity:.6}to{transform:scale(1.35);opacity:0}}
+@media (prefers-reduced-motion:reduce){.nova-breathe,.nova-ring{animation:none}}

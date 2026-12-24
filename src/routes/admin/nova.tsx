@@ -1,7 +1,7 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Check, Download, FileText, Loader2, Mic, Send } from "lucide-react";
+import { Check, Download, FileText, Loader2, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import { useStore } from "@/hooks/use-store";
 import { useLecturerProfile } from "@/lib/lecturer-profile";
@@ -226,7 +226,7 @@ async function savePdf(rep: Report) {
 
 type Recognition = {
   lang: string; interimResults: boolean; continuous: boolean;
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null;
   onend: (() => void) | null; onerror: ((e: { error?: string }) => void) | null;
   start: () => void; stop: () => void;
 };
@@ -247,6 +247,13 @@ function NovaPage() {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [canTalk, setCanTalk] = useState(false);
   const [listening, setListening] = useState(false);
+  // What the mic is hearing right now, before it's final
+  const [interim, setInterim] = useState("");
+  const [typing, setTyping] = useState(false);
+  const [voiceNote, setVoiceNote] = useState("");
+  // What the open task card is waiting for, so the status line can say it
+  const [taskState, setTaskState] = useState<TaskState>("idle");
+  const router = useRouter();
   const rec = useRef<Recognition | null>(null);
   useEffect(() => { setCanTalk(!!recognitionCtor()); return () => { try { rec.current?.stop(); } catch { /* ignore */ } }; }, []);
 
@@ -310,74 +317,129 @@ function NovaPage() {
     if (!Ctor) return;
     if (listening) { try { rec.current?.stop(); } catch { /* ignore */ } return; }
     const r = new Ctor();
-    r.lang = "en-US"; r.interimResults = false; r.continuous = false;
+    r.lang = "en-US"; r.interimResults = true; r.continuous = false;
     r.onresult = (e) => {
-      const said = Array.from(e.results).map((x) => x[0]?.transcript ?? "").join(" ").trim();
-      if (said) void handle(said, true);
+      const all = Array.from(e.results);
+      const said = all.map((x) => x[0]?.transcript ?? "").join(" ").trim();
+      if (all.length && all.every((x) => x.isFinal)) { setInterim(""); if (said) void handle(said, true); }
+      else setInterim(said);
     };
-    r.onerror = (e) => { setListening(false); if (e.error && e.error !== "aborted" && e.error !== "no-speech") toast.error(`Mic error: ${e.error}`); };
-    r.onend = () => setListening(false);
+    r.onerror = (e) => { setListening(false); setInterim(""); if (e.error && e.error !== "aborted" && e.error !== "no-speech") toast.error(`Mic error: ${e.error}`); };
+    r.onend = () => { setListening(false); setInterim(""); };
     rec.current = r;
     try { r.start(); setListening(true); } catch { setListening(false); }
   }
 
   const report = useMemo(() => (ask?.intent ? build(links, records, ask.period, ask.course) : null), [ask, links, records]);
 
-  return (
-    <main className="mx-auto flex w-full max-w-[1140px] flex-col gap-[18px] px-4 pb-8 pt-4 sm:px-6 lg:px-8 lg:pt-[18px]">
-      <section className="flex flex-col gap-4 rounded-[26px] bg-card p-5 sm:p-[22px]">
-        <div className="flex items-center gap-4">
-          <img src="/nova-orb-green.webp" alt="" width={64} height={64} className="nova-orb h-14 w-14 shrink-0 rounded-full sm:h-16 sm:w-16" />
-          <div className="min-w-0">
-            <p className="text-[13px] font-semibold text-muted-foreground">{ai}</p>
-            <h1 className="text-[24px] font-bold leading-tight tracking-[-0.4px] sm:text-[28px]">What do you want to know?</h1>
-            <p className="text-[14px] text-muted-foreground">Ask a question or tell me what to do.</p>
-          </div>
-        </div>
-        <form onSubmit={(e) => { e.preventDefault(); void handle(text); }}
-          className="flex min-h-[52px] items-center gap-2.5 rounded-[26px] bg-background py-1.5 pl-[18px] pr-1.5">
-          <label htmlFor="nova-ask" className="sr-only">Ask {ai}</label>
-          <input id="nova-ask" type="text" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off"
-            placeholder={`Ask or tell ${ai} what to do`}
-            className="min-w-0 flex-1 border-0 bg-transparent text-[17px] text-foreground outline-none placeholder:text-muted-foreground" />
-          {canTalk && (
-            <button type="button" onClick={listen} aria-label={listening ? "Stop listening" : "Speak"} aria-pressed={listening}
-              className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${listening ? "bg-[#ff3b30] text-white" : "bg-card text-foreground"}`}>
-              <Mic className="h-[18px] w-[18px]" />
-            </button>
-          )}
-          <button type="submit" aria-label="Ask" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--panel)] text-white">
-            <Send className="h-4 w-4" />
-          </button>
-        </form>
-        <Chips onPick={(c) => void handle(c)} active={ask?.text ?? job?.text} live={!!live} />
-      </section>
+  function close() {
+    if (window.history.length > 1) router.history.back();
+    else void navigate({ to: "/admin" });
+  }
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  // Esc closes the screen, unless a dialog on top of it is open
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector('[role="dialog"]')) return;
+      closeRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
-      <AnimatePresence mode="wait">
-        {job && !ask && (
-          <motion.div key={`job-${job.n}-${job.task ? "task" : "plan"}`} initial={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: reduce ? 0 : 0.15 } }}>
-            <TaskPanel job={job} live={live} records={records} tests={tests} known={known} links={links} reduce={reduce} ai={ai}
-              onClose={() => setJob(null)} />
-          </motion.div>
+  function tapOrb() {
+    if (!canTalk) { setTyping(true); setVoiceNote("Voice isn't available on this browser — type instead"); return; }
+    setVoiceNote("");
+    listen();
+  }
+
+  const typeRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => { if (typing) typeRef.current?.focus(); }, [typing]);
+
+  const busy = !!job && (!job.task || taskState === "busy");
+  const status = voiceNote || (listening ? "Listening…" : busy ? "Thinking…" : job && taskState === "wait" ? "Say \u201cyes\u201d or tap a button"
+    : ask || (job && taskState === "done") ? "Done" : "Ready");
+  const words = listening ? interim : (job?.text ?? ask?.text ?? "");
+  const idle = !ask && !job;
+
+  return (
+    <main aria-label={ai} className="fixed inset-0 z-[60] flex flex-col overflow-hidden bg-[#06140f] text-[#f4f4f4]"
+      style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}>
+      <header className="flex shrink-0 items-center justify-between gap-3 px-4 py-4 md:px-8 md:py-6">
+        <p className="min-w-0 truncate text-[14px] text-[#c6c6c6]">{ai} · your attendance assistant</p>
+        <button type="button" onClick={close} aria-label={`Close ${ai}`}
+          className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/[0.08] text-[#f4f4f4] hover:bg-white/[0.14]">
+          <X className="h-5 w-5" />
+        </button>
+      </header>
+
+      <div className="flex shrink-0 flex-col items-center px-4 text-center">
+        <div className="relative">
+          <div aria-hidden="true" className={`pointer-events-none absolute left-1/2 top-1/2 -z-10 -translate-x-1/2 -translate-y-1/2 rounded-full ${idle ? "h-[520px] w-[520px] md:h-[900px] md:w-[900px]" : "h-[320px] w-[320px] md:h-[520px] md:w-[520px]"}`}
+            style={{ background: "radial-gradient(circle, rgba(52,199,89,.22), rgba(6,20,15,0) 65%)" }} />
+          <button type="button" onClick={tapOrb} aria-label={listening ? "Stop listening" : `Talk to ${ai}`} aria-pressed={listening}
+            className={`relative block rounded-full transition-[width,height] duration-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#a7f0ba] ${idle ? "h-[200px] w-[200px] md:h-[340px] md:w-[340px]" : "h-[112px] w-[112px] md:h-[150px] md:w-[150px]"}`}>
+            <img src="/nova-orb-green.webp" alt="" className="nova-breathe h-full w-full rounded-full" style={{ boxShadow: "0 0 120px rgba(52,199,89,.45)" }} />
+            {listening && <span aria-hidden="true" className="nova-ring pointer-events-none absolute inset-0 rounded-full border-2 border-[rgba(167,240,186,.7)]" />}
+          </button>
+        </div>
+        <p role="status" aria-live="polite" className="mt-6 text-[12px] font-semibold uppercase tracking-[0.12em] text-[#a7f0ba] md:text-[14px]">{status}</p>
+        <p className={`mt-2 max-w-[340px] font-semibold text-[#f4f4f4] md:max-w-[820px] ${idle && !listening ? "text-[22px] leading-[30px] md:text-[36px] md:leading-[46px]" : "text-[18px] leading-[26px] md:text-[26px] md:leading-[34px]"}`}>
+          {words ? `\u201c${words}\u201d` : "Tap me and talk. I can answer questions or do things for you."}
+        </p>
+      </div>
+
+      <div className="mx-auto mt-4 min-h-0 w-full max-w-[880px] flex-1 overflow-y-auto px-4 pb-4">
+        <AnimatePresence mode="wait">
+          {job && !ask && (
+            <motion.div key={`job-${job.n}-${job.task ? "task" : "plan"}`} initial={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: reduce ? 0 : 0.15 } }}>
+              <TaskPanel job={job} live={live} records={records} tests={tests} known={known} links={links} reduce={reduce} ai={ai}
+                onState={setTaskState} onClose={() => setJob(null)} />
+            </motion.div>
+          )}
+          {ask && (
+            <motion.div key={ask.n} initial={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: reduce ? 0 : 0.15 } }}>
+              <Answer ask={ask} report={report} reduce={reduce} ai={ai} onPick={run} />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      <div className="flex shrink-0 flex-col items-center gap-4 px-4 pt-2 mb-6 md:mb-10">
+        {idle && !listening && (
+          <Chips onPick={(c) => void handle(c)} live={!!live} className="flex flex-col items-center gap-2 md:flex-row md:flex-wrap md:justify-center" />
         )}
-        {ask && (
-          <motion.div key={ask.n} initial={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: reduce ? 0 : 0.15 } }}>
-            <Answer ask={ask} report={report} reduce={reduce} ai={ai} onPick={run} />
-          </motion.div>
+        {typing ? (
+          <form onSubmit={(e) => { e.preventDefault(); void handle(text); }}
+            className="flex h-[52px] w-full max-w-[358px] items-center gap-2.5 rounded-[26px] border border-white/[0.18] bg-white/[0.08] py-1.5 pl-[18px] pr-1.5 md:w-[640px] md:max-w-none">
+            <label htmlFor="nova-ask" className="sr-only">Ask {ai}</label>
+            <input id="nova-ask" ref={typeRef} type="text" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off"
+              placeholder="Type a question or a task…"
+              className="min-w-0 flex-1 border-0 bg-transparent text-[16px] text-white outline-none placeholder:text-white/50" />
+            <button type="submit" aria-label="Send" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#34c759] text-[#06140f]">
+              <Send className="h-4 w-4" />
+            </button>
+          </form>
+        ) : (
+          <button type="button" onClick={() => setTyping(true)}
+            className="h-11 rounded-full border border-white/[0.18] px-5 text-[14px] font-semibold text-[#f4f4f4] hover:bg-white/[0.08]">
+            Type instead
+          </button>
         )}
-      </AnimatePresence>
+      </div>
     </main>
   );
 }
 
-function Chips({ onPick, active, live = false }: { onPick: (q: string) => void; active?: string; live?: boolean }) {
+function Chips({ onPick, active, live = false, className = "flex flex-wrap gap-2" }: { onPick: (q: string) => void; active?: string; live?: boolean; className?: string }) {
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className={className}>
       {CHIPS.filter((c) => !c.live || live).map((c) => {
         const on = active === c.q;
         return (
           <button key={c.q} type="button" onClick={() => onPick(c.q)}
-            className={`h-10 rounded-full px-3.5 text-[14px] font-semibold transition-colors sm:h-9 ${on ? "bg-[var(--panel)] text-white" : "border border-border bg-card text-foreground hover:bg-secondary"}`}>
+            className={`rounded-[18px] border px-3.5 py-2 text-[14px] transition-colors ${on ? "border-[#34c759] bg-[#34c759] text-[#06140f]" : "border-white/[0.18] text-[#e0e0e0] hover:bg-white/[0.08]"}`}>
             {c.label}
           </button>
         );
@@ -419,7 +481,7 @@ function Answer({ ask, report, reduce, ai, onPick }: { ask: Ask; report: Report 
 
   if (!ask.intent) {
     return (
-      <motion.section {...rise(reduce, 0)} className="flex flex-col gap-3 rounded-[24px] bg-card p-5">
+      <motion.section {...rise(reduce, 0)} className="flex flex-col gap-3 rounded-[20px] border border-white/[0.14] bg-white/[0.07] p-5">
         <div className="flex items-center gap-3">
           <img src="/nova-orb-green.webp" alt="" className="h-7 w-7 rounded-full" />
           <p className="text-[16px] font-semibold">I can't work that out yet. Try one of these:</p>
@@ -431,13 +493,13 @@ function Answer({ ask, report, reduce, ai, onPick }: { ask: Ask; report: Report 
   if (!report) {
     const r = range(ask.period);
     return (
-      <motion.section {...rise(reduce, 0)} className="flex flex-col items-start gap-3 rounded-[24px] bg-card p-5 sm:flex-row sm:items-center">
+      <motion.section {...rise(reduce, 0)} className="flex flex-col items-start gap-3 rounded-[20px] border border-white/[0.14] bg-white/[0.07] p-5 sm:flex-row sm:items-center">
         <img src="/nova-orb-green.webp" alt="" className="h-10 w-10 shrink-0 rounded-full" />
         <p className="flex-1 text-[15px] leading-snug">
           {ask.course ? `There are no ${ask.course} classes ${r.phrase} yet.` : `There are no classes ${r.phrase} yet.`}{" "}
           Start a check-in from Live session and I'll have something to show you.
         </p>
-        <Link to="/admin/live" className="grid h-10 shrink-0 place-items-center rounded-full bg-foreground px-4 text-[15px] font-semibold text-background">Go to Live session</Link>
+        <Link to="/admin/live" className="grid h-10 shrink-0 place-items-center rounded-full bg-[#34c759] px-4 text-[15px] font-semibold text-[#06140f]">Go to Live session</Link>
       </motion.section>
     );
   }
@@ -452,7 +514,7 @@ function Answer({ ask, report, reduce, ai, onPick }: { ask: Ask; report: Report 
           {intent === "absent" && <AbsentCards rep={report} reduce={reduce} ai={ai} pdfNote={pdfIntent} />}
           {intent === "risk" && <RiskCards rep={report} reduce={reduce} />}
           {intent === "export" && <ExportCard rep={report} reduce={reduce} />}
-          <p className="px-1 text-[12.5px] text-muted-foreground">Based on students who have come at least once to a {report.course} class.</p>
+          <p className="px-1 text-[12.5px] text-[#c6c6c6]">Based on students who have come at least once to a {report.course} class.</p>
         </>
       )}
     </div>
@@ -466,11 +528,11 @@ function Progress({ step, report }: { step: number; report: Report }) {
     "Built your report",
   ];
   return (
-    <div className="flex flex-wrap gap-2 text-[13px] text-muted-foreground" aria-live="polite">
+    <div className="flex flex-wrap gap-2 text-[13px] text-[#c6c6c6]" aria-live="polite">
       {items.map((t, i) => (
         <motion.span key={t} initial={false} animate={{ opacity: step > i ? 1 : 0.35 }}
-          className="flex h-7 items-center gap-1.5 rounded-full bg-card px-3">
-          <Check className={`h-3.5 w-3.5 ${step > i ? "text-[#34c759]" : "text-muted-foreground/50"}`} />{t}
+          className="flex h-7 items-center gap-1.5 rounded-full bg-white/[0.07] px-3">
+          <Check className={`h-3.5 w-3.5 ${step > i ? "text-[#34c759]" : "text-white/40"}`} />{t}
         </motion.span>
       ))}
     </div>
@@ -512,7 +574,7 @@ function AbsentCards({ rep, reduce, ai, pdfNote }: { rep: Report; reduce: boolea
   return (
     <>
       <div className="grid gap-4 md:grid-cols-2">
-        <motion.section {...rise(reduce, 0)} className="flex flex-col gap-2.5 rounded-[24px] bg-[var(--panel)] p-[22px] text-white">
+        <motion.section {...rise(reduce, 0)} className="flex flex-col gap-2.5 rounded-[20px] border border-[#34c759]/30 bg-[#0f3d2e] p-[22px] text-white">
           <p className="text-[14px] font-semibold text-white/75">{rep.course} · {rep.periodLabel}</p>
           <p className="text-[64px] font-bold leading-none tabular-nums">{n}</p>
           <p className="text-[17px] leading-snug">
@@ -523,9 +585,9 @@ function AbsentCards({ rep, reduce, ai, pdfNote }: { rep: Report; reduce: boolea
           <p className="text-[13px] text-white/75">{share}% of the class · {rep.classes.length} class{rep.classes.length === 1 ? "" : "es"} held</p>
         </motion.section>
 
-        <motion.section {...rise(reduce, 1)} className="min-w-0 rounded-[24px] bg-card px-[22px] py-5">
+        <motion.section {...rise(reduce, 1)} className="min-w-0 rounded-[20px] border border-white/[0.14] bg-white/[0.07] px-[22px] py-5">
           <h2 className="text-[17px] font-semibold">Absent each class</h2>
-          <p className="text-[13px] text-muted-foreground">
+          <p className="text-[13px] text-[#c6c6c6]">
             {worst && worst.absent > 0 ? `Most missed: ${day(worst.at)}, ${worst.absent} away` : "Everyone came to every class"}
           </p>
           <div className="mt-3.5 flex h-[170px] items-end gap-2 overflow-x-auto sm:gap-3" role="img"
@@ -533,11 +595,11 @@ function AbsentCards({ rep, reduce, ai, pdfNote }: { rep: Report; reduce: boolea
             {rep.classes.map((c, i) => (
               <div key={c.id} className="flex min-w-[28px] flex-1 flex-col items-center gap-1.5">
                 <span className="text-[12px] font-semibold tabular-nums">{c.absent}</span>
-                <motion.div className={`w-full rounded-lg ${c.id === worst?.id && c.absent > 0 ? "bg-[#ff9f0a]" : "bg-[#d1d1d6] dark:bg-[#48484a]"}`}
+                <motion.div className={`w-full rounded-lg ${c.id === worst?.id && c.absent > 0 ? "bg-[#ff9f0a]" : "bg-[#34c759]"}`}
                   style={{ height: Math.max(4, (c.absent / max) * 120), transformOrigin: "bottom" }}
                   initial={reduce ? false : { scaleY: 0 }} animate={{ scaleY: 1 }}
                   transition={{ duration: 0.8, ease: [0.2, 0.8, 0.2, 1], delay: 0.35 + i * 0.06 }} />
-                <span className="whitespace-nowrap text-[11px] text-muted-foreground">
+                <span className="whitespace-nowrap text-[11px] text-[#c6c6c6]">
                   {new Date(c.at).toLocaleDateString("en-GB", { weekday: "short" })} {new Date(c.at).getDate()}
                 </span>
               </div>
@@ -546,48 +608,48 @@ function AbsentCards({ rep, reduce, ai, pdfNote }: { rep: Report; reduce: boolea
         </motion.section>
       </div>
 
-      <motion.section {...rise(reduce, 2)} className="rounded-[24px] bg-card">
+      <motion.section {...rise(reduce, 2)} className="rounded-[20px] border border-white/[0.14] bg-white/[0.07]">
         <h2 className="px-4 pb-1 pt-4 text-[17px] font-semibold">Missed the most</h2>
         {top.length === 0 ? (
-          <p className="px-4 pb-5 pt-1 text-[15px] text-muted-foreground">Nobody missed a class {rep.periodPhrase}.</p>
+          <p className="px-4 pb-5 pt-1 text-[15px] text-[#c6c6c6]">Nobody missed a class {rep.periodPhrase}.</p>
         ) : (
           <>
             <table className="hidden w-full border-separate border-spacing-0 text-left md:table">
               <thead>
-                <tr className="text-[12px] font-semibold uppercase tracking-[0.4px] text-muted-foreground">
+                <tr className="text-[12px] font-semibold uppercase tracking-[0.4px] text-[#c6c6c6]">
                   {["Student", "Missed", "Attendance", "Last came"].map((h, i) => (
-                    <th key={h} scope="col" className={`border-b border-border px-4 py-2.5 font-semibold ${["w-[40%]", "w-[20%]", "w-[22%]", "w-[18%]"][i]}`}>{h}</th>
+                    <th key={h} scope="col" className={`border-b border-white/10 px-4 py-2.5 font-semibold ${["w-[40%]", "w-[20%]", "w-[22%]", "w-[18%]"][i]}`}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody className="text-[15px]">
                 {top.map((s, i) => (
-                  <tr key={s.key} className={i < top.length - 1 ? "[&>*]:border-b [&>*]:border-border" : ""}>
-                    <th scope="row" className="px-4 py-2.5 font-medium">{s.name}{s.matric && <span className="font-normal text-muted-foreground"> · {s.matric}</span>}</th>
-                    <td className="px-4 py-2.5 font-semibold text-[#d70015] dark:text-[#ff6961]">{s.missed} of {s.held}</td>
+                  <tr key={s.key} className={i < top.length - 1 ? "[&>*]:border-b [&>*]:border-white/10" : ""}>
+                    <th scope="row" className="px-4 py-2.5 font-medium">{s.name}{s.matric && <span className="font-normal text-[#c6c6c6]"> · {s.matric}</span>}</th>
+                    <td className="px-4 py-2.5 font-semibold text-[#ff6961]">{s.missed} of {s.held}</td>
                     <td className="px-4 py-2.5 tabular-nums">{s.pct}%</td>
-                    <td className="px-4 py-2.5 text-muted-foreground">{lastCameText(s.lastCame)}</td>
+                    <td className="px-4 py-2.5 text-[#c6c6c6]">{lastCameText(s.lastCame)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
             <ul className="md:hidden">
               {top.map((s, i) => (
-                <li key={s.key} className={`flex items-center gap-3 px-4 py-3 ${i < top.length - 1 ? "border-b border-border" : ""}`}>
+                <li key={s.key} className={`flex items-center gap-3 px-4 py-3 ${i < top.length - 1 ? "border-b border-white/10" : ""}`}>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[15px] font-medium">{s.name}</p>
-                    <p className="truncate text-[13px] text-muted-foreground">{[s.matric, `${s.pct}%`, `last came ${lastCameText(s.lastCame).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase())}`].filter(Boolean).join(" · ")}</p>
+                    <p className="truncate text-[13px] text-[#c6c6c6]">{[s.matric, `${s.pct}%`, `last came ${lastCameText(s.lastCame).replace(/^(Today|Yesterday)$/, (w) => w.toLowerCase())}`].filter(Boolean).join(" · ")}</p>
                   </div>
-                  <span className="shrink-0 text-[15px] font-semibold text-[#d70015] dark:text-[#ff6961]">{s.missed} of {s.held}</span>
+                  <span className="shrink-0 text-[15px] font-semibold text-[#ff6961]">{s.missed} of {s.held}</span>
                 </li>
               ))}
             </ul>
-            {absent.length > top.length && <p className="px-4 pb-3 pt-1 text-[13px] text-muted-foreground">And {absent.length - top.length} more in the file.</p>}
+            {absent.length > top.length && <p className="px-4 pb-3 pt-1 text-[13px] text-[#c6c6c6]">And {absent.length - top.length} more in the file.</p>}
           </>
         )}
       </motion.section>
 
-      <motion.section {...rise(reduce, 3)} className="flex flex-wrap items-center gap-2.5 rounded-[24px] bg-card px-[18px] py-4">
+      <motion.section {...rise(reduce, 3)} className="flex flex-wrap items-center gap-2.5 rounded-[20px] border border-white/[0.14] bg-white/[0.07] px-[18px] py-4">
         <img src="/nova-orb-green.webp" alt="" className="h-7 w-7 rounded-full" />
         <span className="min-w-0 flex-[1_1_240px] text-[15px] leading-snug">
           {pdfNote ? `${ai} saved your PDF report. Want it again, or as a file for Excel?` : "Want me to draft a reminder for your class, or save this as a file?"}
@@ -600,7 +662,7 @@ function AbsentCards({ rep, reduce, ai, pdfNote }: { rep: Report; reduce: boolea
 
 function FileButtons({ rep }: { rep: Report }) {
   const [pdfBusy, setPdfBusy] = useState(false);
-  const pill = "flex h-10 items-center gap-2 rounded-full bg-secondary px-4 text-[15px] font-semibold text-foreground hover:bg-secondary/80 disabled:opacity-60";
+  const pill = "flex h-10 items-center gap-2 rounded-full bg-white/10 px-4 text-[15px] font-semibold text-[#f4f4f4] hover:bg-white/[0.16] disabled:opacity-60";
   return (
     <div className="flex flex-wrap gap-2.5">
       <button type="button" className={pill} onClick={() => saveCsv(rep)}><Download className="h-4 w-4" />Save for Excel</button>
@@ -608,7 +670,7 @@ function FileButtons({ rep }: { rep: Report }) {
         onClick={() => { setPdfBusy(true); savePdf(rep).catch(() => toast.error("The PDF couldn't be made. Try again.")).finally(() => setPdfBusy(false)); }}>
         <FileText className="h-4 w-4" />PDF report
       </button>
-      <span className="contents [&>button]:h-10 [&>button]:rounded-full [&>button]:border-0 [&>button]:bg-foreground [&>button]:px-[18px] [&>button]:text-[15px] [&>button]:font-semibold [&>button]:text-background [&>button:hover]:bg-foreground/90 [&>button:hover]:text-background">
+      <span className="contents [&>button]:h-10 [&>button]:rounded-full [&>button]:border-0 [&>button]:bg-[#34c759] [&>button]:px-[18px] [&>button]:text-[15px] [&>button]:font-semibold [&>button]:text-[#06140f] [&>button:hover]:bg-[#30b350] [&>button:hover]:text-[#06140f]">
         <NotifyStudents label="Draft reminder" defaultTitle={`${rep.course}: we missed you`}
           defaultBody={`Please come to the next ${rep.course} class. Your attendance counts.`} />
       </span>
@@ -620,7 +682,7 @@ function RiskCards({ rep, reduce }: { rep: Report; reduce: boolean }) {
   const list = atRisk(rep);
   if (rep.classes.length < 3 || list.length === 0) {
     return (
-      <motion.section {...rise(reduce, 0)} className="flex items-center gap-3 rounded-[24px] bg-card p-5">
+      <motion.section {...rise(reduce, 0)} className="flex items-center gap-3 rounded-[20px] border border-white/[0.14] bg-white/[0.07] p-5">
         <img src="/nova-orb-green.webp" alt="" className="h-8 w-8 shrink-0 rounded-full" />
         <p className="text-[15px] leading-snug">
           {rep.classes.length < 3
@@ -636,19 +698,19 @@ function RiskCards({ rep, reduce }: { rep: Report; reduce: boolean }) {
       <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
         {list.map((s, k) => (
           <motion.article key={s.key} {...(reduce ? { initial: false as const } : { initial: { opacity: 0, y: 18, scale: 0.98 }, animate: { opacity: 1, y: 0, scale: 1 }, transition: { duration: 0.5, delay: Math.min(k, 10) * 0.08 } })}
-            className="flex flex-col gap-3 rounded-[22px] bg-card p-[18px]">
+            className="flex flex-col gap-3 rounded-[20px] border border-white/[0.14] bg-white/[0.07] p-[18px]">
             <div className="flex items-center gap-3">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-secondary text-[13px] font-semibold">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/10 text-[13px] font-semibold">
                 {s.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase()}
               </span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[16px] font-semibold">{s.name}</p>
-                <p className="truncate text-[13px] text-muted-foreground">{s.matric || "No matric number"}</p>
+                <p className="truncate text-[13px] text-[#c6c6c6]">{s.matric || "No matric number"}</p>
               </div>
-              <span className="text-[22px] font-bold tabular-nums text-[#d70015] dark:text-[#ff6961]">{s.pct}%</span>
+              <span className="text-[22px] font-bold tabular-nums text-[#ff6961]">{s.pct}%</span>
             </div>
-            <div className="h-1.5 rounded-full bg-secondary"><Bar pct={s.pct} className="bg-[#ff3b30]" reduce={reduce} delay={0.2 + Math.min(k, 10) * 0.08} /></div>
-            <p className="text-[14px] text-foreground/80">{reason(s)}</p>
+            <div className="h-1.5 rounded-full bg-white/10"><Bar pct={s.pct} className="bg-[#ff3b30]" reduce={reduce} delay={0.2 + Math.min(k, 10) * 0.08} /></div>
+            <p className="text-[14px] text-[#e0e0e0]">{reason(s)}</p>
           </motion.article>
         ))}
       </div>
@@ -661,20 +723,20 @@ function ExportCard({ rep, reduce }: { rep: Report; reduce: boolean }) {
   useEffect(() => { if (reduce) return; const t = setTimeout(() => setReady(true), 1000); return () => clearTimeout(t); }, [reduce]);
   const absent = rep.students.filter((s) => s.missed > 0).length;
   return (
-    <motion.section {...rise(reduce, 0)} className="flex flex-wrap items-center gap-[18px] rounded-[24px] bg-card p-5 sm:p-[22px]">
-      <span className="flex h-[76px] w-16 shrink-0 items-end justify-center rounded-xl bg-[#e8f8ec] pb-2.5 text-[12px] font-bold text-[#1a7f37] dark:bg-[#1f3a28] dark:text-[#4ade80]">CSV</span>
+    <motion.section {...rise(reduce, 0)} className="flex flex-wrap items-center gap-[18px] rounded-[20px] border border-white/[0.14] bg-white/[0.07] p-5 sm:p-[22px]">
+      <span className="flex h-[76px] w-16 shrink-0 items-end justify-center rounded-xl bg-[#1f3a28] pb-2.5 text-[12px] font-bold text-[#4ade80]">CSV</span>
       <div className="min-w-0 flex-[1_1_240px]">
         <p className="break-all text-[18px] font-semibold">{fileBase(rep)}.csv</p>
-        <p className="text-[14px] text-muted-foreground">
+        <p className="text-[14px] text-[#c6c6c6]">
           {rep.students.length} students · {absent} with absences · {rep.classes.length} class{rep.classes.length === 1 ? "" : "es"} · opens in Excel{ready ? " · ready" : ""}
         </p>
-        <div className="mt-2.5 h-1.5 rounded-full bg-secondary">
+        <div className="mt-2.5 h-1.5 rounded-full bg-white/10">
           <motion.div className="h-full rounded-full bg-[#34c759]" initial={reduce ? false : { width: 0 }} animate={{ width: "100%" }}
             transition={{ duration: 1, ease: "easeInOut" }} style={reduce ? { width: "100%" } : undefined} />
         </div>
       </div>
       <button type="button" disabled={!ready} onClick={() => saveCsv(rep)}
-        className="flex h-11 items-center gap-2 rounded-full bg-foreground px-5 text-[15px] font-semibold text-background disabled:opacity-50">
+        className="flex h-11 items-center gap-2 rounded-full bg-[#34c759] px-5 text-[15px] font-semibold text-[#06140f] disabled:opacity-50">
         <Download className="h-4 w-4" />Download
       </button>
     </motion.section>
@@ -683,6 +745,7 @@ function ExportCard({ rep, reduce }: { rep: Report; reduce: boolean }) {
 
 /* ---------- Tasks: Nova does it, after the lecturer says yes ---------- */
 
+type TaskState = "idle" | "busy" | "wait" | "done";
 type Job = { n: number; text: string; viaMic: boolean; task: NovaTask | null };
 type Phase = { s: "confirm" } | { s: "busy" } | { s: "done"; text: string } | { s: "failed"; text: string } | { s: "gps"; text: string };
 
@@ -711,9 +774,9 @@ function linkError(err: unknown): string {
 
 const defaultTitle = (course: string) => `${course || "Class"} — ${new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}`;
 
-function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClose }: {
+function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onState, onClose }: {
   job: Job; live: AttendanceLink | null; records: AttendanceRecord[]; tests: { id: string; title: string; isActive: boolean }[];
-  known: string[]; links: AttendanceLink[]; reduce: boolean; ai: string; onClose: () => void;
+  known: string[]; links: AttendanceLink[]; reduce: boolean; ai: string; onState: (s: TaskState) => void; onClose: () => void;
 }) {
   const navigate = useNavigate();
   const task = job.task;
@@ -751,6 +814,9 @@ function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClos
     (task.kind === "start_attendance" && !live) || (task.kind === "end_attendance" && !!live) ||
     ((task.kind === "start_test" || task.kind === "stop_test") && !!test));
   const canRun = runnable && phase.s === "confirm";
+  const state: TaskState = !task || phase.s === "busy" ? "busy" : canRun ? "wait" : phase.s === "done" ? "done" : "idle";
+  useEffect(() => { onState(state); }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onState("idle"), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function doIt(loc = where) {
     if (!task || phase.s === "busy" || phase.s === "done") return;
@@ -882,8 +948,8 @@ function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClos
 
   if (!task) {
     return (
-      <div className="flex flex-wrap gap-2 text-[13px] text-muted-foreground" aria-live="polite">
-        <span className="flex h-7 items-center gap-1.5 rounded-full bg-card px-3"><Loader2 className="h-3.5 w-3.5 animate-spin" />Understanding…</span>
+      <div className="flex flex-wrap gap-2 text-[13px] text-[#c6c6c6]" aria-live="polite">
+        <span className="flex h-7 items-center gap-1.5 rounded-full bg-white/[0.07] px-3"><Loader2 className="h-3.5 w-3.5 animate-spin" />Understanding…</span>
       </div>
     );
   }
@@ -891,11 +957,11 @@ function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClos
   if (phase.s === "done" || phase.s === "failed") {
     const ok = phase.s === "done";
     return (
-      <motion.section {...rise(reduce, 0)} role="status" className="flex flex-col items-start gap-4 rounded-[24px] bg-card p-5 sm:flex-row sm:items-center sm:p-[22px]">
+      <motion.section {...rise(reduce, 0)} role="status" className="flex flex-col items-start gap-4 rounded-[20px] border border-white/[0.14] bg-white/[0.07] p-5 sm:flex-row sm:items-center sm:p-[22px]">
         <ResultMark ok={ok} reduce={reduce} />
         <div className="min-w-0 flex-1">
           <p className="text-[17px] font-semibold">{ok ? "Done" : "That didn't work"}</p>
-          <p className="text-[15px] leading-snug text-foreground/80">{phase.text}</p>
+          <p className="text-[15px] leading-snug text-[#e0e0e0]">{phase.text}</p>
         </div>
         <div className="flex flex-wrap gap-2.5">
           {ok && task.kind === "start_attendance" && <Link to="/admin/live" className={PRIMARY}>Open Live session</Link>}
@@ -907,54 +973,54 @@ function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClos
   }
 
   return (
-    <motion.section {...rise(reduce, 0)} className="flex flex-col gap-4 rounded-[24px] bg-card p-5 sm:p-[22px]">
+    <motion.section {...rise(reduce, 0)} className="flex flex-col gap-4 rounded-[20px] border border-white/[0.14] bg-white/[0.07] p-5 sm:p-[22px]">
       <div className="flex items-center gap-3">
         <img src="/nova-orb-green.webp" alt="" className="h-10 w-10 shrink-0 rounded-full" />
         <div className="min-w-0">
-          <p className="text-[13px] font-semibold text-muted-foreground">{ai}</p>
+          <p className="text-[13px] font-semibold text-[#c6c6c6]">{ai}</p>
           <h2 className="text-[19px] font-semibold leading-tight">{task.kind === "refused" ? "I can't do that one" : "Here's what I'll do"}</h2>
         </div>
       </div>
       <p className="text-[15px] leading-snug">{summary}</p>
 
       {task.kind === "start_attendance" && !live && (
-        <div className="flex flex-col gap-3 rounded-[16px] bg-secondary/60 p-3.5 dark:bg-[#2c2c2e]">
+        <div className="flex flex-col gap-3 rounded-[16px] bg-white/[0.06] p-3.5">
           <div className="grid gap-3 sm:grid-cols-[1fr_2fr_auto]">
-            <label className="flex flex-col gap-1 text-[13px] font-semibold text-muted-foreground">Course
+            <label className="flex flex-col gap-1 text-[13px] font-semibold text-[#c6c6c6]">Course
               <input value={course} maxLength={40} autoCapitalize="characters"
                 onChange={(e) => { const v = e.target.value.toUpperCase(); setCourse(v); if (!titleEdited) setTitle(defaultTitle(v.trim())); }}
                 className={FIELD} />
             </label>
-            <label className="flex flex-col gap-1 text-[13px] font-semibold text-muted-foreground">Title
+            <label className="flex flex-col gap-1 text-[13px] font-semibold text-[#c6c6c6]">Title
               <input value={title} maxLength={120} onChange={(e) => { setTitle(e.target.value); setTitleEdited(true); }} className={FIELD} />
             </label>
-            <label className="flex flex-col gap-1 text-[13px] font-semibold text-muted-foreground">Open for (minutes)
+            <label className="flex flex-col gap-1 text-[13px] font-semibold text-[#c6c6c6]">Open for (minutes)
               <input type="number" inputMode="numeric" min={5} max={180} value={minutes} onChange={(e) => setMinutes(e.target.value)} className={`${FIELD} sm:w-[150px]`} />
             </label>
           </div>
-          <div role="radiogroup" aria-label="Where students can sign in" className="grid grid-cols-2 gap-1 rounded-[12px] bg-[#e3e3e8] p-1 dark:bg-[#1c1c1e]">
+          <div role="radiogroup" aria-label="Where students can sign in" className="grid grid-cols-2 gap-1 rounded-[12px] bg-black/30 p-1">
             {([["here", "Check I'm in the hall"], ["anywhere", "Anyone, anywhere"]] as const).map(([v, label]) => (
               <button key={v} type="button" role="radio" aria-checked={where === v} onClick={() => setWhere(v)}
-                className={`min-h-10 rounded-[9px] px-2 text-[14px] font-semibold transition-colors ${where === v ? "bg-card text-foreground shadow-sm dark:bg-[#48484a]" : "text-muted-foreground"}`}>
+                className={`min-h-10 rounded-[9px] px-2 text-[14px] font-semibold transition-colors ${where === v ? "bg-white/[0.16] text-white shadow-sm" : "text-[#c6c6c6]"}`}>
                 {label}
               </button>
             ))}
           </div>
           {where === "here" && (
-            <label className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[15px] text-foreground">
+            <label className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[15px] text-[#f4f4f4]">
               <span>Students within <span className="font-semibold">{radius || "—"} m</span></span>
               <input type="number" inputMode="numeric" min={100} max={500} step={10} value={radius} aria-label="Distance from you, in metres"
                 onChange={(e) => setRadius(e.target.value)} className={`${FIELD} w-[110px]`} />
-              <span className="text-[13px] text-muted-foreground">100–500 m</span>
+              <span className="text-[13px] text-[#c6c6c6]">100–500 m</span>
             </label>
           )}
         </div>
       )}
 
-      {hint && phase.s === "confirm" && <p role="status" className="text-[15px] font-semibold text-muted-foreground">{hint}</p>}
+      {hint && phase.s === "confirm" && <p role="status" className="text-[15px] font-semibold text-[#c6c6c6]">{hint}</p>}
 
       {phase.s === "gps" && (
-        <div className="flex flex-col gap-3 rounded-[16px] bg-[#fff4e5] p-3.5 text-[15px] text-[#8a4b00] dark:bg-[#3a2a12] dark:text-[#ffb340]">
+        <div className="flex flex-col gap-3 rounded-[16px] bg-[#3a2a12] p-3.5 text-[15px] text-[#ffb340]">
           <p>I didn't start the check-in. {phase.text}</p>
           <div className="flex flex-wrap gap-2.5">
             <button type="button" className={PRIMARY} onClick={() => { setWhere("anywhere"); void doIt("anywhere"); }}>Use Anyone, anywhere</button>
@@ -964,7 +1030,7 @@ function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClos
       )}
 
       {task.kind === "notify" && (
-        <div className="flex flex-wrap gap-2.5 [&>span>button]:h-11 [&>span>button]:rounded-full [&>span>button]:border-0 [&>span>button]:bg-foreground [&>span>button]:px-5 [&>span>button]:text-[15px] [&>span>button]:font-semibold [&>span>button]:text-background">
+        <div className="flex flex-wrap gap-2.5 [&>span>button]:h-11 [&>span>button]:rounded-full [&>span>button]:border-0 [&>span>button]:bg-[#34c759] [&>span>button]:px-5 [&>span>button]:text-[15px] [&>span>button]:font-semibold [&>span>button]:text-[#06140f]">
           <span className="contents">
             <NotifyStudents label="Review and send"
               defaultTitle={task.title || (live ? `${live.courseCode} check-in is open` : "A message from your lecturer")}
@@ -980,7 +1046,7 @@ function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClos
           {task.kind === "start_attendance" && live && <Link to="/admin/live" className={PRIMARY}>Open Live session</Link>}
           {runnable && phase.s !== "gps" && (
             <button type="button" onClick={() => void doIt()} disabled={phase.s === "busy"}
-              className={`flex h-11 items-center gap-2 rounded-full px-5 text-[15px] font-semibold text-white disabled:opacity-60 ${task.kind === "end_attendance" ? "bg-[#ff3b30]" : "bg-[#34c759]"}`}>
+              className={`flex h-11 items-center gap-2 rounded-full px-5 text-[15px] font-semibold disabled:opacity-60 ${task.kind === "end_attendance" ? "bg-[#ff453a] text-white" : "bg-[#34c759] text-[#06140f]"}`}>
               {phase.s === "busy" && <Loader2 className="h-4 w-4 animate-spin" />}
               {task.kind === "start_attendance" ? (locSecs !== null ? `Finding your location… ${locSecs} s` : "Start check-in")
                 : task.kind === "end_attendance" ? "End check-in" : task.kind === "start_test" ? "Turn on" : "Turn off"}
@@ -993,9 +1059,9 @@ function TaskPanel({ job, live, records, tests, known, links, reduce, ai, onClos
   );
 }
 
-const PILL = "flex h-11 items-center gap-2 rounded-full bg-secondary px-5 text-[15px] font-semibold text-foreground hover:bg-secondary/80";
-const PRIMARY = "flex h-11 items-center gap-2 rounded-full bg-foreground px-5 text-[15px] font-semibold text-background hover:bg-foreground/90";
-const FIELD = "h-11 rounded-[12px] border border-border bg-card px-3 text-[16px] font-normal text-foreground outline-none focus:border-[#34c759] dark:bg-[#1c1c1e]";
+const PILL = "flex h-11 items-center gap-2 rounded-full bg-white/10 px-5 text-[15px] font-semibold text-[#f4f4f4] hover:bg-white/[0.16]";
+const PRIMARY = "flex h-11 items-center gap-2 rounded-full bg-[#34c759] px-5 text-[15px] font-semibold text-[#06140f] hover:bg-[#30b350]";
+const FIELD = "h-11 rounded-[12px] border border-white/20 bg-white/10 px-3 text-[16px] font-normal text-white outline-none placeholder:text-white/50 focus:border-[#34c759]";
 
 /** A green tick or a red cross that draws itself. */
 function ResultMark({ ok, reduce }: { ok: boolean; reduce: boolean }) {
