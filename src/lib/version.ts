@@ -2,4 +2,4 @@
  * Shown in small print on the sign-up and check-in pages so a phone can be
  * checked against the latest release. Bump with each user-facing release.
  */
-export const APP_VERSION = "2026-12-24 · Nova shows why the AI could not answer";
+export const APP_VERSION = "2026-12-24 · Nova uses the free AI";

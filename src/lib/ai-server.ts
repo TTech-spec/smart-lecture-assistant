@@ -21,7 +21,8 @@ function env(...names: string[]): string {
 
 const openRouterKey = () => env("openrouterai", "OPENROUTERAI", "OPENROUTER_API_KEY", "OPENROUTER_KEY");
 // Any OpenRouter model id; override with the OPENROUTER_MODEL env var.
-const model = () => env("OPENROUTER_MODEL") || "anthropic/claude-haiku-4.5";
+// Default: OpenRouter's free router (no credit needed; about 50 requests a day, or 1,000 once $10 was ever bought).
+const model = () => env("OPENROUTER_MODEL") || "openrouter/free";
 
 /** True only for a signed-in account on the lecturers list. */
 async function isLecturer(accessToken: string): Promise<boolean> {
@@ -102,7 +103,7 @@ export const askAttendanceAi = createServerFn({ method: "POST" })
         const msg = json?.error?.message ?? `status ${res.status}`;
         if (res.status === 401) return { ok: false, message: "OpenRouter rejected the key. Check the \"openrouterai\" value on Vercel." };
         if (res.status === 402) return { ok: false, message: "Your OpenRouter account is out of credit. Top it up at openrouter.ai and try again." };
-        if (res.status === 429) return { ok: false, message: "The AI is busy right now. Wait a few seconds and ask again." };
+        if (res.status === 429) return { ok: false, message: "The free AI is busy, or today's free limit is used up. Wait a minute and ask again, or try tomorrow." };
         return { ok: false, message: `The AI couldn't answer (${msg}).` };
       }
       const raw = json?.choices?.[0]?.message?.content?.trim();
@@ -176,7 +177,7 @@ export const planNovaTask = createServerFn({ method: "POST" })
         const msg = json?.error?.message ?? `status ${res.status}`;
         if (res.status === 401) return { ok: false, message: "OpenRouter rejected the key. Check the \"openrouterai\" value on Vercel." };
         if (res.status === 402) return { ok: false, message: "Your OpenRouter account is out of credit. Top it up at openrouter.ai and try again." };
-        if (res.status === 429) return { ok: false, message: "The AI is busy right now. Wait a few seconds and ask again." };
+        if (res.status === 429) return { ok: false, message: "The free AI is busy, or today's free limit is used up. Wait a minute and ask again, or try tomorrow." };
         return { ok: false, message: `The AI couldn't answer (${msg}).` };
       }
       return { ok: true, task: parseNovaTask(json?.choices?.[0]?.message?.content ?? "", data.tests.map((t) => t.id)) };
@@ -320,7 +321,7 @@ export const transcribeNova = createServerFn({ method: "POST" })
         method: "POST",
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "X-Title": "Attendly" },
         body: JSON.stringify({
-          model: env("OPENROUTER_AUDIO_MODEL") || "google/gemini-2.5-flash", max_tokens: 200, temperature: 0,
+          model: env("OPENROUTER_AUDIO_MODEL") || "openrouter/free", max_tokens: 200, temperature: 0,
           messages: [{ role: "user", content: [
             { type: "text", text: "Write down exactly what the speaker says, in English (they may have a Nigerian accent; course codes look like CSC 301). Reply with only their words, no quotes or notes. If nobody speaks, reply with nothing." },
             { type: "input_audio", input_audio: { data: data.audio, format: "wav" } },
@@ -331,6 +332,7 @@ export const transcribeNova = createServerFn({ method: "POST" })
       const json = (await res.json().catch(() => null)) as { choices?: { message?: { content?: string } }[]; error?: { message?: string } } | null;
       if (!res.ok) {
         if (res.status === 402) return { ok: false, message: "Your OpenRouter account is out of credit, so voice can't work. Top it up at openrouter.ai." };
+        if (res.status === 429) return { ok: false, message: "The free AI is busy, or today's free limit is used up. Wait a minute, or type instead." };
         console.error("[nova-ears]", res.status, json?.error?.message);
         return { ok: false, message: "I couldn't make out the recording. Try again, or type instead." };
       }
