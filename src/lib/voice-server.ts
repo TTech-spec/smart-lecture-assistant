@@ -6,7 +6,7 @@
  *   FISH_AUDIO_API_KEY   required: your Fish Audio API key
  *   FISH_AUDIO_VOICE_ID  the voice to use: the id at the end of the voice's
  *                        page on fish.audio (fish.audio/m/<id>)
- *   FISH_AUDIO_MODEL     optional, default "s1"
+ *   FISH_AUDIO_MODEL     optional, default "s3-pro-free" (free under Fair Use; set "s3-pro" for the paid model)
  * Without the key, the app keeps using the phone's or computer's own voice.
  */
 import { createServerFn } from "@tanstack/react-start";
@@ -33,7 +33,7 @@ export const novaSpeech = createServerFn({ method: "POST" })
     const voice = env("FISH_AUDIO_VOICE_ID");
     const res = await fetch("https://api.fish.audio/v1/tts", {
       method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", model: env("FISH_AUDIO_MODEL") || "s1" },
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", model: env("FISH_AUDIO_MODEL") || "s3-pro-free" },
       body: JSON.stringify({
         text: data.text,
         ...(voice ? { reference_id: voice } : {}),
