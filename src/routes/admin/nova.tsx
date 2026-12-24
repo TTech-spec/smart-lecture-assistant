@@ -12,7 +12,8 @@ import {
   type AttendanceLink, type AttendanceRecord,
 } from "@/lib/attendance-store";
 import { supabase } from "@/lib/supabase";
-import { planNovaTask } from "@/lib/ai-server";
+import { askAttendanceAi, planNovaTask } from "@/lib/ai-server";
+import { checkStatus } from "@/components/admin/ui";
 import { AI_PAGES } from "@/lib/ai-app-guide";
 import { friendlyError } from "@/lib/friendly-error";
 import { keywordTask, voiceConfirm, type NovaTask } from "@/lib/nova-task";
@@ -333,7 +334,7 @@ function NovaPage() {
   const report = useMemo(() => (ask?.intent ? build(links, records, ask.period, ask.course) : null), [ask, links, records]);
 
   function close() {
-    if (window.history.length > 1) router.history.back();
+    if (router.history.canGoBack()) router.history.back();
     else void navigate({ to: "/admin" });
   }
   const closeRef = useRef(close);
@@ -464,7 +465,7 @@ function Answer({ ask, report, reduce, ai, onPick }: { ask: Ask; report: Report 
   // Spoken summary, only when the question was spoken
   const spoke = useRef(false);
   useEffect(() => {
-    if (step === 3 && ask.viaMic && !spoke.current) {
+    if (step === 3 && ask.viaMic && ask.intent && !spoke.current) {
       spoke.current = true;
       void speakNova(report && ask.intent ? summary(report, ask.intent) : !ask.intent ? "I can't work that out yet. Try one of the suggestions." : "I don't have any classes for that yet.");
     }
@@ -479,17 +480,7 @@ function Answer({ ask, report, reduce, ai, onPick }: { ask: Ask; report: Report 
     }
   }, [step, ask, report]);
 
-  if (!ask.intent) {
-    return (
-      <motion.section {...rise(reduce, 0)} className="flex flex-col gap-3 rounded-[20px] border border-white/[0.14] bg-white/[0.07] p-5">
-        <div className="flex items-center gap-3">
-          <img src="/nova-orb-green.webp" alt="" className="h-7 w-7 rounded-full" />
-          <p className="text-[16px] font-semibold">I can't work that out yet. Try one of these:</p>
-        </div>
-        <Chips onPick={onPick} />
-      </motion.section>
-    );
-  }
+  if (!ask.intent) return <GeneralAnswer ask={ask} reduce={reduce} onPick={onPick} />;
   if (!report) {
     const r = range(ask.period);
     return (
@@ -1073,5 +1064,66 @@ function ResultMark({ ok, reduce }: { ok: boolean; reduce: boolean }) {
         ? <motion.path d="M15 27 l7 7 l15 -16" fill="none" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" className="stroke-[#34c759]" {...draw(0.35)} />
         : <motion.path d="M18 18 L34 34 M34 18 L18 34" fill="none" strokeWidth="4" strokeLinecap="round" className="stroke-[#ff3b30]" {...draw(0.35)} />}
     </svg>
+  );
+}
+
+/** Any other question: the lecturer's AI answers it here (how-to help, records questions). No chat thread. */
+function GeneralAnswer({ ask, reduce, onPick }: { ask: Ask; reduce: boolean; onPick: (q: string) => void }) {
+  const { records } = useStore();
+  const [res, setRes] = useState<{ answer: string; actions: { path: string; label: string }[] } | "fail" | null>(null);
+  useEffect(() => {
+    let off = false;
+    setRes(null);
+    (async () => {
+      try {
+        const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
+        const token = data.session?.access_token;
+        if (!token) throw new Error("no session");
+        const rows = [...records].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).slice(0, 3000).map((r) => ({
+          name: r.fullName, matric: r.matricNumber, dept: r.department, level: r.level, gender: r.gender,
+          course: r.courseCode, status: checkStatus(r.customFields, r.linkId).label, distance: r.distanceMeters || undefined,
+          at: r.submittedAt, classCode: r.assignedClassCode || undefined,
+        }));
+        const r = await askAttendanceAi({ data: { accessToken: token, question: ask.text.slice(0, 800), history: [], records: rows, today: new Date().toDateString(), page: "/admin/nova" } });
+        if (off) return;
+        if (!r.ok) { setRes("fail"); return; }
+        setRes({ answer: r.answer, actions: r.actions });
+        if (ask.viaMic) void speakNova(r.answer.slice(0, 600));
+      } catch {
+        if (!off) { setRes("fail"); if (ask.viaMic) void speakNova("I can't work that out yet. Try one of the suggestions."); }
+      }
+    })();
+    return () => { off = true; };
+  }, [ask.n]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (res === null) {
+    return (
+      <div className="flex items-center justify-center gap-2 py-6 text-[15px] text-[#c6c6c6]" role="status">
+        <Loader2 className="h-4 w-4 animate-spin" /> Thinking…
+      </div>
+    );
+  }
+  if (res === "fail") {
+    return (
+      <motion.section {...rise(reduce, 0)} className="flex flex-col gap-3 rounded-[20px] border border-white/[0.14] bg-white/[0.07] p-5">
+        <div className="flex items-center gap-3">
+          <img src="/nova-orb-green.webp" alt="" className="h-7 w-7 rounded-full" />
+          <p className="text-[16px] font-semibold">I can't work that out yet. Try one of these:</p>
+        </div>
+        <Chips onPick={onPick} />
+      </motion.section>
+    );
+  }
+  return (
+    <motion.section {...rise(reduce, 0)} className="flex flex-col gap-3 rounded-[20px] border border-white/[0.14] bg-white/[0.07] p-5">
+      <p className="whitespace-pre-line text-[16px] leading-relaxed text-[#f4f4f4]">{res.answer}</p>
+      {res.actions.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {res.actions.map((a) => (
+            <Link key={a.path} to={a.path} className="inline-flex h-10 items-center rounded-full bg-[#34c759] px-4 text-[14px] font-semibold text-[#06140f]">Open {a.label}</Link>
+          ))}
+        </div>
+      )}
+    </motion.section>
   );
 }
