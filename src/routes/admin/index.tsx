@@ -160,7 +160,7 @@ function TopBar() {
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [dark, toggleDark] = useAdminDark();
-  const round = "grid h-9 w-9 shrink-0 place-items-center rounded-full bg-secondary text-foreground transition-colors hover:bg-muted";
+  const round = "grid h-9 w-9 shrink-0 place-items-center rounded-full border border-black/[0.12] bg-card text-foreground shadow-[0_1px_2px_rgba(0,0,0,.06)] transition-colors hover:bg-muted dark:border-white/[0.14] dark:bg-secondary";
   return (
     <div className="flex min-h-11 items-center gap-2.5">
       <form role="search" className="hidden h-9 w-[280px] items-center gap-1.5 rounded-[10px] bg-secondary px-2.5 text-muted-foreground focus-within:ring-2 focus-within:ring-ring/30 sm:flex"
@@ -173,7 +173,7 @@ function TopBar() {
       <button type="button" onClick={toggleDark} className={round} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}>
         {dark ? <SunFill className="h-[17px] w-[17px]" /> : <MoonFill className="h-[17px] w-[17px]" />}
       </button>
-      <div className="[&_button]:h-9 [&_button]:rounded-full [&_button]:border-0 [&_button]:bg-secondary [&_button]:px-3.5 [&_button]:shadow-none">
+      <div className="[&_button]:h-9 [&_button]:rounded-full [&_button]:border [&_button]:border-black/[0.12] [&_button]:bg-card [&_button]:px-3.5 [&_button]:shadow-[0_1px_2px_rgba(0,0,0,.06)] dark:[&_button]:border-white/[0.14] dark:[&_button]:bg-secondary">
         <NotifyStudents defaultTitle="Notice from your lecturer" defaultBody="" defaultUrl="/" label="Notify" />
       </div>
       <Link to="/admin/links" className="hidden h-9 items-center gap-1.5 rounded-full bg-foreground px-4 text-[15px] font-semibold text-background sm:inline-flex">
