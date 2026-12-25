@@ -7,6 +7,7 @@ import {
   Plus, Pencil, X, CheckCircle2, XCircle, Link2, KeyRound, Search, SlidersHorizontal, Sparkles, MapPin, Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { googleSheetsSetUp, prepareGoogleSheets, sendToGoogleSheets } from "@/lib/google-sheets";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,6 +50,48 @@ function exportCSV(
   testResultMap: Map<string, TestResultsByType>,
   linkMap: Map<string, string>,
 ) {
+  const csv = attendanceTable(records, testResultMap, linkMap)
+    .map((row) => row.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","))
+    .join("\n");
+  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `attendance-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  toast.success(`Exported ${records.length} record${records.length !== 1 ? "s" : ""} to CSV`);
+}
+
+// ── Google Sheets export ──────────────────────────────────────────────────────
+async function exportToSheets(
+  records: AttendanceRecord[],
+  testResultMap: Map<string, TestResultsByType>,
+  linkMap: Map<string, string>,
+) {
+  if (!googleSheetsSetUp()) {
+    toast.error("Google Sheets needs a one-time setup: add your Google Client ID on Vercel as VITE_GOOGLE_CLIENT_ID, then redeploy.");
+    return;
+  }
+  const busy = toast.loading("Sending to Google Sheets…");
+  try {
+    const title = `Attendly attendance · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
+    const url = await sendToGoogleSheets(title, attendanceTable(records, testResultMap, linkMap));
+    toast.success(`Sent ${records.length} record${records.length !== 1 ? "s" : ""} to Google Sheets`, {
+      id: busy, duration: 15000,
+      action: { label: "Open sheet", onClick: () => window.open(url, "_blank", "noopener") },
+    });
+  } catch (e) {
+    toast.error(e instanceof Error ? e.message : "Couldn't send to Google Sheets.", { id: busy });
+  }
+}
+
+/** The attendance rows (first row = headings), shared by CSV and Google Sheets. */
+function attendanceTable(
+  records: AttendanceRecord[],
+  testResultMap: Map<string, TestResultsByType>,
+  linkMap: Map<string, string>,
+) {
   const headers = [
     "Full Name", "Matric Number", "Department", "Level", "Course Code", "Topic",
     "Gender", "Phone", "Class Code", "Link Used", "Session ID", "Submitted At", "Day",
@@ -75,17 +118,7 @@ function exportCSV(
       ...typeCols,
     ];
   });
-  const csv = [headers, ...rows]
-    .map((row) => row.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","))
-    .join("\n");
-  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `attendance-${new Date().toISOString().slice(0, 10)}.csv`;
-  document.body.appendChild(a); a.click(); document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-  toast.success(`Exported ${records.length} record${records.length !== 1 ? "s" : ""} to CSV`);
+  return [headers, ...rows].map((row) => row.map((c) => String(c ?? "")));
 }
 
 // ── JSON export ───────────────────────────────────────────────────────────────
@@ -443,6 +476,7 @@ function TheoryMarker({ index, question, guide, max, answer, onChange }: {
 
 // ── Main records page ─────────────────────────────────────────────────────────
 function RecordsPage() {
+  useEffect(() => { prepareGoogleSheets().catch(() => {}); }, []); // so the Google pop-up opens straight from the tap
   const { records, testSubmissions: storeSubmissions, settings, links, tests } = useStore();
   // Also keep a local copy that we refresh directly from Supabase on mount
   const [localSubmissions, setLocalSubmissions] = useState<TestSubmission[]>(() => loadTestSubmissions());
@@ -738,6 +772,7 @@ function RecordsPage() {
               <Button data-tour="export" variant="ghost" disabled={shown.length === 0} className="h-10 rounded-full bg-card px-4 text-[15px] font-semibold text-foreground shadow-none hover:bg-card/80"><Download className="mr-1.5 h-[17px] w-[17px]" /> Export</Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="rounded-[14px]">
+              <DropdownMenuItem onClick={() => void exportToSheets(shown, testResultMap, linkMap)}><SheetsIcon /> Send to Google Sheets ({shown.length})</DropdownMenuItem>
               <DropdownMenuItem onClick={() => exportCSV(shown, testResultMap, linkMap)}><FileText className="mr-2 h-4 w-4" /> CSV ({shown.length})</DropdownMenuItem>
               <DropdownMenuItem onClick={() => exportJSON(shown, testResultMap)}><FileText className="mr-2 h-4 w-4" /> JSON ({shown.length})</DropdownMenuItem>
               <DropdownMenuItem onClick={exportEverything}><FileText className="mr-2 h-4 w-4" /> CSV, all time</DropdownMenuItem>
@@ -1086,5 +1121,16 @@ function FaceServerSummary({ records }: { records: AttendanceRecord[] }) {
       <strong>Face server:</strong> answered {answered} of {marks.length} check-in{marks.length === 1 ? "" : "s"} shown.
       {answered === 0 ? " It was asleep or slow at that moment, so the phone's own face check was used. See the sign above for whether it is connected now." : answered < marks.length ? " The rest got no answer in time (the server may have been asleep), so the phone's own face check was used." : " It's connected."}
     </p>
+  );
+}
+
+/** Google Sheets' green sheet mark, sized like the other menu icons. */
+function SheetsIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="mr-2 h-4 w-4" aria-hidden="true">
+      <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5z" fill="#0f9d58" />
+      <path d="M14.5 2v5.5H20z" fill="#87ceac" />
+      <path d="M7.5 11h9v7h-9zm1.5 1.5v1.25h2.25V12.5zm3.75 0v1.25H15V12.5zM9 15.25v1.25h2.25v-1.25zm3.75 0v1.25H15v-1.25z" fill="#fff" />
+    </svg>
   );
 }
