@@ -272,8 +272,8 @@ function BottomBar({ items, path, ...a }: Actions & { items: Item[]; path: strin
   const dot = (n: number) => <span className="absolute left-[calc(50%+4px)] top-1 grid h-[17px] min-w-[17px] place-items-center rounded-full bg-[#ff3b30] px-1 text-[10.5px] font-semibold text-white">{n > 99 ? "99+" : n}</span>;
   const tab = "relative z-[1] flex min-w-0 flex-1 flex-col items-center justify-center gap-[1px] text-[10.5px] font-semibold whitespace-nowrap transition-colors duration-300";
   const on = "text-[#248a3d] dark:text-[#4ade80]";
-  const off = "text-[#3a3a3c] dark:text-white/75";
-  const glass = "bg-white/60 dark:bg-white/[0.06] dark:bg-[linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,0)_60%)] backdrop-blur-2xl backdrop-saturate-[1.9] shadow-[0_10px_30px_rgba(0,0,0,.14),inset_0_0_0_.5px_rgba(255,255,255,.9)] ring-[.5px] ring-black/[0.06] dark:shadow-[0_12px_34px_rgba(0,0,0,.55),inset_0_1px_0_rgba(255,255,255,.28),inset_0_0_0_.5px_rgba(255,255,255,.2)] dark:ring-white/[0.14]";
+  const off = "text-[#1c1c1e] dark:text-white/75";
+  const glass = "bg-white/[0.82] dark:bg-white/[0.06] dark:bg-[linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,0)_60%)] backdrop-blur-[30px] backdrop-saturate-[1.9] shadow-[0_10px_30px_rgba(0,0,0,.16),inset_0_0_0_.5px_rgba(255,255,255,.9)] ring-[.5px] ring-black/[0.06] dark:shadow-[0_12px_34px_rgba(0,0,0,.55),inset_0_1px_0_rgba(255,255,255,.28),inset_0_0_0_.5px_rgba(255,255,255,.2)] dark:ring-white/[0.14]";
 
   return (
     <div className="lg:hidden">
